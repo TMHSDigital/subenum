@@ -56,6 +56,15 @@ func TestReportGolden(t *testing.T) {
 func TestReportErrors(t *testing.T) {
 	results := filepath.Join("internal", "cli", "testdata", "report", "clean", "results.jsonl")
 	stats := filepath.Join("internal", "cli", "testdata", "report", "clean", "run.json")
+	dir := t.TempDir()
+	badResults := filepath.Join(dir, "bad.jsonl")
+	emptyStats := filepath.Join(dir, "empty.json")
+	if err := os.WriteFile(badResults, []byte("{bad\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(emptyStats, []byte("{}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	for _, tc := range []struct {
 		args []string
 		code int
@@ -67,11 +76,41 @@ func TestReportErrors(t *testing.T) {
 		{[]string{"report", "-stats", filepath.Join(t.TempDir(), "missing.json")}, exitFailure, "reading -stats file"},
 		{[]string{"report", "-stats", results}, exitFailure, "reading -stats file"},
 		{[]string{"report", "-stats", stats, "-changes", stats + ".missing"}, exitFailure, "reading -changes file"},
+		{[]string{"report", "-stats", stats, "-results", badResults}, exitFailure, "reading -results file"},
+		{[]string{"report", "-stats", emptyStats}, exitFailure, "not a subenum -stats report"},
 	} {
 		var stdout, stderr bytes.Buffer
 		code := runWith(runArgs{args: tc.args, stdin: strings.NewReader(""), stdout: &stdout, stderr: &stderr})
 		if code != tc.code || !strings.Contains(stderr.String(), tc.want) || stdout.Len() != 0 {
 			t.Errorf("%v: exit %d, stderr %q, stdout %q; want exit %d and %q", tc.args, code, stderr.String(), stdout.String(), tc.code, tc.want)
 		}
+	}
+}
+
+// TestReportResultsJSONArray covers #486: a -results file holding one JSON
+// array (with the summary as its last element) gives the same report as the
+// JSONL file with the same lines.
+func TestReportResultsJSONArray(t *testing.T) {
+	dir := filepath.Join("internal", "cli", "testdata", "report", "degraded")
+	jsonl, err := os.ReadFile(filepath.Join(dir, "results.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSpace(strings.ReplaceAll(string(jsonl), "\r\n", "\n")), "\n")
+	array := filepath.Join(t.TempDir(), "results.json")
+	if err := os.WriteFile(array, []byte("[\n"+strings.Join(lines, ",\n")+"\n]\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var stdout, stderr bytes.Buffer
+	args := []string{"report", "-stats", filepath.Join(dir, "run.json"), "-results", array, "-limit", "2"}
+	if code := runWith(runArgs{args: args, stdin: strings.NewReader(""), stdout: &stdout, stderr: &stderr}); code != exitOK {
+		t.Fatalf("exit %d: %s", code, stderr.String())
+	}
+	want, err := os.ReadFile(filepath.Join(dir, "want.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := stdout.String(); got != strings.ReplaceAll(string(want), "\r\n", "\n") {
+		t.Errorf("report from a JSON array differs from the JSONL report:\n%s", got)
 	}
 }

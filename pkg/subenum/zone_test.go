@@ -232,3 +232,36 @@ func TestNSECWalkSource(t *testing.T) {
 		t.Errorf("AXFR queries = %d, want 0", n)
 	}
 }
+
+// TestZoneSourceNames covers #486: ZoneTransfer and NSECWalk used directly
+// as sources, outside Scan, return the zone's names; a refused transfer
+// gives no names and no error, and a bad resolver is an error.
+func TestZoneSourceNames(t *testing.T) {
+	ctx := context.Background()
+	srv := zoneServer(t, true, "")
+	names, err := subenum.ZoneTransfer(subenum.ZoneOptions{Resolver: srv.Addr}).Names(ctx, "example.test")
+	if want := []string{"admin-legacy", "www"}; err != nil || !slices.Equal(names, want) {
+		t.Errorf("ZoneTransfer Names = %q, %v; want %q", names, err, want)
+	}
+	if _, err := subenum.ZoneTransfer(subenum.ZoneOptions{Resolver: "nonsense:"}).Names(ctx, "example.test"); err == nil {
+		t.Error("ZoneTransfer Names with a bad resolver: no error")
+	}
+
+	refused := zoneServer(t, false, "")
+	names, err = subenum.ZoneTransfer(subenum.ZoneOptions{Resolver: refused.Addr}).Names(ctx, "example.test")
+	if err != nil || len(names) != 0 {
+		t.Errorf("refused ZoneTransfer Names = %q, %v; want no names and no error", names, err)
+	}
+
+	walk := walkZone(t)
+	names, err = subenum.NSECWalk(subenum.ZoneOptions{Resolver: walk.Addr}).Names(ctx, "example.test")
+	if want := []string{"admin-legacy", "ns1", "secret"}; err != nil || !slices.Equal(names, want) {
+		t.Errorf("NSECWalk Names = %q, %v; want %q", names, err, want)
+	}
+	if n := walk.QueriesFor("example.test", dnsmessage.TypeAXFR); n != 0 {
+		t.Errorf("NSECWalk Names sent %d AXFR queries, want 0", n)
+	}
+	if _, err := subenum.NSECWalk(subenum.ZoneOptions{Resolver: walk.Addr, Rate: -1}).Names(ctx, "example.test"); err == nil {
+		t.Error("NSECWalk Names with a negative Rate: no error")
+	}
+}
