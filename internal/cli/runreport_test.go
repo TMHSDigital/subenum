@@ -76,7 +76,7 @@ func TestReportErrors(t *testing.T) {
 		{[]string{"report", "-stats", filepath.Join(t.TempDir(), "missing.json")}, exitFailure, "reading -stats file"},
 		{[]string{"report", "-stats", results}, exitFailure, "reading -stats file"},
 		{[]string{"report", "-stats", stats, "-changes", stats + ".missing"}, exitFailure, "reading -changes file"},
-		{[]string{"report", "-stats", stats, "-results", badResults}, exitFailure, "reading -results file"},
+		{[]string{"report", "-stats", stats, "-results", badResults}, exitFailure, "bad.jsonl: invalid character"},
 		{[]string{"report", "-stats", emptyStats}, exitFailure, "not a subenum -stats report"},
 	} {
 		var stdout, stderr bytes.Buffer

@@ -235,7 +235,8 @@ func TestNSECWalkSource(t *testing.T) {
 
 // TestZoneSourceNames covers #486: ZoneTransfer and NSECWalk used directly
 // as sources, outside Scan, return the zone's names; a refused transfer
-// gives no names and no error, and a bad resolver is an error.
+// gives no names and no error, and a bad resolver or a negative Rate is an
+// error.
 func TestZoneSourceNames(t *testing.T) {
 	ctx := context.Background()
 	srv := zoneServer(t, true, "")
