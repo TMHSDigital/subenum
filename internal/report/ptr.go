@@ -37,6 +37,7 @@ func PTR(t *output.TargetSummary, p PTRPass, interrupted bool, name func(scan.Se
 	case p.Final != nil:
 		final := p.Final
 		t.QueriesSent += final.Stats.QueriesSent
+		t.PTRProcessed = final.Processed
 		// Its results count toward the target's takeover and internal
 		// totals like the main pass's (#458).
 		t.Takeover += final.Stats.Takeover

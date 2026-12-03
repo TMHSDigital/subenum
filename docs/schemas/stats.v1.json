@@ -76,6 +76,7 @@
         "ptr_addresses": { "type": "integer", "minimum": 0, "description": "-ptr: public addresses whose PTR records were looked up. Absent when 0." },
         "ptr_queries": { "type": "integer", "minimum": 0, "description": "-ptr: PTR queries sent; queries_sent includes them. Absent when 0." },
         "ptr_names": { "type": "integer", "minimum": 0, "description": "-ptr: names under the target the PTR answers gave that were tested. Absent when 0." },
+        "ptr_processed": { "type": "integer", "minimum": 0, "description": "-ptr: lookups the scan of the PTR names did; -diff subtracts them from the -max-queries budget. Absent when 0." },
         "ptr_found": { "type": "integer", "minimum": 0, "description": "-ptr: results the PTR answers proposed, each confirmed by a forward lookup. Absent when 0." },
         "zone_denial": { "type": "string", "enum": ["nsec", "nsec3", "none"], "description": "How the zone proves a name does not exist, from the DNSSEC probe of -axfr or -nsec-walk: nsec means anyone can list it by walking it. Absent when not probed or no server answered." },
         "pool_hits": { "type": "integer", "minimum": 0, "description": "-r: names a pool resolver said exist. Absent when 0." },

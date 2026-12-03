@@ -407,3 +407,20 @@ func TestE2EPTRSharesMaxQueries(t *testing.T) {
 		t.Errorf("-max-queries 1: verdict %q (%s), want degraded", ts.Verdict, ts.Reason)
 	}
 }
+
+// TestE2EDiffBudgetCountsPTRNames: the -diff removed-name check spends what
+// the scan and the -ptr pass left of -max-queries. The scan tests 1 name and
+// the PTR pass 3, so under -max-queries 5 one of the two missing names can be
+// checked and the other is unverified.
+func TestE2EDiffBudgetCountsPTRNames(t *testing.T) {
+	t.Parallel()
+	z := &ptrTrioZone{}
+	prev := writeFile(t, "prev.txt", "trio.example.com\ngone-1.example.com\ngone-2.example.com\n")
+	_, out, ts := runPTRTrio(t, dnstest.Start(t, z.answer), "-max-queries", "5", "-diff", prev)
+	if ts.PTRProcessed != 3 {
+		t.Errorf("ptr_processed %d, want 3\n%s", ts.PTRProcessed, out)
+	}
+	if !strings.Contains(out, "the remaining -max-queries budget covers 1 of them") {
+		t.Errorf("want the removed-name check limited to 1 of 2 names:\n%s", out)
+	}
+}

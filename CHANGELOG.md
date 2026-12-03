@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - TUI: a **Follow Records** toggle, `-follow-records`; `-tui -follow-records` now fills it in instead of warning that the flag is ignored (#476).
 
 ### Changed
+- `-diff`'s removed-name check subtracts the names the `-ptr` pass tested from the `-max-queries` budget; the report's new `ptr_processed` gives that count (#495).
 - `-max-queries` is one budget per target on the command line and in the TUI (**Max Names**), as it already was in the library and the MCP server: the `-permute` pass and the names the `-ptr` pass tests get what the passes before them left, where each pass used to get the full number. A pass with nothing left reports its candidates as skipped by the cap, so the target is `degraded`. `-ptr` still looks up at most `-max-queries` addresses, and `-nsec-walk` still sends at most that many queries, on their own. Raise `-max-queries` if you relied on the per-pass meaning (#478).
 - CI: the weekly Vulncheck workflow has a **Pin freshness** job that lists, as warnings and in its summary, the SHA-pinned actions, digest-pinned images, GoReleaser and golangci-lint versions that a newer release has passed. It reports and never fails on a stale pin (#485).
 - The `-permute` and `-ptr` passes (and the TUI's permutation pass) reuse the main pass's wildcard check of the same target instead of sending the wildcard probes again, so each extra pass sends only its apex lookup before it starts; wildcard filtering is unchanged (#464).

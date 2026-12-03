@@ -120,10 +120,12 @@ type TargetSummary struct {
 	// PTRAddresses counts the public addresses -ptr looked up, PTRQueries
 	// the PTR queries that took (queries_sent includes them and the scan of
 	// the names), PTRNames the names under the target the answers gave that
-	// were tested, and PTRFound the ones that resolved (#436).
+	// were tested, PTRProcessed the lookups the scan of them did, and PTRFound
+	// the ones that resolved (#436).
 	PTRAddresses int   `json:"ptr_addresses,omitempty"`
 	PTRQueries   int64 `json:"ptr_queries,omitempty"`
 	PTRNames     int   `json:"ptr_names,omitempty"`
+	PTRProcessed int64 `json:"ptr_processed,omitempty"`
 	PTRFound     int   `json:"ptr_found,omitempty"`
 	// ZoneDenial is how the zone proves a name does not exist, from the
 	// DNSSEC probe of -axfr or -nsec-walk: "nsec" (walkable: every name can be listed), "nsec3" or
