@@ -294,6 +294,7 @@ func emitRemoved(ctx context.Context, s *session, summary *output.Summary) int64
 			if t.Permutation != nil {
 				left -= t.Permutation.Processed
 			}
+			left -= t.PTRProcessed
 		}
 		if left < 1 {
 			out.Info("Note: -diff is not checking removed names because the -max-queries budget is spent")
