@@ -557,7 +557,7 @@ func (m Model) updateScan(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.finishOutput(ev.Event)
 		return m, svCmd
 	case ev.Kind == scan.EventResult:
-		m.record(ev.Result)
+		m.record(ev.Result, ev.Followed)
 	}
 	// A kind this view does not know yet must not stall the scan: the
 	// listener is re-armed for it like any other event (#165).
@@ -567,9 +567,15 @@ func (m Model) updateScan(msg tea.Msg) (tea.Model, tea.Cmd) {
 // record keeps a result for the permutation pass's seeds and writes it to
 // the output file, saying what proposed it when the scan has sources or a
 // permutation pass (#274).
-func (m *Model) record(r scan.Result) {
+func (m *Model) record(r scan.Result, followed bool) {
 	res := output.Result{Result: r}
 	switch stage := m.scanView.stage; {
+	case followed:
+		res.Sources = candidates.FromRecords // a found name's record named it (#432, #494)
+		res.Permutation = stage == stagePermute
+		if stage != stagePTR && stage != stagePermute && m.vals.permute {
+			m.names = append(m.names, r.Subdomain)
+		}
 	case stage == stagePTR:
 		res.Sources = candidates.FromPTR
 	case stage == stagePermute:
@@ -940,6 +946,7 @@ func (m *Model) summary(final scan.Event) output.Summary {
 	m.scanView.perm.summarize(&t, m.scanView.aborted, m.scanView.errText)
 	m.scanView.ptrp.summarize(&t, m.scanView.aborted, m.scanView.errText)
 	t.PTRFound = m.foundBy[candidates.PTR]
+	t.RecordsFound = m.foundBy[candidates.Records]
 	// As the CLI's, with the resolver pool's accounting (#367).
 	return report.Build(report.Run{
 		Version:   m.opts.Version,

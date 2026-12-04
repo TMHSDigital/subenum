@@ -757,5 +757,5 @@ func (v formValues) zoneLookup() bool { return v.axfr || v.nsecWalk }
 // attributed reports whether results say what proposed them: something
 // other than the wordlist can, as on the command line (#274, #418).
 func (v formValues) attributed() bool {
-	return len(v.sources) > 0 || v.permute || v.zoneLookup() || v.srv || v.ptr
+	return len(v.sources) > 0 || v.permute || v.zoneLookup() || v.srv || v.ptr || v.FollowRecords
 }
