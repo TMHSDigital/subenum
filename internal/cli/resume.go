@@ -256,17 +256,14 @@ func entryDigest(entries []string) string {
 // in them: the seed is pinned in the replayed arguments, -max-duration is a
 // budget for each invocation rather than for the scan (#190), and the rest
 // only change what is printed.
-var unsavedSettings = map[string]bool{"seed": true, "state": true, "v": true, "progress": true, "max-duration": true}
+var unsavedSettings = flagsWith(traitUnsaved)
 
 // pacingFlags may be given next to -resume to change how fast the rest of
 // the scan goes, for example after timeouts piled up (#309). They change
 // neither the candidate list nor the wildcard fingerprint, so the saved
 // position keeps its meaning. Whether one is a boolean comes from the flag
 // itself (#402).
-var pacingFlags = map[string]bool{
-	"rate": true, "rate-per-resolver": true, "t": true, "timeout": true,
-	"attempts": true, "auto-rate": true, "no-abort": true, "max-duration": true,
-}
+var pacingFlags = flagsWith(traitPacing)
 
 // pacingFlagList names the pacing flags for messages, in a fixed order.
 func pacingFlagList() string {

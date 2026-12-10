@@ -36,21 +36,21 @@ const (
 
 // noDefaultFlags are never taken from the config file or environment: they
 // select a mode or an action rather than a setting.
-var noDefaultFlags = map[string]bool{"tui": true, "version": true, "print-config": true, "dry-run": true, "resume": true, "h": true, "help": true}
+var noDefaultFlags = flagsWith(traitNoDefault)
 
 // envOnlyRefused are the noDefaultFlags whose SUBENUM_* variable is an
 // error rather than ignored: each changes what a run does.
-var envOnlyRefused = map[string]bool{"tui": true, "print-config": true, "dry-run": true, "resume": true}
+var envOnlyRefused = flagsWith(traitEnvRefused)
 
 // listFlags take comma-separated values, so the config file may also give
 // them as a JSON array of strings.
-var listFlags = map[string]bool{"exclude": true, "type": true, "sources": true}
+var listFlags = flagsWith(traitList)
 
 // repeatFlags may be given more than once on the command line (-w, -o). Like
 // the listFlags, a config-file or SUBENUM_* string is a comma-separated list
 // and the config file may give a JSON array; each array entry is one value,
 // commas and all (#353).
-var repeatFlags = map[string]bool{"w": true, "o": true, "recursive-w": true, "permute-w": true}
+var repeatFlags = flagsWith(traitRepeat)
 
 // repeatValue is the Value of a repeatFlag: the values given, in order.
 type repeatValue interface{ list() []string }
