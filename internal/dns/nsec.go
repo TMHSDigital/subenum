@@ -138,6 +138,10 @@ func denialQuery(id uint16, name string) ([]byte, error) {
 }
 
 // exchange sends query over network ("udp" or "tcp") and returns the reply.
+// Cancelling ctx ends a read in progress, as for the resolver's own raw
+// lookups and zone transfers (#507). A UDP reply is read into a buffer the
+// size of the payload the query advertises; a datagram longer than that
+// comes back marked truncated, so the caller asks again over TCP.
 func exchange(ctx context.Context, network, server string, query []byte) ([]byte, error) {
 	var d net.Dialer
 	conn, err := d.DialContext(ctx, network, server)
@@ -148,6 +152,8 @@ func exchange(ctx context.Context, network, server string, query []byte) ([]byte
 	if dl, ok := ctx.Deadline(); ok {
 		_ = conn.SetDeadline(dl)
 	}
+	stop := context.AfterFunc(ctx, func() { _ = conn.SetDeadline(time.Now()) })
+	defer stop()
 	if network == "tcp" {
 		msg := binary.BigEndian.AppendUint16(nil, uint16(len(query))) //nolint:gosec // a one-question query is far under 64 KiB
 		if _, err := conn.Write(append(msg, query...)); err != nil {
@@ -158,12 +164,43 @@ func exchange(ctx context.Context, network, server string, query []byte) ([]byte
 	if _, err := conn.Write(query); err != nil {
 		return nil, err
 	}
-	buf := make([]byte, 65535)
+	// One byte over the advertised size tells a cut datagram from one that
+	// fits exactly.
+	buf := make([]byte, advertisedPayload(query)+1)
 	n, err := conn.Read(buf)
-	if err != nil {
+	// A datagram longer than buf is cut to fit: silently on Linux, with
+	// WSAEMSGSIZE on Windows.
+	if err != nil && n < len(buf) {
 		return nil, err
 	}
+	if n == len(buf) && n > 3 {
+		buf[2] |= 0x02 // the TC bit
+	}
 	return buf[:n], nil
+}
+
+// advertisedPayload is the UDP payload size query's EDNS(0) record
+// advertises, or 512 without one (RFC 1035).
+func advertisedPayload(query []byte) int {
+	var p dnsmessage.Parser
+	if _, err := p.Start(query); err != nil {
+		return 512
+	}
+	if p.SkipAllQuestions() != nil || p.SkipAllAnswers() != nil || p.SkipAllAuthorities() != nil {
+		return 512
+	}
+	for {
+		h, err := p.AdditionalHeader()
+		if err != nil {
+			return 512
+		}
+		if h.Type == dnsmessage.TypeOPT {
+			return max(int(h.Class), 512)
+		}
+		if p.SkipAdditional() != nil {
+			return 512
+		}
+	}
 }
 
 func truncated(msg []byte) bool {
