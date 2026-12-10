@@ -22,9 +22,9 @@ func FuzzDecodeEntries(f *testing.F) {
 		f.Add([]byte(seed))
 	}
 	f.Fuzz(func(t *testing.T, body []byte) {
-		set := map[string]bool{}
-		_ = decodeEntries(json.NewDecoder(bytes.NewReader(body)), set, "example.com")
-		for name := range set {
+		set := wordlist.NewUnder("example.com")
+		_ = decodeEntries(json.NewDecoder(bytes.NewReader(body)), set)
+		for _, name := range set.Sorted() {
 			if norm, ok := wordlist.Normalize(name); !ok || norm != name || name == "" {
 				t.Errorf("kept name %q, which is not a normalized name under the domain", name)
 			}

@@ -8,7 +8,6 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -45,19 +44,7 @@ func (Wayback) Name() string { return "wayback" }
 // relative to it, sorted and deduplicated. The domain itself, other domains
 // and invalid names are dropped.
 func (w Wayback) Names(ctx context.Context, domain string) ([]string, error) {
-	base := w.BaseURL
-	if base == "" {
-		base = WaybackURL
-	}
-	hc := w.HTTP
-	if hc == nil {
-		hc = http.DefaultClient
-	}
-	timeout := w.Timeout
-	if timeout <= 0 {
-		timeout = 60 * time.Second
-	}
-	ctx, cancel := context.WithTimeout(ctx, timeout)
+	base, hc, ctx, cancel := retryhttp.Lookup(ctx, w.BaseURL, WaybackURL, w.HTTP, w.Timeout)
 	defer cancel()
 
 	q := url.Values{
@@ -81,7 +68,7 @@ func (w Wayback) Names(ctx context.Context, domain string) ([]string, error) {
 		return nil, err
 	}
 	defer func() { _ = resp.Body.Close() }()
-	body := &io.LimitedReader{R: resp.Body, N: waybackMaxBody}
+	body := retryhttp.NewLimitReader(resp.Body, waybackMaxBody)
 	names, lines, err := hostNames(body, domain)
 	if err != nil {
 		if len(names) > 0 {
@@ -94,7 +81,7 @@ func (w Wayback) Names(ctx context.Context, domain string) ([]string, error) {
 	switch {
 	case lines >= waybackLimit:
 		return names, &Truncated{Source: "wayback", Why: fmt.Sprintf("the index returned its limit of %d URLs", waybackLimit)}
-	case body.N <= 0:
+	case body.Hit():
 		return names, &Truncated{Source: "wayback", Why: fmt.Sprintf("the answer reached the %d MiB read limit", waybackMaxBody>>20)}
 	}
 	return names, nil
@@ -108,8 +95,7 @@ const waybackMaxLine = 1 << 20
 // domain, relative to it, and how many lines it read. On a read error it
 // returns the hosts read before it, with the error (#409).
 func hostNames(r io.Reader, domain string) ([]string, int, error) {
-	domain = strings.ToLower(strings.TrimSuffix(domain, "."))
-	set := map[string]bool{}
+	set := wordlist.NewUnder(domain)
 	br := bufio.NewReaderSize(r, 64<<10)
 	lines := 0
 	var readErr error
@@ -124,23 +110,18 @@ func hostNames(r io.Reader, domain string) ([]string, int, error) {
 			lines++
 		} else if line != "" {
 			lines++
-			addHost(set, line, domain)
+			addHost(set, line)
 		}
 		if err != nil { // io.EOF, after the last line
 			break
 		}
 	}
-	out := make([]string, 0, len(set))
-	for n := range set {
-		out = append(out, n)
-	}
-	sort.Strings(out)
-	return out, lines, readErr
+	return set.Sorted(), lines, readErr
 }
 
-// addHost adds the host of one archived URL to set, relative to domain, if
-// it is a valid name under it.
-func addHost(set map[string]bool, line, domain string) {
+// addHost adds the host of one archived URL to set, if it is a valid name
+// under the domain.
+func addHost(set *wordlist.Under, line string) {
 	if !strings.Contains(line, "://") {
 		line = "http://" + line
 	}
@@ -148,12 +129,5 @@ func addHost(set map[string]bool, line, domain string) {
 	if err != nil {
 		return
 	}
-	host := strings.ToLower(strings.TrimSuffix(u.Hostname(), "."))
-	rel, ok := strings.CutSuffix(host, "."+domain)
-	if !ok || rel == "" {
-		return
-	}
-	if norm, ok := wordlist.Normalize(rel); ok {
-		set[norm] = true
-	}
+	set.Add(u.Hostname(), false)
 }

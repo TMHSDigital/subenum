@@ -5,10 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
-	"sort"
 	"strings"
 	"time"
 
@@ -61,14 +59,8 @@ type certSpotterIssuance struct {
 // stopping early (the page limit, a spent quota, a failed later page) keeps
 // the names read so far as Truncated.
 func (c CertSpotter) Names(ctx context.Context, domain string) ([]string, error) {
-	base := c.BaseURL
-	if base == "" {
-		base = CertSpotterURL
-	}
-	hc := c.HTTP
-	if hc == nil {
-		hc = http.DefaultClient
-	}
+	base, hc, ctx, cancel := retryhttp.Lookup(ctx, c.BaseURL, CertSpotterURL, c.HTTP, c.Timeout)
+	defer cancel()
 	if c.APIKey != "" {
 		// The key is not sent anywhere a redirect points: Go keeps the
 		// Authorization header on a redirect to the same host or a
@@ -78,19 +70,12 @@ func (c CertSpotter) Names(ctx context.Context, domain string) ([]string, error)
 		keyed.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 		hc = &keyed
 	}
-	timeout := c.Timeout
-	if timeout <= 0 {
-		timeout = 60 * time.Second
-	}
-	ctx, cancel := context.WithTimeout(ctx, timeout)
-	defer cancel()
-
 	domain = strings.ToLower(strings.TrimSuffix(domain, "."))
-	set := map[string]bool{}
+	set := wordlist.NewUnder(domain)
 	after := ""
 	for page := 1; ; page++ {
 		if page > certSpotterMaxPages {
-			return sortedSet(set), &Truncated{Source: "certspotter", Why: fmt.Sprintf("stopped after %d pages", certSpotterMaxPages)}
+			return set.Sorted(), &Truncated{Source: "certspotter", Why: fmt.Sprintf("stopped after %d pages", certSpotterMaxPages)}
 		}
 		issuances, err := c.page(ctx, hc, base, domain, after)
 		if err != nil {
@@ -101,19 +86,21 @@ func (c CertSpotter) Names(ctx context.Context, domain string) ([]string, error)
 			if page == 1 {
 				return nil, err
 			}
-			return sortedSet(set), &Truncated{Source: "certspotter", Why: fmt.Sprintf("page %d failed: %v", page, err)}
+			return set.Sorted(), &Truncated{Source: "certspotter", Why: fmt.Sprintf("page %d failed: %v", page, err)}
 		}
 		if len(issuances) == 0 {
-			return sortedSet(set), nil
+			return set.Sorted(), nil
 		}
 		for _, is := range issuances {
-			addCertNames(set, is.DNSNames, domain)
+			for _, name := range is.DNSNames {
+				set.Add(name, true) // "*.dev" gives "dev"
+			}
 		}
 		last := issuances[len(issuances)-1].ID
 		if last == "" || last == after {
 			// No cursor to go on from: stop rather than ask for the same
 			// page again.
-			return sortedSet(set), nil
+			return set.Sorted(), nil
 		}
 		after = last
 	}
@@ -148,38 +135,13 @@ func (c CertSpotter) page(ctx context.Context, hc *http.Client, base, domain, af
 		return nil, err
 	}
 	defer func() { _ = resp.Body.Close() }()
-	body := &io.LimitedReader{R: resp.Body, N: certSpotterMaxBody}
+	body := retryhttp.NewLimitReader(resp.Body, certSpotterMaxBody)
 	var out []certSpotterIssuance
 	if err := json.NewDecoder(body).Decode(&out); err != nil {
-		if body.N <= 0 {
+		if body.Hit() {
 			return nil, fmt.Errorf("cert spotter lookup: %s's answer reached the %d MiB read limit", resp.Request.URL.Host, certSpotterMaxBody>>20)
 		}
 		return nil, fmt.Errorf("cert spotter lookup: reading %s's answer: %w", resp.Request.URL.Host, err)
 	}
 	return out, nil
-}
-
-// addCertNames adds the certificate names under domain to set, relative to
-// it. Wildcard names give their parent ("*.dev" gives "dev").
-func addCertNames(set map[string]bool, names []string, domain string) {
-	for _, name := range names {
-		name = strings.ToLower(strings.TrimSuffix(strings.TrimSpace(name), "."))
-		name = strings.TrimPrefix(name, "*.")
-		rel, ok := strings.CutSuffix(name, "."+domain)
-		if !ok || rel == "" {
-			continue
-		}
-		if norm, ok := wordlist.Normalize(rel); ok {
-			set[norm] = true
-		}
-	}
-}
-
-func sortedSet(set map[string]bool) []string {
-	out := make([]string, 0, len(set))
-	for n := range set {
-		out = append(out, n)
-	}
-	sort.Strings(out)
-	return out
 }

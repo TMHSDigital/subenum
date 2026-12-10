@@ -9,10 +9,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
-	"sort"
 	"strings"
 	"time"
 
@@ -48,19 +46,7 @@ type entry struct {
 // their parent ("*.dev" gives "dev"); the domain itself, names outside it
 // and invalid names are dropped.
 func (c Client) Names(ctx context.Context, domain string) ([]string, error) {
-	base := c.BaseURL
-	if base == "" {
-		base = DefaultURL
-	}
-	hc := c.HTTP
-	if hc == nil {
-		hc = http.DefaultClient
-	}
-	timeout := c.Timeout
-	if timeout <= 0 {
-		timeout = 60 * time.Second
-	}
-	ctx, cancel := context.WithTimeout(ctx, timeout)
+	base, hc, ctx, cancel := retryhttp.Lookup(ctx, c.BaseURL, DefaultURL, c.HTTP, c.Timeout)
 	defer cancel()
 
 	q := url.Values{"q": {"%." + domain}, "output": {"json"}, "deduplicate": {"Y"}}
@@ -79,22 +65,22 @@ func (c Client) Names(ctx context.Context, domain string) ([]string, error) {
 		return nil, err
 	}
 	defer func() { _ = resp.Body.Close() }()
-	body := &limitReader{r: resp.Body, n: maxBody}
-	set := map[string]bool{}
-	if err := decodeEntries(json.NewDecoder(body), set, domain); err != nil {
-		if body.hit {
+	body := retryhttp.NewLimitReader(resp.Body, maxBody)
+	set := wordlist.NewUnder(domain)
+	if err := decodeEntries(json.NewDecoder(body), set); err != nil {
+		if body.Hit() {
 			// The array is cut off at the limit: keep the entries before the
 			// cut instead of losing them all (#251).
-			return sortedNames(set), &TruncatedError{Why: fmt.Sprintf("the answer reached the %d MiB read limit", maxBody>>20)}
+			return set.Sorted(), &TruncatedError{Why: fmt.Sprintf("the answer reached the %d MiB read limit", maxBody>>20)}
 		}
-		if body.err != nil && len(set) > 0 {
+		if rerr := body.Err(); rerr != nil && set.Len() > 0 {
 			// The body read failed midway (a timeout, a reset connection):
 			// keep the names parsed before the cut, as for the limit (#409).
-			return sortedNames(set), &TruncatedError{Why: "the answer was cut off: " + body.err.Error(), Err: body.err}
+			return set.Sorted(), &TruncatedError{Why: "the answer was cut off: " + rerr.Error(), Err: rerr}
 		}
 		return nil, fmt.Errorf("certificate transparency lookup: reading %s's answer: %w", resp.Request.URL.Host, err)
 	}
-	return sortedNames(set), nil
+	return set.Sorted(), nil
 }
 
 // ErrTruncated is returned, wrapped, with the names read before the answer
@@ -119,7 +105,7 @@ func (e *TruncatedError) Unwrap() error { return e.Err }
 
 // decodeEntries streams crt.sh's JSON array one entry at a time, adding each
 // entry's names to set, so memory follows the names, not the body (#251).
-func decodeEntries(dec *json.Decoder, set map[string]bool, domain string) error {
+func decodeEntries(dec *json.Decoder, set *wordlist.Under) error {
 	tok, err := dec.Token()
 	if err != nil {
 		return err
@@ -127,64 +113,16 @@ func decodeEntries(dec *json.Decoder, set map[string]bool, domain string) error 
 	if d, ok := tok.(json.Delim); !ok || d != '[' {
 		return fmt.Errorf("want a JSON array, got %v", tok)
 	}
-	domain = strings.ToLower(strings.TrimSuffix(domain, "."))
 	for dec.More() {
 		var e entry
 		if err := dec.Decode(&e); err != nil {
 			return err
 		}
-		addNames(set, e, domain)
+		// One entry lists its names one per line; "*.dev" gives "dev".
+		for name := range strings.SplitSeq(e.NameValue, "\n") {
+			set.Add(name, true)
+		}
 	}
 	_, err = dec.Token() // the closing ']'
 	return err
-}
-
-// limitReader is io.LimitReader that records whether the limit cut the
-// body short.
-type limitReader struct {
-	r   io.Reader
-	n   int64
-	hit bool
-	err error // a read error other than io.EOF, such as a timeout
-}
-
-func (l *limitReader) Read(p []byte) (int, error) {
-	if l.n <= 0 {
-		l.hit = true
-		return 0, io.EOF
-	}
-	if int64(len(p)) > l.n {
-		p = p[:l.n]
-	}
-	n, err := l.r.Read(p)
-	l.n -= int64(n)
-	if err != nil && !errors.Is(err, io.EOF) {
-		l.err = err
-	}
-	return n, err
-}
-
-// addNames adds e's names that fall under domain to set, relative to it.
-// Wildcard entries give their parent ("*.dev" gives "dev").
-func addNames(set map[string]bool, e entry, domain string) {
-	for _, name := range strings.Split(e.NameValue, "\n") {
-		name = strings.ToLower(strings.TrimSuffix(strings.TrimSpace(name), "."))
-		name = strings.TrimPrefix(name, "*.")
-		rel, ok := strings.CutSuffix(name, "."+domain)
-		if !ok || rel == "" {
-			continue
-		}
-		if norm, ok := wordlist.Normalize(rel); ok {
-			set[norm] = true
-		}
-	}
-}
-
-func sortedNames(set map[string]bool) []string {
-	out := make([]string, 0, len(set))
-	for n := range set {
-		out = append(out, n)
-	}
-	sort.Strings(out)
-	return out
 }

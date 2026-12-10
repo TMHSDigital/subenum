@@ -254,11 +254,13 @@ func FuzzCertSpotterPage(f *testing.F) {
 		if json.Unmarshal([]byte(body), &page) != nil {
 			return
 		}
-		set := map[string]bool{}
+		set := wordlist.NewUnder(domain)
 		for _, is := range page {
-			addCertNames(set, is.DNSNames, domain)
+			for _, name := range is.DNSNames {
+				set.Add(name, true)
+			}
 		}
-		for n := range set {
+		for _, n := range set.Sorted() {
 			if norm, ok := wordlist.Normalize(n); !ok || norm != n {
 				t.Errorf("name %q is not a normalised entry", n)
 			}

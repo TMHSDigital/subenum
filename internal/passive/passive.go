@@ -38,11 +38,44 @@ func (t *Truncated) Error() string {
 	return fmt.Sprintf("%s results truncated: %s; some hosts may be missing", Labels[t.Source], t.Why)
 }
 
+// builtin is one built-in source: a new source is one row of builtins
+// (#521).
+type builtin struct {
+	name  string // its -sources name
+	label string // its name in messages
+	new   func(Options) Source
+}
+
+// builtins are the sources -sources accepts, in the order they run.
+var builtins = []builtin{
+	{"ct", "Certificate Transparency", func(o Options) Source {
+		return ctSource{ct.Client{BaseURL: o.BaseURLs["ct"], UserAgent: o.UserAgent}}
+	}},
+	{"wayback", "Wayback Machine", func(o Options) Source {
+		return Wayback{BaseURL: o.BaseURLs["wayback"], UserAgent: o.UserAgent}
+	}},
+	{"certspotter", "Cert Spotter", func(o Options) Source {
+		return CertSpotter{BaseURL: o.BaseURLs["certspotter"], UserAgent: o.UserAgent, APIKey: os.Getenv(CertSpotterKeyEnv)}
+	}},
+}
+
 // Known lists the sources -sources accepts, in the order they run.
-var Known = []string{"ct", "wayback", "certspotter"}
+var Known = func() []string {
+	var names []string
+	for _, b := range builtins {
+		names = append(names, b.name)
+	}
+	return names
+}()
 
 // Labels are human-readable names for messages.
-var Labels = map[string]string{"ct": "Certificate Transparency", "wayback": "Wayback Machine", "certspotter": "Cert Spotter"}
+var Labels = func() map[string]string {
+	labels := map[string]string{}
+	for _, b := range builtins {
+		labels[b.name] = b.label
+	}
+	return labels
+}()
 
 // Options configure the built-in sources.
 type Options struct {
@@ -78,13 +111,10 @@ func ParseList(s string) ([]string, error) {
 
 // New returns the built-in source called name.
 func New(name string, opts Options) (Source, error) {
-	switch name {
-	case "ct":
-		return ctSource{ct.Client{BaseURL: opts.BaseURLs["ct"], UserAgent: opts.UserAgent}}, nil
-	case "wayback":
-		return Wayback{BaseURL: opts.BaseURLs["wayback"], UserAgent: opts.UserAgent}, nil
-	case "certspotter":
-		return CertSpotter{BaseURL: opts.BaseURLs["certspotter"], UserAgent: opts.UserAgent, APIKey: os.Getenv(CertSpotterKeyEnv)}, nil
+	for _, b := range builtins {
+		if b.name == name {
+			return b.new(opts), nil
+		}
 	}
 	return nil, fmt.Errorf("unknown source %q", name)
 }
