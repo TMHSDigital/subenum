@@ -480,7 +480,7 @@ func (d *dispatcher) countUnbuilt() {
 		}
 		if d.cfg.RecursiveEntries != nil {
 			t.rindex = maps.Clone(t.index)
-			placeLabels(t.rindex, entryList{base: d.cfg.RecursiveEntries})
+			placeLabels(t.rindex, d.cfg.entriesAt(2))
 		}
 		placeLabels(t.index, d.cfg.roots())
 		d.unbuilt = t
@@ -540,13 +540,13 @@ func (d *dispatcher) countUnbuiltRepeats() {
 		d.repeatPrefixes = prefixes
 		d.repeatWalk = prefixWalk(prefixes, d.cfg.roots())
 		if d.cfg.RecursiveEntries != nil {
-			d.rrepeatWalk = prefixWalk(prefixes, entryList{base: d.cfg.RecursiveEntries})
+			d.rrepeatWalk = prefixWalk(prefixes, d.cfg.entriesAt(2))
 		}
 	}
 	for _, e := range d.frontier[d.head:] {
-		entries, walk := d.cfg.roots(), d.repeatWalk
+		entries, walk := d.cfg.entriesAt(e.depth), d.repeatWalk
 		if e.depth > 1 && d.cfg.RecursiveEntries != nil {
-			entries, walk = entryList{base: d.cfg.RecursiveEntries}, d.rrepeatWalk
+			walk = d.rrepeatWalk
 		}
 		repeats := 0
 		first, _ := slices.BinarySearch(walk, e.next)

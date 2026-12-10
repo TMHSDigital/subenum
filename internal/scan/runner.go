@@ -356,11 +356,12 @@ func Run(ctx context.Context, cfg Config, events chan<- Event) {
 	cfg.scope = newScope(cfg.Exclude)
 	cfg.takeover = &dns.TakeoverCache{Providers: cfg.TakeoverProviders, Skip: cfg.scope.excluded}
 	checksStarted := time.Now()
-	wildcardRoot, fingerprint, checked, ok, fatal := preflight(ctx, &cfg, maxDepth, events)
-	if !ok {
-		failed = fatal
+	pre, outcome := preflight(ctx, &cfg, maxDepth, events)
+	if outcome != preflightOK {
+		failed = outcome == preflightFatal
 		return
 	}
+	wildcardRoot, fingerprint, checked := pre.wildcardRoot, pre.fp, pre.checked
 	if !cfg.Deadline.IsZero() && checksStarted.Before(cfg.Deadline) {
 		// The preflight and wildcard probes do not use up the budget: under a
 		// low -rate they can take all of a short one, and a -resume probes
@@ -472,20 +473,40 @@ func Run(ctx context.Context, cfg Config, events chan<- Event) {
 	events <- done
 }
 
+// preflightResult is what preflight learned of the target: whether the root
+// is a wildcard zone, the wildcard fingerprint to filter with, and whether
+// the wildcard check was conclusive (checked), so a later pass of the same
+// target can reuse it (#464).
+type preflightResult struct {
+	wildcardRoot bool
+	fp           *fingerprint
+	checked      bool
+}
+
+// preflightOutcome says whether the scan may go on after preflight.
+type preflightOutcome int
+
+const (
+	// preflightOK: the checks passed and the scan goes on.
+	preflightOK preflightOutcome = iota
+	// preflightInterrupted: ctx was cancelled during the checks; this is
+	// not a resolver failure.
+	preflightInterrupted
+	// preflightFatal: a check failed and preflight sent the fatal
+	// EventError explaining why.
+	preflightFatal
+)
+
 // preflight runs the checks a scan passes before any candidate is tested:
 // the scope of the target (#87), the recursion ceiling, the resolver
-// preflight and wildcard detection. It reports whether the root is a
-// wildcard zone, the wildcard fingerprint to filter with, and whether the
-// wildcard check was conclusive (checked), so a later pass of the same
-// target can reuse it (#464). On false the scan must stop: preflight has sent the fatal EventError explaining why
-// (fatal is then set), or ctx was cancelled, and Run's deferred EventDone
-// (Stopped) ends the scan.
-func preflight(ctx context.Context, cfg *Config, maxDepth int, events chan<- Event) (wildcardRoot bool, fp *fingerprint, checked, ok, fatal bool) {
+// preflight and wildcard detection. Unless the outcome is preflightOK the
+// scan must stop, and Run's deferred EventDone (Stopped) ends it.
+func preflight(ctx context.Context, cfg *Config, maxDepth int, events chan<- Event) (preflightResult, preflightOutcome) {
 	// Out-of-scope names are never queried (#87). A target that is itself
 	// out of scope, or whose every candidate would be, is refused outright.
 	if cfg.scope.targetExcluded(cfg.Domain) {
 		events <- Event{Kind: EventError, Fatal: true, Message: "refusing to scan " + cfg.Domain + ": it is out of scope ({exclude})"}
-		return false, nil, false, false, true
+		return preflightResult{}, preflightFatal
 	}
 
 	if cfg.Recursive {
@@ -498,7 +519,7 @@ func preflight(ctx context.Context, cfg *Config, maxDepth int, events chan<- Eve
 			events <- Event{Kind: EventError, Fatal: true, Message: fmt.Sprintf(
 				"refusing to start: {recursive} {depth} %d with %s can generate up to %.1e queries; set {max_queries} or {force}",
 				maxDepth, entries, ceiling)}
-			return false, nil, false, false, true
+			return preflightResult{}, preflightFatal
 		}
 		consider := "Consider {max_queries}."
 		if maxDepth > 1 {
@@ -514,12 +535,12 @@ func preflight(ctx context.Context, cfg *Config, maxDepth int, events chan<- Eve
 		// scan that -attempts would otherwise complete (#57).
 		_, outcome := cfg.resolve(ctx, cfg.Domain, nil)
 		if ctx.Err() != nil {
-			return false, nil, false, false, false // interrupted during preflight: not a resolver failure
+			return preflightResult{}, preflightInterrupted // interrupted during preflight: not a resolver failure
 		}
 		if outcome != dns.OutcomeFound && outcome != dns.OutcomeNXDomain {
 			msg := fmt.Sprintf("resolver %s failed preflight for %s: %s after %d attempt(s)", dns.DisplayServer(cfg.DNSServer), cfg.Domain, outcome, cfg.Attempts)
 			events <- Event{Kind: EventError, Fatal: true, Message: msg}
-			return false, nil, false, false, true
+			return preflightResult{}, preflightFatal
 		}
 		// An apex the trusted resolver answers is the first canary for
 		// checking that pool members do not hide existing names (#105).
@@ -528,7 +549,7 @@ func preflight(ctx context.Context, cfg *Config, maxDepth int, events chan<- Eve
 		}
 	}
 
-	fp = newFingerprint(nil)
+	res := preflightResult{fp: newFingerprint(nil)}
 
 	// Wildcard detection (skip in simulation mode). It checks Simulate alone,
 	// not live(): the probes go through the trusted resolver, which the test
@@ -537,31 +558,31 @@ func preflight(ctx context.Context, cfg *Config, maxDepth int, events chan<- Eve
 	if !cfg.Simulate {
 		isWildcard, probed, err := checkWildcardRoot(ctx, cfg)
 		if ctx.Err() != nil {
-			return false, nil, false, false, false // interrupted during wildcard probes
+			return preflightResult{}, preflightInterrupted // interrupted during wildcard probes
 		}
 		// An inconclusive check is never "no wildcard": under a real wildcard
 		// every candidate would resolve and flood the results (#47). -force
 		// scans anyway, but without a fingerprint to filter with.
 		if err != nil && !cfg.Force {
 			events <- Event{Kind: EventError, Fatal: true, Message: "wildcard detection failed: " + err.Error() + "; results could not be filtered. Use {force} to scan anyway."}
-			return false, nil, false, false, true
+			return preflightResult{}, preflightFatal
 		}
 		if err != nil {
 			events <- Event{Kind: EventNotice, Notice: NoticeWildcard, Message: "WARNING: wildcard detection failed (" + err.Error() + "); scanning without wildcard filtering because of {force}"}
 		}
-		checked = err == nil
-		fp.add(probed)
+		res.checked = err == nil
+		res.fp.add(probed)
 		if isWildcard {
-			wildcardRoot = true
+			res.wildcardRoot = true
 			msg := "WARNING: Wildcard DNS detected - all subdomains resolve for " + cfg.Domain
 			events <- Event{Kind: EventNotice, Notice: NoticeWildcard, Message: msg}
 			if !cfg.Force {
 				events <- Event{Kind: EventError, Fatal: true, Message: "Results would be meaningless. Use {force} to scan anyway."}
-				return false, nil, false, false, true
+				return preflightResult{}, preflightFatal
 			}
 		}
 	}
-	return wildcardRoot, fp, checked, true, false
+	return res, preflightOK
 }
 
 // startTicker sends an EventProgress every second until ctx is done or the

@@ -400,11 +400,8 @@ func (l Lookup) ResolveTypes(ctx context.Context, domain string) ([]Record, time
 	// its own last slot.
 	sendAt := make([]time.Time, len(types))
 	if lim := limiterFrom(ctx); lim != nil {
-		n := 0
-		for _, t := range types {
-			n += int(queriesPerType[t])
-		}
-		first, step, err := lim.reserveN(ctx, n)
+		// The same count the pool's cap uses (#236).
+		first, step, err := lim.reserveN(ctx, QueriesFor(types))
 		if err != nil {
 			return nil, time.Since(start), err
 		}
