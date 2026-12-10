@@ -16,6 +16,8 @@ import (
 	"io"
 	"slices"
 	"sync"
+
+	"github.com/TMHSDigital/subenum/internal/lineio"
 )
 
 // ProtocolVersion is the newest MCP revision the server speaks. A client
@@ -212,26 +214,15 @@ type inputLine struct {
 // maxMessage is read to its end and dropped, so the next one still parses.
 // The last line may lack its newline; io.EOF comes after it.
 func readMessageLine(br *bufio.Reader) (inputLine, error) {
-	var line inputLine
-	for {
-		chunk, err := br.ReadSlice('\n')
-		if !line.tooLong {
-			if len(line.data)+len(chunk) > maxMessage+1 { // +1: the newline
-				line.data, line.tooLong = nil, true
-			} else {
-				line.data = append(line.data, chunk...)
-			}
-		}
-		switch {
-		case errors.Is(err, bufio.ErrBufferFull):
-			continue
-		case err == nil:
-			return line, nil
-		case errors.Is(err, io.EOF) && (len(line.data) > 0 || line.tooLong):
-			return line, nil // a last line without a newline
-		default:
-			return inputLine{}, err
-		}
+	data, tooLong, err := lineio.ReadLine(br, maxMessage)
+	line := inputLine{data: data, tooLong: tooLong}
+	switch {
+	case err == nil:
+		return line, nil
+	case errors.Is(err, io.EOF) && (len(data) > 0 || tooLong):
+		return line, nil // a last line without a newline
+	default:
+		return inputLine{}, err
 	}
 }
 

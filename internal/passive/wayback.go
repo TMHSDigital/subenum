@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/TMHSDigital/subenum/internal/lineio"
 	"github.com/TMHSDigital/subenum/internal/retryhttp"
 	"github.com/TMHSDigital/subenum/internal/wordlist"
 )
@@ -113,7 +114,7 @@ func hostNames(r io.Reader, domain string) ([]string, int, error) {
 	lines := 0
 	var readErr error
 	for {
-		raw, tooLong, err := readURLLine(br)
+		raw, tooLong, err := lineio.ReadLine(br, waybackMaxLine)
 		if err != nil && !errors.Is(err, io.EOF) {
 			readErr = err // the partial line before the error is dropped
 			break
@@ -135,26 +136,6 @@ func hostNames(r io.Reader, domain string) ([]string, int, error) {
 	}
 	sort.Strings(out)
 	return out, lines, readErr
-}
-
-// readURLLine reads one line, without its newline. A line over
-// waybackMaxLine is read to its end and returned empty with tooLong set. The
-// last line may lack a newline: it comes with io.EOF.
-func readURLLine(br *bufio.Reader) (line []byte, tooLong bool, err error) {
-	for {
-		chunk, err := br.ReadSlice('\n')
-		if !tooLong {
-			if len(line)+len(chunk) > waybackMaxLine+1 { // +1: the newline
-				line, tooLong = nil, true
-			} else {
-				line = append(line, chunk...)
-			}
-		}
-		if errors.Is(err, bufio.ErrBufferFull) {
-			continue
-		}
-		return line, tooLong, err
-	}
 }
 
 // addHost adds the host of one archived URL to set, relative to domain, if
