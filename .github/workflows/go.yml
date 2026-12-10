@@ -122,10 +122,7 @@ jobs:
         sudo apt-get install -y -qq --no-install-recommends zsh fish
         dir=$(mktemp -d)
         go run . generate-assets "$dir"
-        bash -n "$dir/completions/subenum.bash"
-        zsh -n "$dir/completions/_subenum"
-        fish --no-execute "$dir/completions/subenum.fish"
-        pwsh -NoProfile -Command "\$null = [ScriptBlock]::Create((Get-Content -Raw '$dir/completions/subenum.ps1'))"
+        .github/scripts/check-completions.sh "$dir/completions"
 
     # The README and the site's Benchmark page claim the lab runs report no
     # name a zone lacks, and that a run whose lookups failed never calls
@@ -210,6 +207,10 @@ jobs:
       fail-fast: false
       matrix:
         os: [ ubuntu-latest, macos-latest, windows-latest ]
+    # The baseline artifacts the resume steps share, named once (#525).
+    env:
+      RESUME_ARTIFACT: subenum-ci-resume-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.os }}
+      RESUME_DEGRADED_ARTIFACT: subenum-ci-resume-degraded-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.os }}
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
@@ -364,7 +365,7 @@ jobs:
         wordlist: examples/labs/words.txt
         args: -simulate -seed 7 -rate 5 -t 1
         max-duration: 2s
-        baseline-artifact: subenum-ci-resume-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.os }}
+        baseline-artifact: ${{ env.RESUME_ARTIFACT }}
 
     - name: Continue it
       id: resumed
@@ -375,7 +376,7 @@ jobs:
         wordlist: examples/labs/words.txt
         args: -simulate -seed 7 -rate 5 -t 1
         max-duration: 5m
-        baseline-artifact: subenum-ci-resume-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.os }}
+        baseline-artifact: ${{ env.RESUME_ARTIFACT }}
 
     - name: Diff the next scan against the finished one
       id: after
@@ -385,7 +386,7 @@ jobs:
         domain: example.com
         wordlist: examples/labs/words.txt
         args: -simulate -seed 7 -rate 5 -t 1
-        baseline-artifact: subenum-ci-resume-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.os }}
+        baseline-artifact: ${{ env.RESUME_ARTIFACT }}
 
     - name: Check the scan resumed and then set the baseline
       shell: bash
@@ -417,7 +418,7 @@ jobs:
         wordlist: examples/labs/words.txt
         args: -simulate-zone examples/labs/lab5-failures.zone -seed 7 -rate 5 -t 1
         max-duration: 2s
-        baseline-artifact: subenum-ci-resume-degraded-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.os }}
+        baseline-artifact: ${{ env.RESUME_DEGRADED_ARTIFACT }}
 
     - name: Continue it to a degraded finish
       id: resumed-degraded
@@ -428,7 +429,7 @@ jobs:
         wordlist: examples/labs/words.txt
         args: -simulate-zone examples/labs/lab5-failures.zone -seed 7 -rate 5 -t 1
         max-duration: 5m
-        baseline-artifact: subenum-ci-resume-degraded-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.os }}
+        baseline-artifact: ${{ env.RESUME_DEGRADED_ARTIFACT }}
 
     - name: Start over after the degraded finish
       id: after-degraded
@@ -439,7 +440,7 @@ jobs:
         wordlist: examples/labs/words.txt
         args: -simulate-zone examples/labs/lab5-failures.zone -seed 7 -rate 5 -t 1
         max-duration: 2s
-        baseline-artifact: subenum-ci-resume-degraded-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.os }}
+        baseline-artifact: ${{ env.RESUME_DEGRADED_ARTIFACT }}
 
     - name: Check the spent state was not resumed again
       shell: bash
@@ -547,11 +548,7 @@ jobs:
 
     - name: Assert static Linux binaries
       shell: bash
-      run: |
-        for f in dist/subenum_linux_*/subenum; do
-          file "$f"
-          file "$f" | grep -q 'statically linked'
-        done
+      run: .github/scripts/assert-static.sh dist/subenum_linux_*/subenum
 
     # The archives ship generated completions and a man page (#88); make sure
     # each one parses in its own shell, and the man page renders cleanly.
@@ -561,11 +558,7 @@ jobs:
         sudo apt-get update -qq
         sudo apt-get install -y -qq --no-install-recommends zsh fish groff
         tar -xzf dist/subenum_*_linux_amd64.tar.gz -C "$RUNNER_TEMP"
-        bash -n "$RUNNER_TEMP/completions/subenum.bash"
-        zsh -n "$RUNNER_TEMP/completions/_subenum"
-        fish -n "$RUNNER_TEMP/completions/subenum.fish"
-        pwsh -NoProfile -Command "\$e = \$null; [void][System.Management.Automation.Language.Parser]::ParseFile('$RUNNER_TEMP/completions/subenum.ps1', [ref]\$null, [ref]\$e); if (\$e) { \$e; exit 1 }"
-        test -z "$(groff -man -ww -z "$RUNNER_TEMP/man/subenum.1" 2>&1)"
+        .github/scripts/check-completions.sh "$RUNNER_TEMP/completions" "$RUNNER_TEMP/man/subenum.1"
 
   # Installs the committed Homebrew formula and Scoop manifest (#62) from this
   # checkout, the way a user would from the repository, and runs the binary,
@@ -711,11 +704,7 @@ jobs:
 
     - name: Assert static Linux binaries
       shell: bash
-      run: |
-        for f in dist/subenum_linux_*/subenum; do
-          file "$f"
-          file "$f" | grep -q 'statically linked'
-        done
+      run: .github/scripts/assert-static.sh dist/subenum_linux_*/subenum
 
     - name: Attest build provenance
       id: provenance
