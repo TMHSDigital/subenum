@@ -11,6 +11,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `-axfr` and `-nsec-walk` read the NSEC3 parameters of a zone signed with NSEC3 from the DNSSEC probe's answer, and the message that says the zone is not walked reports them: the extra iterations, the salt, and opt-out when set (#477).
 - Library: `ZoneOptions.Attempts` is how many times a step of the NSEC walk is sent when the network fails, as `-attempts` is for the command line's walk; the default stays once (#541).
 - Library: `Stats.WordsDone` is how far a scan got through its candidates in order, where a scan of the rest starts after `MaxQueries` stopped it (#503).
+- `-no-wordlist` tests only the names `-ct`, `-sources`, `-axfr`, `-nsec-walk` and `-srv` add, with no wordlist brute force. The TUI has a No Wordlist toggle, the MCP `scan` tool takes an empty `words` with sources or zone queries, and the library takes an empty, non-nil `Words` with `Sources` or `ServiceNames` (#527).
+- The TUI runs the built-in labs: a Lab Scenario field fixes the domain to `lab.example`, starts the scenario's local server for the scan and stops it afterwards, and `-tui -simulate-zone lab1` pre-fills it instead of exiting. A scenario file is still refused with `-tui` (#528).
 - Lab runs end with a score against the names the scenario defines: found of total, the names missed with the record types that find each, the names the scenario makes fail, and results it does not define. `-stats` and the MCP `lab_scan` report carry it under `lab`; `-lab-score=false` hides it. `tools/labbench` now reads the zones through the same code (#529).
 
 ### Changed
