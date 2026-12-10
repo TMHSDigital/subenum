@@ -11,6 +11,7 @@ import (
 	"github.com/TMHSDigital/subenum/internal/axfr"
 	"github.com/TMHSDigital/subenum/internal/candidates"
 	"github.com/TMHSDigital/subenum/internal/output"
+	"github.com/TMHSDigital/subenum/internal/passes"
 	"github.com/TMHSDigital/subenum/internal/passive"
 	"github.com/TMHSDigital/subenum/internal/ptrpass"
 	"github.com/TMHSDigital/subenum/internal/report"
@@ -133,11 +134,10 @@ func permutationCmd(domain string, entries, extra, found []string, cands *candid
 		if cands != nil {
 			seeds = cands.Seeds()
 		}
-		rel := candidates.RelativeSeeds(domain, found, seeds)
+		rel, perms, tooLong, capped := passes.Permutations(domain, found, seeds, nil, entries, extra)
 		if len(rel) == 0 {
 			return permutationReadyMsg{}
 		}
-		perms, tooLong, capped := candidates.Permutations(domain, nil, entries, rel, extra)
 		return permutationReadyMsg{seeds: len(rel), candidates: perms, tooLong: tooLong, capped: capped}
 	}
 }

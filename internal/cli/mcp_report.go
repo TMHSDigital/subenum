@@ -4,17 +4,14 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"maps"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/TMHSDigital/subenum/internal/candidates"
 	"github.com/TMHSDigital/subenum/internal/dns"
 	"github.com/TMHSDigital/subenum/internal/labzone"
 	"github.com/TMHSDigital/subenum/internal/libhook"
 	"github.com/TMHSDigital/subenum/internal/mcp"
-	"github.com/TMHSDigital/subenum/internal/permute"
 	"github.com/TMHSDigital/subenum/internal/scan"
 	"github.com/TMHSDigital/subenum/pkg/subenum"
 )
@@ -48,7 +45,8 @@ type mcpReport struct {
 	MaxQueries   int              `json:"max_queries"`
 	Rate         int              `json:"rate,omitempty"`
 
-	stats subenum.Stats // the scan's, for a permutation pass that follows it
+	stats     subenum.Stats // the scan's
+	permFound int           // results the permute pass added (#506)
 }
 
 // mcpZoneTransfer is what a call's zone_transfer learned (#405): the names
@@ -135,21 +133,25 @@ func noInconclusiveList(o *scan.Options) { o.ListInconclusive = false }
 // name servers (the delegation checks NS in types asks for), as the command
 // line's lab mode sends them, so a lab call sends nothing off the machine
 // (#515). "" sends them to the name servers' addresses.
-func runMCPScan(ctx context.Context, cfg subenum.Config, offset int, zoneServer string) *mcpReport {
+func runMCPScan(ctx context.Context, cfg subenum.Config, offset int, zoneServer string, perm *libhook.Permutation) *mcpReport {
 	cfg.Logf = func(string, ...any) {} // standard output carries the protocol
 	// The report never lists inconclusive names, so the scan keeps none (#349).
-	events, err := libhook.Run[subenum.Config, subenum.Event](ctx, cfg, func(o *scan.Options) {
+	events, err := libhook.Run[subenum.Config, subenum.Event](ctx, cfg, libhook.Hooks{Tweak: func(o *scan.Options) {
 		noInconclusiveList(o)
 		o.ZoneServer = zoneServer
-	})
+	}, Permute: perm})
 	if err != nil {
 		return notRunReport(cfg, err)
 	}
 	report := &mcpReport{Domain: cfg.Domain, Results: []mcpResult{}, MaxQueries: cfg.MaxQueries, Rate: cfg.Rate}
 	var stats subenum.Stats
+	permFound := 0 // results of the permute pass
 	for ev := range events {
 		switch ev.Kind {
 		case subenum.KindResult:
+			if slices.Equal(ev.Result.Sources, candidates.FromPermute) {
+				permFound++
+			}
 			r := mcpResult{Name: ev.Result.Name, Records: []string{}, Takeover: ev.Result.Takeover, Internal: ev.Result.Internal}
 			for _, rec := range ev.Result.Records {
 				r.Records = append(r.Records, rec.Type+" "+rec.Value)
@@ -171,6 +173,7 @@ func runMCPScan(ctx context.Context, cfg subenum.Config, offset int, zoneServer 
 		}
 	}
 	report.stats = stats
+	report.permFound = permFound
 	report.Found = len(report.Results)
 	report.Outcomes = mcpOutcomes{NXDomain: stats.NXDomain, Timeout: stats.Timeout, Refused: stats.Refused, Other: stats.Other, WildcardFiltered: stats.WildcardFiltered}
 	report.Skipped = stats.Skipped
@@ -187,92 +190,46 @@ func runMCPScan(ctx context.Context, cfg subenum.Config, offset int, zoneServer 
 }
 
 // runMCPCall runs a call's scan and, when it asked for permute, the
-// permutation pass after it (#405).
+// permutation pass the library runs after the scan and before the PTR
+// pass, as the command line does (#405, #506).
 func runMCPCall(ctx context.Context, cfg subenum.Config, offset int, permute bool, zoneServer string) *mcpReport {
-	start := time.Now()
-	report := runMCPScan(ctx, cfg, offset, zoneServer)
+	var perm *libhook.Permutation
 	if permute {
-		report.Permutation = permutationPass(ctx, cfg, report, time.Since(start), zoneServer)
+		perm = &libhook.Permutation{}
+	}
+	report := runMCPScan(ctx, cfg, offset, zoneServer, perm)
+	if permute {
+		report.Permutation = permutationReport(ctx, report, perm)
 	}
 	return report
 }
 
-// permutationPass scans the variants of the names report found that the
-// scan did not already test, as the CLI's -permute does, within what the
-// scan left of cfg's max_queries and time budget. Its finds join report's
-// results.
-func permutationPass(ctx context.Context, cfg subenum.Config, report *mcpReport, elapsed time.Duration, zoneServer string) *mcpPermutation {
-	p := &mcpPermutation{}
-	if report.Error != "" || ctx.Err() != nil || report.Verdict == verdictNotRun {
+// permutationReport is the report's permutation: what the library's
+// permute pass did, in the agent's terms.
+func permutationReport(ctx context.Context, report *mcpReport, perm *libhook.Permutation) *mcpPermutation {
+	p := &mcpPermutation{Candidates: perm.Candidates, Found: report.permFound}
+	for _, n := range perm.Notices {
+		report.Notices = append(report.Notices, "permute: "+mcpReasonTerms.Replace(n))
+	}
+	stats, _ := perm.Stats.(subenum.Stats)
+	switch {
+	case !perm.Ran:
 		p.Verdict, p.Reason = verdictNotRun, "the scan stopped early, so no permutation pass ran"
 		return p
-	}
-	tested := map[string]bool{}
-	for _, w := range cfg.Words {
-		tested[strings.ToLower(w)] = true
-	}
-	var seeds []string
-	for _, r := range report.Results {
-		if rel, ok := strings.CutSuffix(r.Name, "."+cfg.Domain); ok && rel != "" {
-			seeds = append(seeds, rel)
-			tested[rel] = true
-		}
-	}
-	budget := cfg.MaxQueries - int(report.stats.Total())
-	// Built only as far as the pass can test them, and never past the CLI's
-	// MaxPermutations: every result is a seed, so a large zone would
-	// otherwise build millions of variants for a small budget (#484). The
-	// generator stops in its usual order, so the same variants are tested.
-	limit := candidates.MaxPermutations
-	if cfg.MaxQueries > 0 && budget > 0 {
-		limit = min(limit, budget)
-	}
-	set, capped := permute.GenerateSet(seeds, permute.Words, tested, limit)
-	words := slices.Sorted(maps.Keys(set))
-	p.Candidates = len(words)
-	left := cfg.MaxDuration - elapsed
-	switch {
-	case len(words) == 0:
+	case perm.Candidates == 0:
 		p.Verdict, p.Reason = subenum.VerdictComplete, "no variants to test: nothing was found, or every variant was already tested"
 		return p
-	case cfg.MaxQueries > 0 && budget <= 0:
-		p.Skipped = int64(len(words))
+	case perm.Spent:
+		p.Skipped = int64(perm.Candidates)
 		p.Verdict, p.Reason = subenum.VerdictDegraded, "the scan spent max_queries, so no variant was tested; call again with a larger max_queries or fewer words"
 		return p
-	case cfg.MaxDuration > 0 && left <= 0:
-		p.Skipped = int64(len(words))
-		p.Verdict, p.Reason = subenum.VerdictDegraded, "the scan spent the server's -max-duration, so no variant was tested"
-		return p
 	}
-	pcfg := cfg
-	pcfg.Words, pcfg.Sources, pcfg.Recursive, pcfg.Depth = words, nil, false, 0
-	// The scan looked up the service names and ran the PTR pass (#476).
-	pcfg.ServiceNames, pcfg.PTR = false, false
-	if cfg.MaxQueries > 0 {
-		pcfg.MaxQueries = budget
-	}
-	if cfg.MaxDuration > 0 {
-		pcfg.MaxDuration = left
-	}
-	pr := runMCPScan(ctx, pcfg, 0, zoneServer)
-	seen := map[string]bool{}
-	for _, r := range report.Results {
-		seen[r.Name] = true
-	}
-	for _, r := range pr.Results {
-		if !seen[r.Name] {
-			report.Results = append(report.Results, r)
-			p.Found++
-		}
-	}
-	report.Found = len(report.Results)
-	for _, n := range pr.Notices {
-		report.Notices = append(report.Notices, "permute: "+n)
-	}
-	p.Tested, p.Skipped = pr.stats.Total(), pr.Skipped
-	p.Verdict, p.Reason, p.Error = pr.Verdict, pr.Reason, pr.Error
-	if capped {
-		p.Reason += fmt.Sprintf("; the found names give more variants than the %d built, which is all max_queries left room for (or the limit of %d)", len(words), candidates.MaxPermutations)
+	p.Tested, p.Skipped = stats.Total(), stats.Skipped
+	p.Error = mcpReasonTerms.Replace(perm.Error)
+	p.Verdict, p.Reason = mcpVerdict(stats, p.Error, ctx.Err() != nil)
+	p.Reason = mcpReasonTerms.Replace(p.Reason)
+	if perm.Capped {
+		p.Reason += fmt.Sprintf("; the found names give more variants than the %d built", candidates.MaxPermutations)
 	}
 	return p
 }

@@ -101,18 +101,20 @@ or found already, so a stale PTR record is never reported. It needs `A` or
 addresses and paced by `-rate`; the names tested count against `max_queries`
 with the scan's. The report's `ptr` gives the `addresses` looked up and the
 `candidates` tested; the names that resolved are in `results`. With `permute`
-too, the PTR pass runs first.
+too, the PTR pass runs after the permute pass, as on the command line, so
+the addresses of the variants found are looked up as well.
 
 `permute`, on `scan` and `lab_scan`, adds a second pass after the scan, as the
 command line's `-permute` does: it tests variants of the names found (`api`
 suggests `api-dev`, `dev-api`, `api2`) that the scan did not already test,
 within what the scan left of `max_queries` and `-max-duration`. Its finds join
 `results`, and the report's `permutation` gives its `candidates`, `tested`,
-`found`, `skipped_by_cap` and its own `verdict` and `reason`. Only as many
-variants are built as the budget left can test (at most 1,000,000), so
-`candidates` is at most that many and the `reason` says when the names gave
-more. A scan that spent the whole budget leaves the pass `degraded` with every
-variant skipped.
+`found`, `skipped_by_cap` and its own `verdict` and `reason`. As on the command
+line, its seeds are the scan's names (and the names the sources proposed),
+its variants are built up to 1,000,000, the variants past what the budget
+left count as skipped by the cap, it follows no records, and it reuses the
+scan's wildcard check. A scan that spent the whole budget leaves the pass
+`degraded` with every variant skipped.
 
 ## Running it
 

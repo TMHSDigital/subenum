@@ -15,6 +15,7 @@ import (
 
 	"github.com/TMHSDigital/subenum/internal/dns"
 	"github.com/TMHSDigital/subenum/internal/output"
+	"github.com/TMHSDigital/subenum/internal/passes"
 	"github.com/TMHSDigital/subenum/internal/report"
 	"github.com/TMHSDigital/subenum/internal/scan"
 )
@@ -228,18 +229,14 @@ func withoutRefound(ev scan.Event, n refoundCount) scan.Event {
 // already processed n names; ok is false once it is spent. Without the
 // subtraction, every interrupt and resume could exceed the cap again (#108).
 func remainingBudget(maxQueries int, processed int64) (left int, ok bool) {
-	if maxQueries <= 0 {
-		return 0, true
-	}
-	left = maxQueries - int(processed)
-	return left, left > 0
+	return passes.Remaining(maxQueries, processed)
 }
 
 // untestedPass is the result of a pass whose n candidates were all left
 // untested because the target's earlier passes spent -max-queries (#478):
 // it counts them as skipped by the cap, as a pass that ran into it does.
 func untestedPass(n int) targetResult {
-	return targetResult{done: true, final: scan.Event{Kind: scan.EventDone, Total: int64(n), Stats: scan.Stats{Skipped: int64(n)}}}
+	return targetResult{done: true, final: passes.Untested(n)}
 }
 
 // entryDigest fingerprints a target's normalized wordlist.

@@ -17,6 +17,7 @@ import (
 	"github.com/TMHSDigital/subenum/internal/candidates"
 	"github.com/TMHSDigital/subenum/internal/dns"
 	"github.com/TMHSDigital/subenum/internal/output"
+	"github.com/TMHSDigital/subenum/internal/passes"
 	"github.com/TMHSDigital/subenum/internal/passive"
 	"github.com/TMHSDigital/subenum/internal/ptrpass"
 	"github.com/TMHSDigital/subenum/internal/report"
@@ -726,36 +727,28 @@ func (m Model) beginPermutation(msg permutationReadyMsg) (tea.Model, tea.Cmd) {
 	if len(msg.candidates) == 0 || sv.aborted {
 		return m.afterPermutation()
 	}
-	if msg.capped {
-		sv.addMessage(dimStyle.Render(fmt.Sprintf("Permutation pass: %d seed names give more than %d candidates; the pass stops building them there, taking the seeds in sorted order", msg.seeds, candidates.MaxPermutations)))
-	}
-	if msg.tooLong > 0 {
-		sv.addMessage(dimStyle.Render(fmt.Sprintf("Permutation pass: skipped %d candidates longer than 253 characters", msg.tooLong)))
+	for _, n := range passes.PermutationStart(msg.seeds, msg.tooLong, msg.capped) {
+		sv.addMessage(dimStyle.Render("Permutation pass: " + n.Text))
 	}
 	// Max Names is one budget for the scan's passes, as -max-queries is on
 	// the command line (#478): this pass tests what the main pass left, and
 	// with nothing left its candidates count as skipped by the cap.
-	left := m.vals.MaxQueries - int(sv.main.Processed)
-	if m.vals.MaxQueries > 0 && left <= 0 {
-		n := int64(len(msg.candidates))
-		sv.addMessage(dimStyle.Render(fmt.Sprintf("Permutation pass: %s of %d was spent by the scan; %d candidates not tested", settingLabel(scan.SettingMaxQueries), m.vals.MaxQueries, n)))
-		sv.perm.done, sv.perm.final = true, scan.Event{Kind: scan.EventDone, Total: n, Stats: scan.Stats{Skipped: n}}
+	left, ok := passes.Remaining(m.vals.MaxQueries, sv.main.Processed)
+	if !ok {
+		n := len(msg.candidates)
+		sv.addMessage(dimStyle.Render("Permutation pass: " + passes.PermutationSpent(tuiTerms, m.vals.MaxQueries, n)))
+		sv.perm.done, sv.perm.final = true, passes.Untested(n)
 		sv.sumPasses()
 		return m.afterPermutation()
 	}
-	sv.addMessage(dimStyle.Render(fmt.Sprintf("Permutation pass: %d candidates from %d seed names", len(msg.candidates), msg.seeds)))
+	sv.addMessage(dimStyle.Render("Permutation pass: " + passes.PermutationRun(len(msg.candidates), msg.seeds)))
 	sv.processed, sv.total, sv.eta, sv.etaText = 0, int64(len(msg.candidates)), nil, ""
 
-	// Under Recursive, children of a found permutation would be built from
-	// the candidate list itself, so the pass is flat, as the CLI's is (#111).
+	// The command line's flat pass (#506): one level deep, follow-records
+	// off, the main pass's wildcard check (#464), what it left of Max Names.
 	opts := m.vals.options(msg.candidates, m.seed)
-	opts.Recursive, opts.Depth = false, 1
+	opts.Config = passes.Flat(opts.Config, msg.candidates, left, sv.main.WildcardCheck)
 	opts.Pool, opts.Deadline = m.pool, m.deadline
-	if m.vals.MaxQueries > 0 {
-		opts.MaxQueries = left
-	}
-	// The main pass already checked the domain for a wildcard (#464).
-	opts.WildcardCheck = sv.main.WildcardCheck
 
 	ctx, cancel := context.WithCancel(context.Background())
 	if m.cancel != nil {
@@ -840,28 +833,19 @@ func (m Model) beginPTR(msg ptrReadyMsg) (tea.Model, tea.Cmd) {
 	}
 	if msg.addresses == 0 {
 		if !sv.aborted {
-			note("no public addresses to look up")
+			note("%s", passes.PTRNoAddresses)
 		}
 		return end()
 	}
 	lk := msg.lookups
 	sv.ptrp = &ptrPass{addresses: lk.Asked, queries: lk.Queries, candidates: len(msg.candidates), expired: lk.Expired, failed: lk.Failed}
-	if lk.Failed > 0 {
-		note("%s", ptrpass.FailedNote(int64(lk.Failed), int64(lk.Asked)))
-	}
-	if lk.Excluded > 0 {
-		note("skipped %d addresses whose reverse names %s rules out", lk.Excluded, settingLabel(scan.SettingExclude))
-	}
-	if lk.Capped > 0 {
-		note("%s of %d left %d addresses unasked", settingLabel(scan.SettingMaxQueries), m.vals.MaxQueries, lk.Capped)
-	}
-	if lk.Expired {
-		note("%s ran out after %d of %d addresses", settingLabel(scan.SettingMaxDuration), lk.Asked, msg.addresses)
+	for _, n := range passes.PTRLookups(tuiTerms, lk, msg.addresses, m.vals.MaxQueries) {
+		note("%s", n.Text)
 	}
 	if sv.aborted {
 		return end()
 	}
-	note("%d addresses gave %d names, %d of them new under %s", lk.Asked, len(lk.Names), len(msg.candidates), m.vals.Domain)
+	note("%s", passes.PTRNames(lk, len(msg.candidates), m.vals.Domain))
 	if len(msg.candidates) == 0 {
 		return end()
 	}
@@ -872,24 +856,21 @@ func (m Model) beginPTR(msg ptrReadyMsg) (tea.Model, tea.Cmd) {
 			wildcard = p.final.WildcardCheck
 		}
 	}
-	left := m.vals.MaxQueries - int(spent)
-	if m.vals.MaxQueries > 0 && left <= 0 {
-		n := int64(len(msg.candidates))
-		note("%s of %d was spent by the scan; %d names the PTR records gave were not tested", settingLabel(scan.SettingMaxQueries), m.vals.MaxQueries, n)
-		sv.ptrp.done, sv.ptrp.final = true, scan.Event{Kind: scan.EventDone, Total: n, Stats: scan.Stats{Skipped: n}}
+	left, ok := passes.Remaining(m.vals.MaxQueries, spent)
+	if !ok {
+		n := len(msg.candidates)
+		note("%s", passes.PTRSpent(tuiTerms, m.vals.MaxQueries, n))
+		sv.ptrp.done, sv.ptrp.final = true, passes.Untested(n)
 		sv.sumPasses()
 		return end()
 	}
 	sv.processed, sv.total, sv.eta, sv.etaText = 0, int64(len(msg.candidates)), nil, ""
 
+	// The command line's flat pass (#506), with the wildcard check of the
+	// passes before it (#464).
 	opts := m.vals.options(msg.candidates, m.seed)
-	opts.Recursive, opts.Depth = false, 1
+	opts.Config = passes.Flat(opts.Config, msg.candidates, left, wildcard)
 	opts.Pool, opts.Deadline = m.pool, m.deadline
-	if m.vals.MaxQueries > 0 {
-		opts.MaxQueries = left
-	}
-	// The passes before it already checked the domain for a wildcard (#464).
-	opts.WildcardCheck = wildcard
 
 	ctx, cancel := context.WithCancel(context.Background())
 	if m.cancel != nil {
@@ -1102,3 +1083,10 @@ func listenForEvents(events <-chan scan.Event) tea.Cmd {
 
 // eventMsg carries one engine event into Bubble Tea (#162).
 type eventMsg struct{ scan.Event }
+
+// tuiTerms name the settings in the pass notices by their form labels.
+var tuiTerms = passes.Terms{
+	MaxQueries:  settingLabel(scan.SettingMaxQueries),
+	MaxDuration: settingLabel(scan.SettingMaxDuration),
+	Exclude:     settingLabel(scan.SettingExclude),
+}

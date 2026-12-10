@@ -228,6 +228,28 @@ func TestPTRNoticeMaxDuration(t *testing.T) {
 	}
 }
 
+// TestPTRNoticeExcluded covers #506: the library reports the addresses
+// Exclude rules out and what the PTR records gave, as the command line and
+// the TUI do.
+func TestPTRNoticeExcluded(t *testing.T) {
+	t.Parallel()
+	srv := dnstest.Start(t, trioZone(0))
+	cfg := subenum.Config{
+		Domain: "example.test", Words: []string{"trio"}, Resolver: srv.Addr, Types: []string{"A"},
+		Timeout: 10 * time.Second, Attempts: 2, PTR: true, Exclude: []string{"11.2.0.192.in-addr.arpa"},
+	}
+	_, notices, stats, _ := collect(t, cfg)
+	if !hasPTRNotice(notices, "skipped 1 addresses whose reverse names Exclude rules out") {
+		t.Errorf("notices %+v lack the exclusion NoticePTR", notices)
+	}
+	if !hasPTRNotice(notices, "2 addresses gave 2 names, 2 of them new under example.test") {
+		t.Errorf("notices %+v lack the names NoticePTR", notices)
+	}
+	if stats.PTRAddresses != 2 {
+		t.Errorf("PTRAddresses %d, want 2", stats.PTRAddresses)
+	}
+}
+
 // TestServiceNames covers #476 for the library: Config.ServiceNames looks
 // up the command line's -srv names, reported with Sources "srv", and is
 // refused without SRV among Types, as PTR is without an address type.

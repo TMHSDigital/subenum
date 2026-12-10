@@ -2,10 +2,12 @@ package subenum
 
 import (
 	"context"
-	"fmt"
+	"slices"
 
 	"github.com/TMHSDigital/subenum/internal/candidates"
 	"github.com/TMHSDigital/subenum/internal/dns"
+	"github.com/TMHSDigital/subenum/internal/libhook"
+	"github.com/TMHSDigital/subenum/internal/passes"
 	"github.com/TMHSDigital/subenum/internal/ptrpass"
 	"github.com/TMHSDigital/subenum/internal/scan"
 )
@@ -25,23 +27,40 @@ type ptrCounts struct {
 	expired    bool  // MaxDuration ran out before every address was asked
 }
 
-// ptrPass is Config.PTR's pass, with the command line's code (#436, #476):
-// after a scan that ran to its end, the PTR records of the public addresses
-// found are looked up, and the names under the domain they give are scanned
-// as a flat pass, their results sent with Sources "ptr". It returns the
-// scan's EventDone with the pass's counts added, which is main itself when
-// there was nothing to do.
-func ptrPass(ctx context.Context, out chan<- Event, opts scan.Options, main scan.Event, found *foundLog) (scan.Event, ptrCounts) {
+// libTerms name the settings in the pass notices as Config's fields.
+var libTerms = passes.Terms{MaxQueries: "MaxQueries", MaxDuration: "MaxDuration", Exclude: "Exclude"}
+
+// passesBefore is what the passes before the PTR pass leave it (#506): the
+// names they tested out of MaxQueries, the wildcard check to reuse, and the
+// wildcard answers whose addresses belong to no name found.
+type passesBefore struct {
+	spent        int64
+	wildcard     *scan.WildcardCheck
+	fingerprints [][]dns.Record
+}
+
+// passMayFollow reports whether a pass may follow the one that ended with
+// done: it ran to its end, not stopped, failed, aborted or out of time, as
+// the command line decides.
+func passMayFollow(ctx context.Context, done scan.Event) bool {
+	return !done.Stopped && !done.Failed && !done.Stats.Aborted && !done.Stats.Expired && ctx.Err() == nil
+}
+
+// ptrPass is Config.PTR's pass, with the command line's code (#436, #476,
+// #506): after the scan and any permute pass ran to their end, the PTR
+// records of the public addresses found are looked up, and the names under
+// the domain they give are scanned as a flat pass, their results sent with
+// Sources "ptr". It returns the scan's EventDone with the pass's counts
+// added, which is main itself when there was nothing to do.
+func ptrPass(ctx context.Context, out chan<- Event, opts scan.Options, main scan.Event, found *foundLog, before passesBefore) (scan.Event, ptrCounts) {
 	var counts ptrCounts
-	if main.Stopped || main.Failed || main.Stats.Aborted || main.Stats.Expired || ctx.Err() != nil {
-		return main, counts
+	notice := func(text string) {
+		forward(ctx, out, Event{Kind: KindNotice, Notice: NoticePTR, Message: "PTR pass: " + text})
 	}
-	addrs := ptrpass.Addresses(found.records, main.Stats.Fingerprint)
+	addrs := ptrpass.Addresses(found.records, before.fingerprints...)
 	if len(addrs) == 0 {
+		notice(passes.PTRNoAddresses)
 		return main, counts
-	}
-	notice := func(format string, a ...any) {
-		forward(ctx, out, Event{Kind: KindNotice, Notice: NoticePTR, Message: fmt.Sprintf(format, a...)})
 	}
 	lk := ptrpass.Lookup(ctx, addrs, ptrpass.Options{
 		Resolver:    opts.DNSServer,
@@ -54,46 +73,30 @@ func ptrPass(ctx context.Context, out chan<- Event, opts scan.Options, main scan
 		Pool:        opts.Pool,
 		Attempts:    opts.Attempts,
 	})
-	counts.addresses, counts.failed = int64(lk.Asked), int64(lk.Failed)
+	counts.addresses, counts.failed, counts.expired = int64(lk.Asked), int64(lk.Failed), lk.Expired
 	main.Stats.QueriesSent += lk.Queries
-	if lk.Capped > 0 {
-		notice("PTR pass: MaxQueries of %d left %d addresses unasked", opts.MaxQueries, lk.Capped)
-	}
-	if lk.Failed > 0 {
-		notice("PTR pass: %s", ptrpass.FailedNote(int64(lk.Failed), int64(lk.Asked)))
-	}
-	if lk.Expired {
-		counts.expired = true
-		notice("PTR pass: MaxDuration ran out after %d of %d addresses", lk.Asked, len(addrs))
+	for _, n := range passes.PTRLookups(libTerms, lk, len(addrs), opts.MaxQueries) {
+		notice(n.Text)
 	}
 	if ctx.Err() != nil {
 		return main, counts
 	}
 	names := ptrpass.Candidates(opts.Domain, lk.Names, opts.Entries, opts.Extra, found.names, opts.Exclude)
+	notice(passes.PTRNames(lk, len(names), opts.Domain))
 	if len(names) == 0 {
 		return main, counts
 	}
-
-	cfg := opts.Config
-	cfg.Entries, cfg.Extra, cfg.RecursiveEntries = names, nil, nil
-	// One level deep, and nothing followed: the pass tests what the PTR
-	// records named, as the command line's does.
-	cfg.Recursive, cfg.Depth, cfg.FollowRecords = false, 1, false
-	// The scan already checked the domain for a wildcard (#464).
-	cfg.WildcardCheck = main.WildcardCheck
-	if opts.MaxQueries > 0 {
-		// One budget for the scan and the pass.
-		left := opts.MaxQueries - int(stats(main.Stats).Total())
-		if left <= 0 {
-			notice("PTR pass: MaxQueries of %d was spent by the scan; %d names the PTR records gave were not tested", opts.MaxQueries, len(names))
-			// Counted as skipped, as the command line counts them, so
-			// Verdict says the budget left names untested (#506).
-			main.Total += int64(len(names))
-			main.Stats.Skipped += int64(len(names))
-			return main, counts
-		}
-		cfg.MaxQueries = left
+	// One budget for the scan and its passes (#478).
+	left, ok := passes.Remaining(opts.MaxQueries, before.spent)
+	if !ok {
+		notice(passes.PTRSpent(libTerms, opts.MaxQueries, len(names)))
+		// Counted as skipped, as the command line counts them, so
+		// Verdict says the budget left names untested (#506).
+		main.Total += int64(len(names))
+		main.Stats.Skipped += int64(len(names))
+		return main, counts
 	}
+	cfg := passes.Flat(opts.Config, names, left, before.wildcard)
 	in := make(chan scan.Event, 64)
 	go scan.Run(ctx, cfg, in)
 	pass := relay(ctx, out, in, nil, func(scan.Event) []string { return candidates.FromPTR })
@@ -110,4 +113,63 @@ func ptrPass(ctx context.Context, out chan<- Event, opts scan.Options, main scan
 	// How the run ended is how its last pass did.
 	main.Stats.Aborted, main.Stats.Expired, main.Stats.FinalRate = pass.Stats.Aborted, pass.Stats.Expired, pass.Stats.FinalRate
 	return main, counts
+}
+
+// permutePass is the command line's -permute pass, for a front end that
+// asked for it through libhook (#506): the variants of the scan's names
+// (and of the names the sources proposed) that were not tested, scanned as
+// a flat pass within what the scan left of MaxQueries, with the scan's
+// wildcard check. Its results are sent with Sources "permute" and added to
+// found for the PTR pass; its counts, notices and error go to p. It
+// returns the pass's EventDone.
+func permutePass(ctx context.Context, out chan<- Event, opts scan.Options, main scan.Event, found *foundLog, cands *candidates.Set, p *libhook.Permutation) scan.Event {
+	p.Ran = true
+	var seeds map[string]struct{}
+	if cands != nil {
+		seeds = cands.Seeds()
+	}
+	// The scan's names only: what the pass finds is not permuted again.
+	rel, perms, tooLong, capped := passes.Permutations(opts.Domain, found.names, seeds, nil, opts.Entries, opts.Extra)
+	p.Seeds, p.Candidates, p.Capped = len(rel), len(perms), capped
+	finish := func(ev scan.Event) scan.Event {
+		p.Final, p.Stats = ev, stats(ev.Stats)
+		return ev
+	}
+	if len(perms) == 0 {
+		return finish(scan.Event{Kind: scan.EventDone})
+	}
+	for _, n := range passes.PermutationStart(len(rel), tooLong, capped) {
+		p.Notices = append(p.Notices, n.Text)
+	}
+	left, ok := passes.Remaining(opts.MaxQueries, main.Processed)
+	if !ok {
+		p.Notices = append(p.Notices, passes.PermutationSpent(libTerms, opts.MaxQueries, len(perms)))
+		p.Spent = true
+		return finish(passes.Untested(len(perms)))
+	}
+	cfg := passes.Flat(opts.Config, perms, left, main.WildcardCheck)
+	in := make(chan scan.Event, 64)
+	go scan.Run(ctx, cfg, in)
+	var done scan.Event
+	for ev := range in {
+		switch ev.Kind {
+		case scan.EventDone:
+			done = ev
+		case scan.EventResult:
+			found.names = append(found.names, ev.Result.Subdomain)
+			found.records = append(found.records, ev.Result.Records)
+			e := translate(ev)
+			e.Result.Sources = slices.Clone(candidates.FromPermute)
+			forward(ctx, out, e)
+		case scan.EventError:
+			if ev.Fatal && p.Error == "" {
+				p.Error = fieldNames(ev.Message)
+			}
+		case scan.EventNotice:
+			p.Notices = append(p.Notices, fieldNames(ev.Message))
+		default:
+			forward(ctx, out, translate(ev))
+		}
+	}
+	return finish(done)
 }

@@ -45,7 +45,11 @@ Every package under `internal/` and `pkg/`, summarized from its `// Package` com
 | `internal/axfr` | Zone transfer attempts and the DNSSEC denial probe within fixed bounds (shared by `-axfr` and `pkg/subenum`'s `ProbeZone`) |
 | `internal/labzone` | Parses `-simulate-zone` scenario files for lab mode |
 | `internal/mcp` | Minimal Model Context Protocol server (JSON-RPC over stdio, tools only) behind `subenum mcp` |
-| `internal/libhook` | Lets `subenum mcp` run a `pkg/subenum` scan with engine settings the library's `Config` does not expose; `pkg/subenum` registers its scan in an `init` |
+| `internal/libhook` | Lets `subenum mcp` run a `pkg/subenum` scan with engine settings the library's `Config` does not expose, and ask for its permute pass; `pkg/subenum` registers its scan in an `init` |
+| `internal/passes` | What follows a scan's main pass, shared by the CLI, the TUI, `pkg/subenum` and the MCP server: the remaining budget, the flat config of a later pass, the permutation candidates, and the pass notices |
+| `internal/dnssecwire` | The NSEC and NSEC3 wire formats the scanner and the lab server share: type numbers, canonical name order, uncompressed names, NSEC3 parameters and hashing |
+| `internal/lineio` | Reads lines of untrusted input with a length limit (MCP messages, the Wayback answer) |
+| `internal/sysdns` | Finds the operating system's resolver for `-dns-server system` |
 | `internal/dnsserver` | Scriptable local DNS server backing lab mode and the hermetic tests |
 | `internal/dnstest` | Runs `internal/dnsserver` for tests: stopped on cleanup, listen failures fail or skip the test |
 | `internal/cli` | The subenum command: flag parsing, the per-run session and its subsystems (config, diff, resume, permute, passive sources, labs, MCP); its files are listed below |
@@ -359,6 +363,19 @@ On `SIGINT`/`SIGTERM`, and when `-max-duration` or the reliability guard stops a
 ### 5.4. Permutation Pass
 
 With `-permute` (or `-seeds`, which implies it), each target that finished gets a second scan. `permute.Generate` permutes the leftmost label of every name found by the main pass (and of names in the `-seeds` file): `api` suggests `api-dev`, `dev-api`, `dev.api`, `api2` and so on. Candidates already in the wordlist or among the seeds are skipped, so nothing is queried twice. The pass is a full, guarded scan with its own preflight, wildcard filtering, `-rate` and `-exclude`; it tests what the main pass left of `-max-queries`, which is one budget for a target's passes. It is skipped after an interrupt or a reliability-guard abort, and its hits are marked as permutation results. `-permute-w` replaces the built-in words (`permute.Words`) with the user's own, passed through `candidates.Permutations`. `-permute-only` skips the main pass: the prepared wordlist is empty and the `-seeds` names are the pass's only input, so `-dry-run` can count its candidates; a resumed run goes straight back to the pass.
+
+The passes after the main pass behave the same in every front end, through `internal/passes` (#506):
+
+| Rule | CLI, TUI, `pkg/subenum`, MCP |
+| --- | --- |
+| Order | Main pass, then permute, then PTR; a later pass runs only when the one before it ran to its end |
+| Follow-records | Off in the permute and PTR passes (`passes.Flat`) |
+| Permutation seeds | The main pass's names (and the names the sources proposed), never permute or PTR hits |
+| Wildcard check | The main pass's check is reused (#464) |
+| Budget | `passes.Remaining(maxQueries, spent)`: one `-max-queries` for the target's passes; a pass left nothing counts its candidates as skipped (`passes.Untested`) |
+| Notices | The same lines (`passes.PermutationStart`, `PTRLookups`, `PTRNames`, the "spent" lines), in each front end's terms |
+
+The library has no public permute setting: the MCP server asks for the pass through `libhook.Hooks.Permute`.
 
 ### 5.5. Certificate Transparency Seeding
 

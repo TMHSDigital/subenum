@@ -91,11 +91,12 @@ func TestMCPScanPermute(t *testing.T) {
 		t.Errorf("max_queries spent by the scan: %+v, want every variant skipped and degraded", p)
 	}
 
-	// Part of the budget left: the pass builds and tests only that many
-	// variants of the many the found names give, and says so (#484).
+	// Part of the budget left: as on the command line, the pass builds the
+	// variants, tests what the scan left and counts the rest as skipped by
+	// the cap (#506).
 	r = callReport(t, call(`{"domain": "example.test", "words": ["api", "www"], "types": ["A"], "permute": true, "max_queries": 5}`))
-	if p := r.Permutation; p == nil || p.Tested != 3 || p.Candidates != 3 || !strings.Contains(p.Reason, "more variants than the 3 built") {
-		t.Errorf("max_queries 5: %+v, want 3 variants built and tested, and the cap in the reason", p)
+	if p := r.Permutation; p == nil || p.Tested != 3 || p.Skipped != int64(p.Candidates)-3 || p.Verdict != "degraded" || !strings.Contains(p.Reason, "max_queries reached") {
+		t.Errorf("max_queries 5: %+v, want 3 variants tested, the rest skipped by the cap", p)
 	}
 }
 
@@ -329,5 +330,56 @@ func TestE2EMCPPTR(t *testing.T) {
 	}
 	if r := mcpReportOf(t, replies[1]); r.PTR != nil || len(r.Results) != 1 {
 		t.Errorf("without ptr: ptr %+v, results %v", r.PTR, reportNames(r))
+	}
+}
+
+// TestMCPPassOrder covers #506: the MCP server runs the command line's
+// passes in its order. The PTR pass follows the permute pass, so the
+// address of a variant it found is looked up too. The permute pass follows
+// no records, even with follow_records on.
+func TestMCPPassOrder(t *testing.T) {
+	t.Parallel()
+	srv := dnstest.Start(t, func(q dnstest.Query) dnstest.Reply {
+		switch {
+		case q.Type == dnsmessage.TypePTR && q.Name == "77.2.0.192.in-addr.arpa":
+			return dnstest.Reply{PTR: []string{"hidden.example.test"}}
+		case q.Type == dnsmessage.TypePTR:
+			return dnstest.NXDomain
+		case q.Name == "example.test":
+			return dnstest.Reply{}
+		case q.Name == "api.example.test" && q.Type == dnsmessage.TypeA:
+			return dnstest.Reply{A: []string{"192.0.2.10"}}
+		case q.Name == "api-dev.example.test" && q.Type == dnsmessage.TypeCNAME:
+			return dnstest.Reply{CNAME: "linked.example.test."}
+		case q.Name == "api-dev.example.test" && q.Type == dnsmessage.TypeA:
+			return dnstest.Reply{A: []string{"192.0.2.77"}}
+		case q.Name == "hidden.example.test" || q.Name == "linked.example.test":
+			if q.Type == dnsmessage.TypeA {
+				return dnstest.Reply{A: []string{"192.0.2.99"}}
+			}
+			return dnstest.Reply{}
+		case q.Name == "api.example.test" || q.Name == "api-dev.example.test":
+			return dnstest.Reply{}
+		}
+		return dnstest.NXDomain
+	})
+	tool := scanTool(mcpConfig{allow: []string{"example.test"}, dnsServer: srv.Addr, maxQueries: 1000, rate: 1000,
+		maxDuration: time.Minute, timeout: 5 * time.Second, maxCalls: 10})
+	r := callReport(t, func() (string, bool) {
+		res := tool.Call(t.Context(), json.RawMessage(`{"domain": "example.test", "words": ["api"], "types": ["A", "CNAME"], "permute": true, "ptr": true, "follow_records": true}`))
+		return res.Text, res.IsError
+	})
+	var names []string
+	for _, res := range r.Results {
+		names = append(names, res.Name)
+	}
+	if !slices.Contains(names, "api-dev.example.test") || !slices.Contains(names, "hidden.example.test") {
+		t.Errorf("results %v: want the variant api-dev and hidden, which the PTR record of api-dev's address names", names)
+	}
+	if slices.Contains(names, "linked.example.test") {
+		t.Errorf("results %v: the permute pass followed api-dev's CNAME", names)
+	}
+	if r.Permutation == nil || r.Permutation.Found != 1 || r.PTR == nil || r.PTR.Candidates != 1 {
+		t.Errorf("permutation %+v, ptr %+v", r.Permutation, r.PTR)
 	}
 }

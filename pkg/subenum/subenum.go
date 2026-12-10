@@ -569,21 +569,22 @@ var ErrNoWords = errors.New("subenum: wordlist has no usable entries")
 // scan started exits within about a second of cancellation, whether or not
 // the channel is read (#112).
 func Run(ctx context.Context, cfg Config) (<-chan Event, error) {
-	return run(ctx, cfg, nil)
+	return run(ctx, cfg, libhook.Hooks{})
 }
 
 // subenum mcp reaches run through internal/libhook, to change engine
 // settings Config does not expose (#349, #367).
 func init() { libhook.Register(run) }
 
-// run is Run with tweak, if non-nil, applied to the engine's options.
-func run(ctx context.Context, cfg Config, tweak func(*scan.Options)) (<-chan Event, error) {
+// run is Run with a front end's hooks: h.Tweak, if set, applied to the
+// engine's options, and h.Permute, if set, a permute pass (#506).
+func run(ctx context.Context, cfg Config, h libhook.Hooks) (<-chan Event, error) {
 	internal, err := cfg.options()
 	if err != nil {
 		return nil, err
 	}
-	if tweak != nil {
-		tweak(&internal)
+	if h.Tweak != nil {
+		h.Tweak(&internal)
 	}
 	out := make(chan Event, 64)
 	go func() {
@@ -604,8 +605,12 @@ func run(ctx context.Context, cfg Config, tweak func(*scan.Options)) (<-chan Eve
 			// The names stay apart from Words: no copy of the list (#365).
 			internal.Entries, internal.Extra = cands.Lists()
 		}
-		var found *foundLog // what the PTR pass reads; nil without one
-		if cfg.PTR && !cfg.Simulate && inScope {
+		// The passes after the scan run in the command line's order:
+		// permute, then PTR (#506).
+		ptr := cfg.PTR && !cfg.Simulate && inScope
+		permute := h.Permute != nil && inScope
+		var found *foundLog // what the later passes read; nil without one
+		if ptr || permute {
 			found = &foundLog{}
 		}
 		in := make(chan scan.Event, 64)
@@ -619,9 +624,23 @@ func run(ctx context.Context, cfg Config, tweak func(*scan.Options)) (<-chan Eve
 			return cands.SourcesOf(ev.Result.Subdomain)
 		})
 		last := translate(done)
-		if found != nil {
+		// What the passes before PTR tested, out of MaxQueries, their
+		// wildcard check and fingerprints.
+		before := passesBefore{spent: done.Processed, wildcard: done.WildcardCheck, fingerprints: [][]dns.Record{done.Stats.Fingerprint}}
+		mayFollow := passMayFollow(ctx, done)
+		if permute && mayFollow {
+			perm := permutePass(ctx, out, internal, done, found, cands, h.Permute)
+			before.spent += perm.Processed
+			before.fingerprints = append(before.fingerprints, perm.Stats.Fingerprint)
+			if perm.WildcardCheck != nil {
+				before.wildcard = perm.WildcardCheck
+			}
+			// A failed pass ends the run there, as on the command line.
+			mayFollow = mayFollow && !perm.Failed && !perm.Stats.Aborted && !perm.Stats.Expired && ctx.Err() == nil
+		}
+		if ptr && mayFollow {
 			var pass ptrCounts
-			done, pass = ptrPass(ctx, out, internal, done, found)
+			done, pass = ptrPass(ctx, out, internal, done, found, before)
 			last = translate(done)
 			last.Stats.PTRAddresses, last.Stats.PTRCandidates, last.Stats.PTRFailed = pass.addresses, pass.candidates, pass.failed
 			last.Stats.PTRExpired = pass.expired

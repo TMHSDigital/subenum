@@ -4,9 +4,9 @@ import (
 	"context"
 	"strings"
 
-	"github.com/TMHSDigital/subenum/internal/candidates"
 	"github.com/TMHSDigital/subenum/internal/dns"
 	"github.com/TMHSDigital/subenum/internal/output"
+	"github.com/TMHSDigital/subenum/internal/passes"
 	"github.com/TMHSDigital/subenum/internal/scan"
 )
 
@@ -70,11 +70,10 @@ func recordTargets(results []output.Result) []string {
 // interrupt, rebuilt from the state without scanning: the same seeds and
 // candidates runPermutationPass would count, and the saved pass (#315).
 func finishedPermutation(p permuteInput) *permutationResult {
-	rel := candidates.RelativeSeeds(p.target, p.found, p.seeds)
+	rel, perms, _, _ := passes.Permutations(p.target, p.found, p.seeds, p.words, p.entries, p.extra)
 	if len(rel) == 0 {
 		return nil
 	}
-	perms, _, _ := candidates.Permutations(p.target, p.words, p.entries, rel, p.extra)
 	res := &permutationResult{seeds: len(rel), candidates: len(perms), found: p.restoredHits}
 	if p.prev != nil {
 		res.pass = targetResult{done: true, final: p.prev.event()}
@@ -92,20 +91,16 @@ func finishedPermutation(p permuteInput) *permutationResult {
 // which a resumed pass has to rebuild identically.
 func runPermutationPass(ctx context.Context, s *session, p permuteInput) *permutationResult {
 	out, target := s.out, p.target
-	rel := candidates.RelativeSeeds(target, p.found, p.seeds)
+	rel, perms, tooLong, capped := passes.Permutations(target, p.found, p.seeds, p.words, p.entries, p.extra)
 	if len(rel) == 0 {
 		return nil
 	}
-	perms, tooLong, capped := candidates.Permutations(target, p.words, p.entries, rel, p.extra)
 	res := &permutationResult{seeds: len(rel), candidates: len(perms), found: p.restoredHits}
 	if len(perms) == 0 {
 		return res
 	}
-	if capped {
-		out.Info("Permutation pass for %s: %d seed names give more than %d candidates; the pass stops building them there, taking the seeds in sorted order", target, len(rel), candidates.MaxPermutations)
-	}
-	if tooLong > 0 {
-		out.Info("Permutation pass for %s: skipped %d candidates longer than 253 characters", target, tooLong)
+	for _, n := range passes.PermutationStart(len(rel), tooLong, capped) {
+		out.Info("Permutation pass for %s: %s", target, n.Text)
 	}
 
 	// The pass is one level deep: under -recursive, children of a found
@@ -126,7 +121,7 @@ func runPermutationPass(ctx context.Context, s *session, p permuteInput) *permut
 		res.pass = targetResult{done: true, final: p.prev.event()}
 		return res
 	case !ok:
-		out.Info("Permutation pass for %s: the -max-queries budget of %d was spent by the scan; %d candidates not tested", target, s.f.maxQueries, len(perms))
+		out.Info("Permutation pass for %s: %s", target, passes.PermutationSpent(cliTerms, s.f.maxQueries, len(perms)))
 		res.pass = untestedPass(len(perms))
 		return res
 	}
@@ -140,7 +135,7 @@ func runPermutationPass(ctx context.Context, s *session, p permuteInput) *permut
 		prev.handOverPending(&pass, s.f.retryIncon)
 		out.Info("Resuming the permutation pass for %s at candidate %d of %d", target, prev.RootDone, len(perms))
 	} else {
-		out.Info("Permutation pass for %s: %d candidates from %d seed names", target, len(perms), len(rel))
+		out.Info("Permutation pass for %s: %s", target, passes.PermutationRun(len(perms), len(rel)))
 	}
 	var refound refoundCount
 	res.pass, refound = s.runPass(ctx, pass, func(ev scan.Event) {

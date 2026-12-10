@@ -8,6 +8,7 @@ import (
 	"github.com/TMHSDigital/subenum/internal/candidates"
 	"github.com/TMHSDigital/subenum/internal/dns"
 	"github.com/TMHSDigital/subenum/internal/output"
+	"github.com/TMHSDigital/subenum/internal/passes"
 	"github.com/TMHSDigital/subenum/internal/ptrpass"
 	"github.com/TMHSDigital/subenum/internal/scan"
 )
@@ -92,35 +93,30 @@ func runPTRPass(ctx context.Context, s *session, target string, spent int64, ent
 	}
 	addrs := ptrAddresses(s.cur.log.results(), fingerprints...)
 	if len(addrs) == 0 {
-		out.Info("PTR pass for %s: no public addresses to look up", target)
+		out.Info("PTR pass for %s: %s", target, passes.PTRNoAddresses)
 		return res
 	}
 	lk := lookupPTRs(ctx, s, addrs)
 	res.addresses, res.queries, res.expired, res.failed = lk.Asked, lk.Queries, lk.Expired, lk.Failed
-	if lk.Failed > 0 {
-		out.Info("Warning: PTR pass for %s: %s", target, ptrpass.FailedNote(int64(lk.Failed), int64(lk.Asked)))
-	}
-	if lk.Excluded > 0 {
-		out.Info("PTR pass for %s: skipped %d addresses whose reverse names -exclude rules out", target, lk.Excluded)
-	}
-	if lk.Capped > 0 {
-		out.Info("PTR pass for %s: the -max-queries budget of %d left %d addresses unasked", target, s.f.maxQueries, lk.Capped)
-	}
-	if lk.Expired {
-		out.Info("PTR pass for %s: -max-duration ran out after %d of %d addresses", target, lk.Asked, len(addrs))
+	for _, n := range passes.PTRLookups(cliTerms, lk, len(addrs), s.f.maxQueries) {
+		if n.Warning {
+			out.Info("Warning: PTR pass for %s: %s", target, n.Text)
+		} else {
+			out.Info("PTR pass for %s: %s", target, n.Text)
+		}
 	}
 	if ctx.Err() != nil {
 		return res
 	}
 	cands := ptrCandidates(target, lk.Names, entries, extra, s.cur.log.results(), s.in.excludes)
 	res.candidates = len(cands)
-	out.Info("PTR pass for %s: %d addresses gave %d names, %d of them new under the target", target, lk.Asked, len(lk.Names), len(cands))
+	out.Info("PTR pass for %s: %s", target, passes.PTRNames(lk, len(cands), "the target"))
 	if len(cands) == 0 {
 		return res
 	}
 	left, ok := remainingBudget(s.f.maxQueries, spent)
 	if !ok {
-		out.Info("PTR pass for %s: the -max-queries budget of %d was spent by the scan; %d names the PTR records gave were not tested", target, s.f.maxQueries, len(cands))
+		out.Info("PTR pass for %s: %s", target, passes.PTRSpent(cliTerms, s.f.maxQueries, len(cands)))
 		res.pass = untestedPass(len(cands))
 		return res
 	}
@@ -131,3 +127,7 @@ func runPTRPass(ctx context.Context, s *session, target string, spent int64, ent
 	}
 	return res
 }
+
+// cliTerms name the settings in the pass notices as the command line's
+// flags (#506).
+var cliTerms = passes.Terms{MaxQueries: "the -max-queries budget", MaxDuration: "-max-duration", Exclude: "-exclude"}

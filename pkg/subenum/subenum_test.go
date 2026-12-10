@@ -539,7 +539,7 @@ func TestInconclusiveListOff(t *testing.T) {
 	if err != nil || len(stats.Inconclusive) != 2 {
 		t.Fatalf("Scan: err %v, inconclusive %q; want the two refused names", err, stats.Inconclusive)
 	}
-	events, err := libhook.Run[subenum.Config, subenum.Event](context.Background(), cfg, func(o *scan.Options) { o.ListInconclusive = false })
+	events, err := libhook.Run[subenum.Config, subenum.Event](context.Background(), cfg, libhook.Hooks{Tweak: func(o *scan.Options) { o.ListInconclusive = false }})
 	if err != nil {
 		t.Fatal(err)
 	}
