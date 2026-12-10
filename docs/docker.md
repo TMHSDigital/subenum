@@ -21,7 +21,7 @@ docker run --rm ghcr.io/tmhsdigital/subenum:latest -version
 docker run --rm -v "$(pwd)/data:/data" ghcr.io/tmhsdigital/subenum:latest -w /data/wordlist.txt example.com
 ```
 
-Verify provenance with `gh attestation verify oci://ghcr.io/tmhsdigital/subenum:latest --owner TMHSDigital`.
+Verify provenance with `gh attestation verify oci://ghcr.io/tmhsdigital/subenum:latest --repo TMHSDigital/subenum --signer-workflow TMHSDigital/subenum/.github/workflows/go.yml`; for a version tag, add `--source-ref refs/tags/v<version>`.
 
 To serve AI agents from the image with [`subenum mcp`](mcp.html){% include unreleased.html command="mcp" %}, keep standard input open with `-i`, since the protocol runs over it; an MCP client configuration then uses `docker` as its command with these arguments:
 

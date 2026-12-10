@@ -89,4 +89,4 @@ release:
   draft: true
   footer: |
     **Verify a download:** `sha256sum --ignore-missing -c checksums.txt`, and check the signature with
-    `cosign verify-blob --bundle checksums.txt.sigstore.json --certificate-identity-regexp 'https://github.com/TMHSDigital/subenum/' --certificate-oidc-issuer https://token.actions.githubusercontent.com checksums.txt`.
+    `cosign verify-blob --bundle checksums.txt.sigstore.json --certificate-identity-regexp '^https://github\.com/TMHSDigital/subenum/\.github/workflows/go\.yml@refs/tags/v' --certificate-oidc-issuer https://token.actions.githubusercontent.com checksums.txt`.

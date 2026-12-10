@@ -166,8 +166,10 @@ runs:
           (cd "$dl" && if command -v sha256sum > /dev/null; then sha256sum --check --ignore-missing checksums.txt; \
             else shasum -a 256 --check --ignore-missing checksums.txt; fi)
           # Checksums and archive can be replaced together. Provenance binds
-          # this exact archive to the repository's trusted release workflow.
-          gh attestation verify "$dl/$archive" --repo TMHSDigital/subenum
+          # this exact archive to the release workflow, run for this tag: an
+          # attestation from another workflow or a branch is refused (#526).
+          gh attestation verify "$dl/$archive" --repo TMHSDigital/subenum \
+            --signer-workflow TMHSDigital/subenum/.github/workflows/go.yml --source-ref "refs/tags/v${v}"
           # Windows runner images no longer ship unzip (#498). Git Bash's tar
           # is GNU tar, which cannot read zip, so fall back to PowerShell;
           # $dl comes from RUNNER_TEMP, a path pwsh understands as it is.

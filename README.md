@@ -249,17 +249,19 @@ Every release also has a `checksums.txt`, a keyless [cosign](https://github.com/
 # 1. The archive matches the published checksum.
 sha256sum --ignore-missing -c checksums.txt
 
-# 2. checksums.txt was signed by this repository's release workflow.
+# 2. checksums.txt was signed by this repository's release workflow, run for a tag.
 cosign verify-blob --bundle checksums.txt.sigstore.json \
-  --certificate-identity-regexp 'https://github.com/TMHSDigital/subenum/' \
+  --certificate-identity-regexp '^https://github\.com/TMHSDigital/subenum/\.github/workflows/go\.yml@refs/tags/v' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com \
   checksums.txt
 
 # 3. Or check the build provenance with the GitHub CLI.
-gh attestation verify subenum_<version>_linux_amd64.tar.gz --owner TMHSDigital
+gh attestation verify subenum_<version>_linux_amd64.tar.gz --repo TMHSDigital/subenum \
+  --signer-workflow TMHSDigital/subenum/.github/workflows/go.yml --source-ref refs/tags/v<version>
 
 # 3b. The same, offline, against the provenance attached to the release (v0.14.0 and later).
-gh attestation verify subenum_<version>_linux_amd64.tar.gz --owner TMHSDigital \
+gh attestation verify subenum_<version>_linux_amd64.tar.gz --repo TMHSDigital/subenum \
+  --signer-workflow TMHSDigital/subenum/.github/workflows/go.yml --source-ref refs/tags/v<version> \
   --bundle subenum_<version>_provenance.intoto.jsonl
 ```
 
