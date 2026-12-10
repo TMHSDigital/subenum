@@ -35,6 +35,7 @@ Every package under `internal/` and `pkg/`, summarized from its `// Package` com
 | `internal/wordlist` | Reads wordlist files and normalizes their entries into candidate prefixes |
 | `internal/validate` | Input validators shared by the CLI and the TUI (domain, resolver address, punycode) |
 | `internal/permute` | Generates second-pass candidates from names a scan has already found |
+| `internal/ptrpass` | The reverse-lookup half of a PTR pass (`-ptr`): which addresses to look up, the lookups themselves and which of the names they give are new candidates, shared by the CLI, the TUI, `pkg/subenum` and the MCP server |
 | `internal/candidates` | A target's candidate set: the wordlist plus the names sources and zone transfers propose, which source proposed each result, and the `-permute` seeds and candidates (shared by the CLI and the TUI) |
 | `internal/diff` | Compares two runs' results: new and missing names, changed records (shared by `-diff` and `pkg/subenum`'s `Diff`) |
 | `internal/cliargs` | Parses command lines whose flags may follow positional arguments, shared by subenum and wordlist-gen |
@@ -72,8 +73,10 @@ internal/cli/mcp_report.go     - the scan and diff reports the tools return, the
 internal/cli/permute.go        - -permute / -seeds: the permutation pass
 internal/cli/ptr.go            - -ptr: PTR lookups of the public addresses found, and the pass over the names they give
 internal/cli/resume.go         - -resume / -state: save and replay an interrupted run
+internal/cli/resume_sanitize.go - resumeState.sanitize: drops stale or out-of-scope rows from a -resume file
 internal/cli/results.go        - resultLog: a target's results, kept for -permute seeds and -diff
 internal/cli/summary.go        - assemble the run-quality report (-stats, JSONL summary line)
+internal/cli/runreport.go      - report: read a run's results and summary and render them as Markdown for a pull request
 internal/cli/explain.go        - parseSummary, explainSummary: a run-quality report in plain language (explain_stats)
 internal/cli/wordlist.go       - prepareWordlist: the -w file, or the bundled list when -w is not given
 internal/scan/options.go       - Options: Config plus the settings only checked, shared by CLI, TUI and library (Validate, Fields)
@@ -85,13 +88,15 @@ internal/scan/delegation.go    - parentZone: ask the zone's name servers about a
 internal/scan/wildcard.go      - Wildcard cache, fingerprint and near-miss matching
 internal/scan/dispatcher.go    - dispatcher: lazy candidate generation in chunks, budgets, resume watermark
 internal/scan/autorate.go      - autoRate: the -auto-rate back-off controller
-internal/scan/scope.go         - -exclude patterns (ValidateExcludes, IsExcluded)
+internal/scan/scope.go         - -exclude patterns (ValidateExcludes, Excluder, TargetOutOfScope)
 internal/scan/settings.go      - Setting tokens and the one table naming each setting as flag, Config field and form label (Render, Names)
 internal/scan/verdict.go       - Run-quality verdicts (Stats.Verdict, VerdictRank)
 internal/scan/verify.go        - Verify: re-check names against the trusted resolver (used by -diff)
 internal/dns/resolver.go       - NewResolver, Lookup (ResolveTypes, Resolve, CheckWildcard,
                                  FingerprintWildcard), Classify, ParseTypes
 internal/dns/cname.go          - lookupCNAME: a single CNAME query, without implicit A/AAAA lookups
+internal/dns/https.go          - lookupHTTPS: HTTPS (SVCB) records and their AliasMode targets
+internal/dns/ptr.go            - ReverseName, LookupPTR: PTR lookups of an address (-ptr)
 internal/dns/transport.go      - UDP (TCP fallback), DNS over TLS and DNS over HTTPS dialers
 internal/dns/axfr.go           - Transfer: an AXFR zone transfer over TCP (-axfr)
 internal/dns/nsec.go           - ProbeDenial: NSEC, NSEC3 or no DNSSEC proof of absence (-axfr, -nsec-walk)
@@ -111,6 +116,7 @@ internal/output/log.go         - -log-format: text or JSON diagnostics on stderr
 internal/report/report.go      - New, Target, Sources, Finish, Build: the run-quality report; Status, a target's status
 internal/report/permutation.go - Permutation: a target's -permute pass in the report (CLI and TUI)
 internal/permute/permute.go    - Generate: permutations of found names
+internal/ptrpass/ptrpass.go    - Addresses, Lookup and Candidates: the PTR pass shared by the CLI, the TUI, pkg/subenum and the MCP server
 internal/candidates/candidates.go - Set (New, Add, SourcesOf), RelativeSeeds, Permutations: candidates for the CLI and the TUI
 internal/diff/diff.go          - Name, RecordsChanged: the comparison behind -diff-records and subenum.Diff
 internal/ct/ct.go              - Client.Names: crt.sh lookup
@@ -121,6 +127,7 @@ internal/passive/certspotter.go - CertSpotter.Names: CT names from SSLMate Cert 
 internal/mcp/mcp.go            - Server.Serve: MCP over stdio (initialize, ping, tools/list, tools/call, cancellation)
 pkg/subenum/sources.go         - Source, CertificateTransparency, WaybackMachine, CertSpotter: Config.Sources
 pkg/subenum/zone.go            - ProbeZone, ZoneTransfer: zone transfers and the denial probe
+pkg/subenum/ptr.go             - ptrPass: the library's -ptr pass over the addresses a scan found
 internal/labzone/labzone.go    - Load, Parse: lab scenario files
 internal/dnsserver/server.go   - Listen: scriptable loopback DNS server
 internal/dnstest/dnstest.go    - Start, StartWith, StartTLS: test helpers around dnsserver
