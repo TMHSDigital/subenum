@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -37,6 +38,47 @@ const (
 // Formats names the output formats -format accepts, for completion and
 // messages (#264). "ndjson" is an accepted alias of jsonl, left out here.
 func Formats() []string { return []string{"text", "json", "jsonl", "csv"} }
+
+// FormatNames is Formats with the accepted aliases: every name ParseFormat
+// takes, as an -o prefix may spell it.
+func FormatNames() []string { return append(Formats(), "ndjson") }
+
+// String is the -format name of f.
+func (f Format) String() string {
+	switch f {
+	case FormatJSON:
+		return "json"
+	case FormatJSONL:
+		return "jsonl"
+	case FormatCSV:
+		return "csv"
+	}
+	return "text"
+}
+
+// Ext is the file extension that names f, with its dot.
+func (f Format) Ext() string {
+	if f == FormatText {
+		return ".txt"
+	}
+	return "." + f.String()
+}
+
+// FormatForExt is the format a file name's extension names: .json, .jsonl
+// or .ndjson, .csv and .txt, in any case. It reports false for any other.
+func FormatForExt(path string) (Format, bool) {
+	switch strings.ToLower(filepath.Ext(path)) {
+	case ".json":
+		return FormatJSON, true
+	case ".jsonl", ".ndjson":
+		return FormatJSONL, true
+	case ".csv":
+		return FormatCSV, true
+	case ".txt":
+		return FormatText, true
+	}
+	return FormatText, false
+}
 
 // ParseFormat converts a flag string into a Format.
 func ParseFormat(s string) (Format, error) {

@@ -29,7 +29,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"path/filepath"
 	"runtime/debug"
 	"slices"
 	"strings"
@@ -724,7 +723,7 @@ func (o *outputSpecs) describe() string {
 // letter (C:\results.txt) is part of the path.
 func splitOutputSpec(spec string) (format, path string) {
 	prefix, rest, ok := strings.Cut(spec, ":")
-	if ok && rest != "" && slices.Contains(append(output.Formats(), "ndjson"), strings.ToLower(prefix)) {
+	if ok && rest != "" && slices.Contains(output.FormatNames(), strings.ToLower(prefix)) {
 		return prefix, rest
 	}
 	return "", spec
@@ -749,14 +748,14 @@ func parseOutputs(specs []string, def output.Format, formatSet bool, notice func
 			if format, err = output.ParseFormat(name); err != nil {
 				return nil, err
 			}
-		} else if ext, ok := extensionFormat(path); ok {
+		} else if ext, ok := output.FormatForExt(path); ok {
 			// A known extension picks the file's format unless -format
 			// was set, so -o out.json writes JSON, not text (#490).
 			switch {
 			case !formatSet:
 				format = ext
 			case ext != def && notice != nil:
-				notice("Note: -o %s is written as %s, as -format says; prefix it (%s:%s) to choose its format", path, formatName(def), formatName(ext), path)
+				notice("Note: -o %s is written as %s, as -format says; prefix it (%s:%s) to choose its format", path, def, ext, path)
 			}
 		}
 		for _, t := range targets {
@@ -767,35 +766,6 @@ func parseOutputs(specs []string, def output.Format, formatSet bool, notice func
 		targets = append(targets, outputTarget{path: path, format: format})
 	}
 	return targets, nil
-}
-
-// extensionFormat is the output format a file name's extension names:
-// .json, .jsonl or .ndjson, .csv and .txt.
-func extensionFormat(path string) (output.Format, bool) {
-	switch strings.ToLower(filepath.Ext(path)) {
-	case ".json":
-		return output.FormatJSON, true
-	case ".jsonl", ".ndjson":
-		return output.FormatJSONL, true
-	case ".csv":
-		return output.FormatCSV, true
-	case ".txt":
-		return output.FormatText, true
-	}
-	return output.FormatText, false
-}
-
-// formatName is the -format value of f.
-func formatName(f output.Format) string {
-	switch f {
-	case output.FormatJSON:
-		return "json"
-	case output.FormatJSONL:
-		return "jsonl"
-	case output.FormatCSV:
-		return "csv"
-	}
-	return "text"
 }
 
 // checkOutputFiles refuses two outputs that name the same file: the last one

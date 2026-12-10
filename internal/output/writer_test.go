@@ -239,6 +239,35 @@ func TestParseFormat(t *testing.T) {
 	}
 }
 
+// TestFormatNamesAndExtensions covers #520: each format's name parses back
+// to it and its extension names it, every name ParseFormat takes is in
+// FormatNames, and FormatForExt knows the alias and ignores case.
+func TestFormatNamesAndExtensions(t *testing.T) {
+	for _, f := range []Format{FormatText, FormatJSON, FormatJSONL, FormatCSV} {
+		if got, err := ParseFormat(f.String()); err != nil || got != f {
+			t.Errorf("ParseFormat(%q) = %v, %v; want %v", f.String(), got, err, f)
+		}
+		if got, ok := FormatForExt("out" + f.Ext()); !ok || got != f {
+			t.Errorf("FormatForExt(out%s) = %v, %v; want %v", f.Ext(), got, ok, f)
+		}
+	}
+	for _, name := range FormatNames() {
+		if _, err := ParseFormat(name); err != nil {
+			t.Errorf("FormatNames has %q, which ParseFormat refuses: %v", name, err)
+		}
+	}
+	for path, want := range map[string]Format{"a.NDJSON": FormatJSONL, "dir.json/a.CSV": FormatCSV, "a.TXT": FormatText} {
+		if got, ok := FormatForExt(path); !ok || got != want {
+			t.Errorf("FormatForExt(%q) = %v, %v; want %v", path, got, ok, want)
+		}
+	}
+	for _, path := range []string{"a", "a.yaml", "a.json.bak"} {
+		if _, ok := FormatForExt(path); ok {
+			t.Errorf("FormatForExt(%q) names a format", path)
+		}
+	}
+}
+
 func TestWriterResultText(t *testing.T) {
 	tmp, err := os.CreateTemp("", "output-test-*.txt")
 	if err != nil {

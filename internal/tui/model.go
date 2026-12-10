@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"math/rand/v2"
 	"os"
-	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -860,25 +859,14 @@ func (m *Model) defaultSavePath() string {
 	if m.vals.outputFile != "" {
 		return m.vals.outputFile
 	}
-	ext := map[output.Format]string{output.FormatJSON: ".json", output.FormatJSONL: ".jsonl", output.FormatCSV: ".csv"}[m.vals.format]
-	if ext == "" {
-		ext = ".txt"
-	}
-	return "subenum-" + m.vals.Domain + ext
+	return "subenum-" + m.vals.Domain + m.vals.format.Ext()
 }
 
 // saveFormat picks a saved file's format from its extension, falling back
 // to the form's Format for any other name (#332).
 func saveFormat(path string, fallback output.Format) output.Format {
-	switch strings.ToLower(filepath.Ext(path)) {
-	case ".txt":
-		return output.FormatText
-	case ".json":
-		return output.FormatJSON
-	case ".jsonl", ".ndjson":
-		return output.FormatJSONL
-	case ".csv":
-		return output.FormatCSV
+	if f, ok := output.FormatForExt(path); ok {
+		return f
 	}
 	return fallback
 }
