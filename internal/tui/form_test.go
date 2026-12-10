@@ -385,6 +385,7 @@ func TestFormViewRows(t *testing.T) {
 	want := []string{
 		"▸ Domain*:            > e.g. example.com",
 		"  Wordlist:           > empty = bundled top-5000 list",
+		"  No Wordlist:        OFF",
 		"  Sources:            > optional, ct,wayback,certspotter",
 		"  Simulate:           OFF",
 		"  Hit Rate (%):         (enable Simulate)",
@@ -571,5 +572,39 @@ func TestOptionsSetsEveryField(t *testing.T) {
 		if _, ok := reflect.TypeFor[scan.Options]().FieldByName(name); !ok {
 			t.Errorf("tuiUnmapped lists %s, which scan.Options does not have", name)
 		}
+	}
+}
+
+// TestNoWordlistField covers #527: No Wordlist needs a field that adds
+// names, refuses a Wordlist file and Recursive, loads no entries, and is
+// remembered like any toggle.
+func TestNoWordlistField(t *testing.T) {
+	redirectConfig(t)
+	m := newFormModel(savedConfig{})
+	m.inputs[fieldDomain].SetValue("example.com")
+	m.toggles[fieldNoWordlist] = true
+	if _, errStr := m.validate(); !strings.Contains(errStr, "No Wordlist needs") {
+		t.Errorf("alone: %q", errStr)
+	}
+	m.toggles[fieldSRV] = true
+	m.inputs[fieldTypes].SetValue("A,SRV")
+	vals, errStr := m.validate()
+	if errStr != "" || !vals.noWordlist || !vals.saved.NoWordlist {
+		t.Fatalf("with Service Names: %q, %+v", errStr, vals.saved)
+	}
+	if entries, _, err := loadWordlist(vals); err != nil || len(entries) != 0 {
+		t.Errorf("loaded %d entries (%v), want none", len(entries), err)
+	}
+	m.inputs[fieldWordlist].SetValue("words.txt")
+	if _, errStr := m.validate(); !strings.Contains(errStr, "Wordlist file") {
+		t.Errorf("with a file: %q", errStr)
+	}
+	m.inputs[fieldWordlist].SetValue("")
+	m.toggles[fieldRecursive] = true
+	if _, errStr := m.validate(); !strings.Contains(errStr, "Recursive needs a wordlist") {
+		t.Errorf("with Recursive: %q", errStr)
+	}
+	if again := newFormModel(savedConfig{NoWordlist: true}); !again.toggles[fieldNoWordlist] {
+		t.Error("a saved No Wordlist is not restored")
 	}
 }

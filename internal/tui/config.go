@@ -51,6 +51,8 @@ type savedConfig struct {
 	SRV bool `json:"srv,omitempty"`
 	// PTR is -ptr, the PTR Lookups toggle (#476).
 	PTR bool `json:"ptr,omitempty"`
+	// NoWordlist is -no-wordlist, the No Wordlist toggle (#527).
+	NoWordlist bool `json:"no_wordlist,omitempty"`
 }
 
 // durationText is how a max duration is saved: "" for none, so the form

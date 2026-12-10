@@ -111,3 +111,26 @@ func TestServiceNamesToggle(t *testing.T) {
 		t.Errorf("Service Names without SRV: error %q", errStr)
 	}
 }
+
+// TestNoWordlistScan covers #527: with No Wordlist the scan tests only the
+// service names, and runs to the end.
+func TestNoWordlistScan(t *testing.T) {
+	redirectConfig(t)
+	vals := formValues{
+		Options: scan.Options{Config: scan.Config{
+			Domain: "example.com", DNSServer: "8.8.8.8:53", Concurrency: 4, Timeout: time.Second, Attempts: 1,
+			HitRate: 100, Types: []string{"A", "SRV"}, Depth: 1, Simulate: true,
+		}},
+		noWordlist: true, srv: true,
+	}
+	loaded := loadWordlistCmd(t.Context(), vals, Options{})().(wordlistLoadedMsg)
+	names := candidates.ServiceNames()
+	if len(loaded.entries) != 0 || !slices.Equal(loaded.extra, names) {
+		t.Fatalf("%d entries, %d extra names; want only the %d service names", len(loaded.entries), len(loaded.extra), len(names))
+	}
+	next, listen := Model{state: stateForm, form: newFormModel(savedConfig{})}.Update(loaded)
+	m := drive(t, next.(Model), listen)
+	if sv := m.scanView; !sv.done || sv.failed() || sv.total != int64(len(names)) {
+		t.Errorf("done %v, failed %v, total %d; want the %d service names tested", sv.done, sv.failed(), sv.total, len(names))
+	}
+}

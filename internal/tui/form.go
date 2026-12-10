@@ -26,7 +26,8 @@ import (
 const (
 	fieldDomain = iota
 	fieldWordlist
-	fieldSources // -sources passive sources (#274)
+	fieldNoWordlist // -no-wordlist: test only the names the other fields add (#527)
+	fieldSources    // -sources passive sources (#274)
 	fieldSimulate
 	fieldHitRate // only reachable when Simulate is ON
 	fieldDNSServer
@@ -93,6 +94,8 @@ var formFields = [fieldCount]formField{
 		saved: func(c *savedConfig) any { return &c.Domain }},
 	fieldWordlist: {label: "Wordlist", flag: "w", kind: textField, placeholder: "empty = bundled top-5000 list",
 		saved: func(c *savedConfig) any { return &c.Wordlist }},
+	fieldNoWordlist: {label: "No Wordlist", flag: "no-wordlist", kind: toggleField,
+		saved: func(c *savedConfig) any { return &c.NoWordlist }},
 	fieldSources: {label: "Sources", flag: "sources", kind: textField, placeholder: "optional, " + strings.Join(passive.Known, ","),
 		saved: func(c *savedConfig) any { return &c.Sources }},
 	fieldSimulate: {label: "Simulate", flag: "simulate", kind: toggleField,
@@ -660,6 +663,20 @@ func (m *formModel) validate() (formValues, string) {
 		return formValues{}, "PTR Lookups needs A or AAAA in Record Types"
 	}
 
+	// As -no-wordlist: the names the other fields add are the only
+	// candidates, so one of them is needed, and a wordlist file or a
+	// recursion over the wordlist contradicts it (#527).
+	if m.toggles[fieldNoWordlist] {
+		switch {
+		case wl != "":
+			return formValues{}, "No Wordlist cannot be used with a Wordlist file"
+		case len(sources) == 0 && !m.toggles[fieldAXFR] && !m.toggles[fieldNSECWalk] && !m.toggles[fieldSRV]:
+			return formValues{}, "No Wordlist needs Sources, Zone Transfer, NSEC Walk or Service Names: their names are the only candidates"
+		case m.toggles[fieldRecursive]:
+			return formValues{}, "Recursive needs a wordlist: turn off No Wordlist"
+		}
+	}
+
 	// Output file is optional; the format applies only to that file and is
 	// validated even when no file is set so a typo is caught early.
 	outputFile := path(fieldOutput)
@@ -702,6 +719,7 @@ func (m *formModel) validate() (formValues, string) {
 			RatePerResolver: ratePerResolver,
 		},
 		wordlist:   wl,
+		noWordlist: m.toggles[fieldNoWordlist],
 		sources:    sources,
 		resolvers:  resolvers,
 		permute:    m.toggles[fieldPermute],
@@ -739,6 +757,7 @@ type formValues struct {
 	// options, Pool and Deadline by beginScan; MaxDuration 0 means unlimited.
 	scan.Options
 	wordlist   string
+	noWordlist bool     // test only the names sources, zone queries and service names add (#527)
 	sources    []string // passive sources asked before the scan, in passive.Known order
 	resolvers  string   // resolver pool file; "" means the single DNS server
 	permute    bool     // a second pass over permutations of the names found

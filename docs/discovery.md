@@ -74,6 +74,12 @@ Once `api.example.com` and `dev.example.com` exist, the next names most likely t
 subenum -permute -format jsonl -o results.jsonl example.com
 ```
 
+`-no-wordlist` drops the wordlist from the main pass: it looks up only the names `-ct`, `-sources`, `-axfr`, `-nsec-walk` and `-srv` add, so asking which of the names Certificate Transparency lists still resolve costs one lookup per name instead of 5,000 more. It needs one of those flags, cannot be used with `-w`, `-hosts` or `-permute-only`, and `-recursive` needs `-recursive-w` with it. `-dry-run` counts only the names it knows before the scan (the `-srv` names) and notes the rest. The TUI's **No Wordlist** toggle does the same, the MCP server's `scan` tool takes an empty `words` with `sources`, `zone_transfer` or `nsec_walk`, and the library takes an empty, non-nil `Words` with `Sources` or `ServiceNames`.
+
+```sh
+subenum -no-wordlist -sources ct,certspotter example.com
+```
+
 `-permute-only` skips the wordlist scan and runs only the pass, over the `-seeds` names: earlier results in, their variants out, without scanning the target's wordlist again. Its candidates are known before any query, so `-dry-run` counts them.
 
 ```bash

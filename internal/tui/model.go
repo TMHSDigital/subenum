@@ -209,7 +209,11 @@ func (m Model) updateForm(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.form.err = "cannot read wordlist: " + msg.err.Error()
 			return m, nil
 		}
-		if len(msg.entries) == 0 {
+		switch {
+		case msg.cfg.noWordlist && len(msg.entries)+len(msg.extra) == 0:
+			m.form.err = "no names to test: the sources, name servers and service names gave none"
+			return m, nil
+		case len(msg.entries) == 0 && !msg.cfg.noWordlist:
 			m.form.err = "wordlist has no valid entries"
 			return m, nil
 		}
@@ -246,7 +250,7 @@ func loadWordlistCmd(ctx context.Context, vals formValues, o Options) tea.Cmd {
 		// simulation mode too, unless Exclude rules the domain out, which
 		// the scan's preflight refuses (#419, #476).
 		srv := vals.srv && !scan.TargetOutOfScope(vals.Exclude, vals.Domain)
-		if err != nil || poolErr != nil || len(entries) == 0 || !sources && !zone && !srv {
+		if err != nil || poolErr != nil || len(entries) == 0 && !vals.noWordlist || !sources && !zone && !srv {
 			return msg
 		}
 		if vals.nsecWalk && vals.MaxDuration > 0 {
@@ -310,6 +314,9 @@ func askingZone(vals formValues) bool {
 // streamed, as the CLI streams -w, rather than held whole in memory (#411).
 func loadWordlist(vals formValues) (entries []string, skipped int, err error) {
 	pr := wordlist.NewPreparer()
+	if vals.noWordlist {
+		return nil, 0, nil // only the names the other fields add (#527)
+	}
 	if vals.wordlist != "" {
 		err = wordlist.EachLineOf(vals.wordlist, pr.Add)
 	} else {

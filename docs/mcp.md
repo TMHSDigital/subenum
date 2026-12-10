@@ -167,6 +167,9 @@ environment variables and the config file that set defaults for scans do not
 apply to it, so `SUBENUM_DNS_SERVER` does not change the agent's resolver: pass
 `-dns-server`.
 
+A `scan` call with an empty `words` and `sources`, `zone_transfer` or
+`nsec_walk` tests only the names those give, as `-no-wordlist` does.
+
 A `scan` call without `words` uses the bundled list of 5,000 common labels, but
 tests no more than `-max-queries` of them (1,000 by default), so its verdict is
 `degraded` with the rest counted as skipped. The report then carries a

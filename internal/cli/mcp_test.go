@@ -417,6 +417,7 @@ func TestE2EMCPScanSources(t *testing.T) {
 		mcpCall{"scan", `{"domain": "lab.example", "words": ["www"], "sources": ["ct", "wayback"]}`},
 		mcpCall{"scan", `{"domain": "lab.example", "words": ["www"]}`},
 		mcpCall{"scan", `{"domain": "lab.example", "sources": ["dns"]}`},
+		mcpCall{"scan", `{"domain": "lab.example", "words": [], "sources": ["ct"]}`},
 	)
 	r := mcpReportOf(t, replies[0])
 	if want := []string{"vpn", "www"}; !slices.Equal(reportNames(r), want) {
@@ -431,6 +432,10 @@ func TestE2EMCPScanSources(t *testing.T) {
 	}
 	if text, isErr := toolText(t, replies[2]); !isErr || !strings.Contains(text, `source "dns" is not enabled`) {
 		t.Errorf("unknown source: %q (isError %v)", text, isErr)
+	}
+	// Empty words test only the source's names (#527).
+	if r := mcpReportOf(t, replies[3]); !slices.Equal(reportNames(r), []string{"vpn", "www"}) {
+		t.Errorf("empty words with sources: %+v", r)
 	}
 
 	_, replies = runMCPSession(t, base, mcpCall{"scan", `{"domain": "lab.example", "sources": ["ct"]}`})

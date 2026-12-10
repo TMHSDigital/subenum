@@ -115,7 +115,7 @@ These queries go to the domain's own name servers, not to `Resolver`, and they a
 | Field | Default | What it does |
 |---|---|---|
 | `Domain` | required | Apex to enumerate under. |
-| `Words` | `DefaultWords()` | Labels to try, or dotted paths such as `api.eu`. |
+| `Words` | `DefaultWords()` | Labels to try, or dotted paths such as `api.eu`. An empty, non-nil list tries none: only the names `Sources` and `ServiceNames` add, and `ErrNoWords` without either. |
 | `Resolver` | `8.8.8.8:53` | Trusted server: `ip:port`, `tls://host`, or `https://host/path`. |
 | `ResolverPool` | none | Extra resolvers in any `Resolver` form (`ip:port`, `tls://host`, `https://host/path`). Every hit is re-checked against `Resolver`. |
 | `RatePerResolver`{% include unreleased.html library="RatePerResolver" %} | unlimited | Queries per second to each `ResolverPool` member. `Rate` still caps the total, so the stricter limit wins. |

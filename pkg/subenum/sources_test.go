@@ -92,6 +92,52 @@ func TestSources(t *testing.T) {
 	}
 }
 
+// TestSourcesWithoutWords covers #527: an empty Words with Sources tests
+// only the sources' names, where without Sources it is ErrNoWords.
+func TestSourcesWithoutWords(t *testing.T) {
+	srv := dnstest.Start(t, func(q dnstest.Query) dnstest.Reply {
+		switch q.Name {
+		case "example.test", "legacy.example.test":
+			if q.Type == dnsmessage.TypeA {
+				return dnstest.Reply{A: []string{"192.0.2.10"}}
+			}
+			return dnstest.Reply{}
+		}
+		return dnstest.NXDomain
+	})
+	cfg := subenum.Config{Domain: "example.test", Words: []string{}, Resolver: srv.Addr, Types: []string{"A"},
+		Timeout: 10 * time.Second, Attempts: 2}
+	if err := cfg.Validate(); !errors.Is(err, subenum.ErrNoWords) {
+		t.Errorf("no words and no sources: got %v, want ErrNoWords", err)
+	}
+	cfg.Sources = []subenum.Source{staticSource{"legacy", "gone"}}
+	events, err := subenum.Run(context.Background(), cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var found []string
+	var stats subenum.Stats
+	for ev := range events {
+		switch ev.Kind {
+		case subenum.KindError:
+			t.Errorf("scan error: %s", ev.Message)
+		case subenum.KindResult:
+			found = append(found, ev.Result.Name)
+		case subenum.KindDone:
+			stats = ev.Stats
+		}
+	}
+	if !reflect.DeepEqual(found, []string{"legacy.example.test"}) {
+		t.Errorf("found %q, want only the source's live name", found)
+	}
+	if stats.Total() != 2 {
+		t.Errorf("tested %d names, want the source's 2", stats.Total())
+	}
+	if n := srv.QueriesFor("www.example.test", dnsmessage.TypeA); n != 0 {
+		t.Errorf("a default word was looked up %d times", n)
+	}
+}
+
 // rendezvousSource answers only once every source sharing its WaitGroup has
 // been asked, so sources asked one after another would wait forever.
 type rendezvousSource struct {

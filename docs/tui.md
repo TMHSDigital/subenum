@@ -27,6 +27,7 @@ Flags and a domain given with `-tui` fill the form, so a prepared command line o
 - **Permute** is `-permute`: when the scan finishes, a second pass scans permutations of the names found, and its results are marked on the scan screen.
 - **Zone Transfer** and **NSEC Walk** are `-axfr` and `-nsec-walk`: before the scan, the domain's name servers are asked for a zone transfer, and a zone signed with plain NSEC is walked, while the wordlist loads; their names are scanned with the wordlist's, the scan screen says what each gave (and warns about a server that allows transfers or a walkable zone), and neither runs with Simulate on.
 - **Follow Records** is `-follow-records`: the names under the domain that a found name's CNAME, MX, NS or HTTPS records point at are looked up too.
+- **No Wordlist** is `-no-wordlist`: the scan looks up only the names Sources, Zone Transfer, NSEC Walk and Service Names add, so one of them must be on; it rules out a Wordlist file and Recursive.
 - **Service Names** is `-srv`: the built-in service names are looked up after the wordlist's, and it needs `SRV` in **Record Types**.
 - **PTR Lookups** is `-ptr`: after the scan and any permutation pass, the PTR records of the public addresses found are looked up and the names under the domain they give are tested, within what the scan left of **Max Names**; it needs `A` or `AAAA` in **Record Types**, its results are marked on the scan screen, and it sends nothing with Simulate on.
 - **Stats File** is `-stats`: when the scan ends, the run-quality report the CLI writes is saved there, zone transfer and NSEC walk fields included.
@@ -38,7 +39,7 @@ With any of the discovery fields set, the results file says what proposed each n
 | Key | Action |
 | :--- | :--- |
 | `tab` / `shift+tab` / `↑` `↓` | Navigate fields |
-| `space` | Toggle Simulate, Recursive, Permute, Zone Transfer, NSEC Walk, Follow Records, Service Names, PTR Lookups, Auto Rate, Force, No Abort or Retry Inconclusive |
+| `space` | Toggle No Wordlist, Simulate, Recursive, Permute, Zone Transfer, NSEC Walk, Follow Records, Service Names, PTR Lookups, Auto Rate, Force, No Abort or Retry Inconclusive |
 | `ctrl+r` | Start scan |
 | `esc` | While the form is loading (reading the wordlist, asking the passive sources, a zone transfer or an NSEC walk): stop and return to the form |
 | `ctrl+c` | Abort a running scan; quit the form or a finished scan |

@@ -440,7 +440,7 @@ func (s *session) loadInputs() bool {
 	f, out := s.f, s.out
 	// The wordlist is read once (stdin can only be read once) and normalized
 	// per target, since the name-length limit depends on the domain.
-	if len(f.wordlists.paths) == 0 && f.hostsFile == "" && !f.permuteOnly {
+	if len(f.wordlists.paths) == 0 && f.hostsFile == "" && !f.permuteOnly && !f.noWordlist {
 		out.Info("No -w given: using the %s. Pass -w for a larger or target-specific list.", defaultWordlistName(f))
 	}
 	s.settings = effectiveSettings(s.fs)
@@ -484,7 +484,7 @@ func (s *session) loadInputs() bool {
 		out.Error("-permute-w %s has no valid entries", f.permuteWords.describe())
 		return false
 	}
-	if probe, _, _ := s.words.For(""); len(probe) == 0 && !f.permuteOnly {
+	if probe, _, _ := s.words.For(""); len(probe) == 0 && !f.permuteOnly && !f.noWordlist {
 		if f.hostsFile != "" {
 			out.Error("-hosts %s has no valid host names", f.hostsFile)
 		} else {
@@ -850,13 +850,13 @@ func (s *session) prepareTarget(ctx context.Context, i int, target string, la *l
 	if skipped > 0 {
 		out.Info("%s", wordlist.SkippedLine(skipped))
 	}
-	if s.f.verbose && !s.f.permuteOnly {
+	if s.f.verbose && !s.f.permuteOnly && !s.f.noWordlist {
 		out.Info("Total wordlist entries: %d", len(entries))
 		if duplicates > 0 {
 			out.Info("Removed %d duplicate wordlist entries", duplicates)
 		}
 	}
-	if len(entries) == 0 && !s.f.permuteOnly {
+	if len(entries) == 0 && !s.f.permuteOnly && !s.f.noWordlist {
 		reason := "no valid wordlist entries"
 		if s.f.hostsFile != "" {
 			reason = "no -hosts names under this target"

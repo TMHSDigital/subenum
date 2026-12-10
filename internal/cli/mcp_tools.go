@@ -260,7 +260,7 @@ type scanArgs struct {
 func scanTool(cfg mcpConfig) mcp.Tool {
 	props := schemaObject{
 		{"domain", map[string]any{"type": "string", "description": fmt.Sprintf("Domain to enumerate: one of %s, or a subdomain of one.", strings.Join(cfg.allow, ", "))}},
-		{"words", wordsSchema("Subdomain labels to try; default subenum's bundled list of the most common ones.")},
+		{"words", wordsSchema("Subdomain labels to try; default subenum's bundled list of the most common ones. An empty list with sources, zone_transfer or nsec_walk tests only the names they give.")},
 		{"types", recordTypeSchema},
 		{"max_queries", map[string]any{"type": "integer", "minimum": 1, "maximum": cfg.maxQueries, "description": fmt.Sprintf("Most names to test; default and ceiling %d.", cfg.maxQueries)}},
 		offsetSchema,
@@ -338,8 +338,13 @@ func scanTool(cfg mcpConfig) mcp.Tool {
 			}
 			// A call that cannot start (bad types, exclude patterns, no
 			// usable words) sends no query, so it spends none of the
-			// session's scan calls (#378).
-			if err := scanCfg.Validate(); err != nil {
+			// session's scan calls (#378). Empty words are enough when the
+			// call's zone queries will add names (#527).
+			check := scanCfg
+			if args.ZoneTransfer || args.NSECWalk {
+				check.Sources = append(slices.Clip(scanCfg.Sources), namesSource{name: candidates.AXFR})
+			}
+			if err := check.Validate(); err != nil {
 				return notRunReport(scanCfg, err).result()
 			}
 			// Nor does a call cancelled before this point (#541).

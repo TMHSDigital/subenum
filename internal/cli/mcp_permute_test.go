@@ -149,6 +149,19 @@ func TestMCPScanZoneTransfer(t *testing.T) {
 		t.Errorf("results %+v, want the transferred name that resolves", report.Results)
 	}
 
+	// Empty words test only the transferred names (#527); without a zone
+	// ask they are a call that cannot start.
+	report = callReport(t, func() (string, bool) {
+		r := on.Call(t.Context(), json.RawMessage(`{"domain": "example.test", "words": [], "types": ["A"], "zone_transfer": true}`))
+		return r.Text, r.IsError
+	})
+	if report.Found != 1 || report.Results[0].Name != "zt.example.test" {
+		t.Errorf("empty words with zone_transfer: %+v", report)
+	}
+	if r := on.Call(t.Context(), json.RawMessage(`{"domain": "example.test", "words": []}`)); !strings.Contains(r.Text, "no usable entries") {
+		t.Errorf("empty words alone: %+v", r)
+	}
+
 	// An excluded name server is never asked.
 	before := srv.QueriesFor("example.test", dnsmessage.TypeAXFR)
 	report = callReport(t, func() (string, bool) {

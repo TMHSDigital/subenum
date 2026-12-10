@@ -57,7 +57,9 @@ type Config struct {
 	// Words are the subdomain labels to try, one label per entry ("www"),
 	// or a dotted path to enumerate deeper ("api.eu"). Blank entries, "#"
 	// comments, duplicates and entries too long to form a legal name are
-	// dropped. Nil uses DefaultWords.
+	// dropped. Nil uses DefaultWords. An empty, non-nil list tests no
+	// words, only the names Sources and ServiceNames add (#527); without
+	// either, it is ErrNoWords.
 	Words []string
 
 	// Resolver is the DNS server every lookup goes to: "ip:port",
@@ -549,7 +551,8 @@ var doneGrace atomic.Int64 // a time.Duration; atomic so tests can change it whi
 
 func init() { doneGrace.Store(int64(time.Second)) }
 
-// ErrNoWords is returned when a Config's wordlist has no usable entries.
+// ErrNoWords is returned when a Config's wordlist has no usable entries and
+// no Sources or ServiceNames add names to test instead (#527).
 var ErrNoWords = errors.New("subenum: wordlist has no usable entries")
 
 // Run starts a scan and streams its events. The channel ends with exactly one
@@ -793,7 +796,7 @@ func (c Config) options() (scan.Options, error) {
 		words = DefaultWords()
 	}
 	entries, _, _ := wordlist.Build(words, domain)
-	if len(entries) == 0 {
+	if len(entries) == 0 && len(c.Sources) == 0 && !c.ServiceNames {
 		return scan.Options{}, ErrNoWords
 	}
 	var deep []string

@@ -171,6 +171,7 @@ type cliFlags struct {
 	permute       bool          // -permute: second pass over permutations of found names
 	seedsFile     string        // -seeds: extra permutation seeds (any results format)
 	permuteOnly   bool          // -permute-only: no main pass, only the -seeds permutations (#376)
+	noWordlist    bool          // -no-wordlist: the main pass tests only the names the candidate flags add (#527)
 	permuteWords  wordlistPaths // -permute-w: the words -permute combines with each seed (#376)
 }
 
@@ -282,6 +283,7 @@ func parseFlagsWith(args []string, applyDefaults func(*flag.FlagSet) error, stde
 	fs.BoolVar(&f.ct, "ct", false, "Add names from Certificate Transparency logs (crt.sh, one HTTPS request per target, no API key) as candidates and -permute seeds")
 	fs.StringVar(&f.seedsFile, "seeds", "", "Results file (any -format) whose names also seed -permute; implies -permute")
 	fs.BoolVar(&f.permuteOnly, "permute-only", false, "Skip the wordlist scan and run only the -permute pass over the -seeds names; needs -seeds, and cannot be used with -w, -hosts, -recursive, -recursive-w or the flags that add candidates (-ct, -sources, -axfr, -nsec-walk, -srv, -follow-records)")
+	fs.BoolVar(&f.noWordlist, "no-wordlist", false, "Test no wordlist: look up only the names -ct, -sources, -axfr, -nsec-walk and -srv add (one of them is needed); cannot be used with -w, -hosts or -permute-only, and -recursive needs -recursive-w")
 	fs.Var(&f.permuteWords, "permute-w", "Path to a `file` (- for stdin) of the words -permute combines with each seed name, one per line, instead of the built-in list; repeat to combine several")
 	fs.StringVar(&f.stateFile, "state", defaultStateFile, "Where a run that was interrupted, ran out of -max-duration or was aborted saves its state for -resume")
 	fs.String("resume", "", "Resume a run that was interrupted, ran out of -max-duration or was aborted, from its state file (no other arguments but the pacing flags -rate, -rate-per-resolver, -t, -timeout, -attempts, -auto-rate, -no-abort and -max-duration)")
@@ -377,6 +379,9 @@ func validateArgs(f cliFlags, positionals []string, fs *flag.FlagSet, out *outpu
 	if f.permuteOnly && !validPermuteOnly(f, out) {
 		return false
 	}
+	if f.noWordlist && !validNoWordlist(f, out) {
+		return false
+	}
 	if readers := stdinReaders(f); len(readers) > 1 {
 		out.Error("%s cannot all read standard input (-); it can only be read once, so give all but one a file", strings.Join(readers, ", "))
 		return false
@@ -427,6 +432,35 @@ func validPermuteOnly(f cliFlags, out *output.Writer) bool {
 			out.Error("-permute-only cannot be used with %s: it skips the wordlist scan and permutes only the -seeds names", c.name)
 			return false
 		}
+	}
+	return true
+}
+
+// validNoWordlist checks -no-wordlist (#527): the main pass tests only the
+// names the candidate flags add, so one of them is needed, and a flag that
+// names the main pass's entries contradicts it. A -w or -recursive-w from
+// the config file or SUBENUM_* is a default it ignores, as -hosts does.
+func validNoWordlist(f cliFlags, out *output.Writer) bool {
+	if !f.ct && f.sources == "" && !f.axfr && !f.nsecWalk && !f.srv {
+		out.Error("-no-wordlist needs -ct, -sources, -axfr, -nsec-walk or -srv: without a wordlist their names are the only candidates")
+		return false
+	}
+	for _, c := range []struct {
+		name string
+		set  bool
+	}{
+		{"-w", f.wordlists.chosen && !f.wordlists.replace},
+		{"-hosts", f.hostsFile != ""},
+		{"-permute-only", f.permuteOnly},
+	} {
+		if c.set {
+			out.Error("-no-wordlist cannot be used with %s: it tests only the names the candidate flags add", c.name)
+			return false
+		}
+	}
+	if f.recursive && (len(f.deepWords.paths) == 0 || f.deepWords.replace) {
+		out.Error("-recursive with -no-wordlist needs -recursive-w: it names the labels tried under each name found")
+		return false
 	}
 	return true
 }
@@ -856,6 +890,8 @@ func logVerboseStart(f cliFlags, domain string, maxAttempts int, out *output.Wri
 	switch {
 	case f.hostsFile != "":
 		out.Info("Hosts: %s", f.hostsFile)
+	case f.noWordlist:
+		out.Info("Wordlist: none (-no-wordlist)")
 	case len(f.wordlists.paths) == 0:
 		out.Info("Wordlist: %s", defaultWordlistName(f))
 	default:

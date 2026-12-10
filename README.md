@@ -347,6 +347,7 @@ Flags may appear before or after the domain. This table describes `main`, which 
 | `-ct` | `false` | Add names from Certificate Transparency (crt.sh) |
 | `-axfr` | `false` | Try a zone transfer from each name server; report NSEC walkability |
 | `-nsec-walk` | `false` | List a plain-NSEC signed zone by walking its chain |
+| `-no-wordlist` | `false` | Test only the names the flags above and `-srv` add, no wordlist |
 | `-permute` | `false` | Second pass over permutations of the names found |
 | `-seeds <file>` | n/a | Earlier results that also seed `-permute`; implies it |
 | `-permute-only` | `false` | Only the permutation pass over the `-seeds` names |

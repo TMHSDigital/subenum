@@ -87,7 +87,9 @@ func (w *wordlistPaths) describe() string { return strings.Join(w.paths, ", ") }
 // host names instead (#351). The prepare functions and the resume state's
 // input digests share these guards, so a file the run skips is never
 // required or hashed (#480).
-func readsWordlists(f cliFlags) bool { return !f.permuteOnly && f.hostsFile == "" }
+func readsWordlists(f cliFlags) bool {
+	return !f.permuteOnly && !f.noWordlist && f.hostsFile == ""
+}
 
 // readsDeepWords reports whether the run reads its -recursive-w files: only
 // a recursive scan deeper than one level uses them (#403).
@@ -106,9 +108,10 @@ func readsPermuteWords(f cliFlags) bool {
 // multi-million-line list are never all held at once (#248).
 func prepareWordlist(f cliFlags, in *runtimeInputs) (*wordlist.Prepared, error) {
 	pr := wordlist.NewPreparer()
-	if f.permuteOnly {
-		// No main pass, so no wordlist: the -seeds permutations are the
-		// only candidates (#376).
+	if f.permuteOnly || f.noWordlist {
+		// No wordlist: -permute-only has no main pass, the -seeds
+		// permutations are its only candidates (#376); -no-wordlist's main
+		// pass tests only the names the candidate flags add (#527).
 		return pr.Prepared(), nil
 	}
 	if f.hostsFile != "" {
