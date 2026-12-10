@@ -798,27 +798,39 @@ func addPTR(b *dnsmessage.Builder, owner dnsmessage.Name, r Reply) (int, error) 
 func addSRV(b *dnsmessage.Builder, owner dnsmessage.Name, r Reply) (int, error) {
 	n := 0
 	for _, v := range r.SRV {
-		f := strings.Fields(v)
-		if len(f) != 4 {
+		rec, err := ParseSRV(v)
+		if err != nil {
 			continue
 		}
-		var nums [3]uint16
-		ok := true
-		for i := range nums {
-			x, err := strconv.ParseUint(f[i], 10, 16)
-			ok = ok && err == nil
-			nums[i] = uint16(x)
-		}
-		target, err := dnsmessage.NewName(fqdn(f[3]))
-		if !ok || err != nil {
-			continue
-		}
-		if err := b.SRVResource(rrHeader(owner, dnsmessage.TypeSRV), dnsmessage.SRVResource{Priority: nums[0], Weight: nums[1], Port: nums[2], Target: target}); err != nil {
+		if err := b.SRVResource(rrHeader(owner, dnsmessage.TypeSRV), rec); err != nil {
 			return n, err
 		}
 		n++
 	}
 	return n, nil
+}
+
+// ParseSRV reads an SRV record written as "<priority> <weight> <port>
+// <target>". The lab zone parser checks its records with it, so a record a
+// zone file accepts is one the server serves (#521).
+func ParseSRV(v string) (dnsmessage.SRVResource, error) {
+	f := strings.Fields(v)
+	if len(f) != 4 {
+		return dnsmessage.SRVResource{}, errors.New("want <priority> <weight> <port> <target>")
+	}
+	var nums [3]uint16
+	for i := range nums {
+		x, err := strconv.ParseUint(f[i], 10, 16)
+		if err != nil {
+			return dnsmessage.SRVResource{}, fmt.Errorf("bad SRV number %q", f[i])
+		}
+		nums[i] = uint16(x)
+	}
+	target, err := dnsmessage.NewName(fqdn(f[3]))
+	if err != nil {
+		return dnsmessage.SRVResource{}, fmt.Errorf("bad SRV target %q", f[3])
+	}
+	return dnsmessage.SRVResource{Priority: nums[0], Weight: nums[1], Port: nums[2], Target: target}, nil
 }
 
 // addHTTPS adds one HTTPS record per value that ParseHTTPS accepts; the
@@ -981,9 +993,13 @@ func addA(b *dnsmessage.Builder, owner dnsmessage.Name, r Reply) (int, error) {
 	})
 }
 
+// IsAAAA reports whether ip is served as an AAAA record: an IPv6 address
+// that is not IPv4-mapped (::ffff:192.0.2.1). The lab zone parser rejects
+// any other AAAA value, so none is dropped without a word (#371, #521).
+func IsAAAA(ip netip.Addr) bool { return ip.Is6() && !ip.Is4In6() }
+
 func addAAAA(b *dnsmessage.Builder, owner dnsmessage.Name, r Reply) (int, error) {
-	isV6 := func(ip netip.Addr) bool { return ip.Is6() && !ip.Is4In6() }
-	return addAddrs(r.AAAA, isV6, func(ip netip.Addr) error {
+	return addAddrs(r.AAAA, IsAAAA, func(ip netip.Addr) error {
 		return b.AAAAResource(rrHeader(owner, dnsmessage.TypeAAAA), dnsmessage.AAAAResource{AAAA: ip.As16()})
 	})
 }
@@ -1004,28 +1020,38 @@ func addNS(b *dnsmessage.Builder, owner dnsmessage.Name, r Reply) (int, error) {
 	return n, nil
 }
 
-// addMX adds one MX record per "<preference> <host>" or "<host>" value.
+// addMX adds one MX record per value ParseMX accepts.
 func addMX(b *dnsmessage.Builder, owner dnsmessage.Name, r Reply) (int, error) {
 	n := 0
 	for _, v := range r.MX {
-		pref, hostStr := uint16(10), v
-		if p, h, ok := strings.Cut(v, " "); ok {
-			pv, err := strconv.ParseUint(p, 10, 16)
-			if err != nil {
-				continue
-			}
-			pref, hostStr = uint16(pv), strings.TrimSpace(h)
-		}
-		host, err := dnsmessage.NewName(fqdn(hostStr))
+		rec, err := ParseMX(v)
 		if err != nil {
 			continue
 		}
-		if err := b.MXResource(rrHeader(owner, dnsmessage.TypeMX), dnsmessage.MXResource{Pref: pref, MX: host}); err != nil {
+		if err := b.MXResource(rrHeader(owner, dnsmessage.TypeMX), rec); err != nil {
 			return n, err
 		}
 		n++
 	}
 	return n, nil
+}
+
+// ParseMX reads an MX record written as "<preference> <host>", or "<host>"
+// with preference 10. The lab zone parser checks its records with it (#521).
+func ParseMX(v string) (dnsmessage.MXResource, error) {
+	pref, hostStr := uint16(10), v
+	if p, h, ok := strings.Cut(v, " "); ok {
+		pv, err := strconv.ParseUint(p, 10, 16)
+		if err != nil {
+			return dnsmessage.MXResource{}, fmt.Errorf("bad MX preference %q", p)
+		}
+		pref, hostStr = uint16(pv), strings.TrimSpace(h)
+	}
+	host, err := dnsmessage.NewName(fqdn(hostStr))
+	if err != nil {
+		return dnsmessage.MXResource{}, fmt.Errorf("bad MX host %q", hostStr)
+	}
+	return dnsmessage.MXResource{Pref: pref, MX: host}, nil
 }
 
 // addTXT adds one TXT record per text, split into 255-byte strings.

@@ -412,7 +412,7 @@ var recordTypes = []recordType{
 	{name: "A", add: addrRecord("A", netip.Addr.Is4, func(e *entry) *[]string { return &e.a })},
 	// The server's own rule: an IPv4-mapped address (::ffff:192.0.2.1) is
 	// not served as AAAA, so it is rejected here rather than lost (#371).
-	{name: "AAAA", add: addrRecord("AAAA", func(ip netip.Addr) bool { return ip.Is6() && !ip.Is4In6() }, func(e *entry) *[]string { return &e.aaaa })},
+	{name: "AAAA", add: addrRecord("AAAA", dnsserver.IsAAAA, func(e *entry) *[]string { return &e.aaaa })},
 	{name: "CNAME", add: func(e *entry, owner, value string) error {
 		if e.cname != "" || e.hasRecords() {
 			return fmt.Errorf("%s: a CNAME cannot be combined with other records", owner)
@@ -433,8 +433,9 @@ var recordTypes = []recordType{
 		if !ok {
 			return fmt.Errorf("want <name> MX <preference> <host>")
 		}
-		if _, err := strconv.ParseUint(pref, 10, 16); err != nil {
-			return fmt.Errorf("bad MX preference %q", pref)
+		// The server's parser, so the record is one it serves (#521).
+		if _, err := dnsserver.ParseMX(value); err != nil {
+			return err
 		}
 		return addHost(e, owner, "MX", strings.TrimSpace(host), pref+" ", &e.mx)
 	}},
@@ -443,10 +444,9 @@ var recordTypes = []recordType{
 		if len(f) != 4 {
 			return fmt.Errorf("want <name> SRV <priority> <weight> <port> <host>")
 		}
-		for _, n := range f[:3] {
-			if _, err := strconv.ParseUint(n, 10, 16); err != nil {
-				return fmt.Errorf("bad SRV number %q", n)
-			}
+		// The server's parser, so the record is one it serves (#521).
+		if _, err := dnsserver.ParseSRV(value); err != nil {
+			return err
 		}
 		return addHost(e, owner, "SRV", f[3], strings.Join(f[:3], " ")+" ", &e.srv)
 	}},
