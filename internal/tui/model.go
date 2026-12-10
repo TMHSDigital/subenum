@@ -415,6 +415,7 @@ func (m Model) beginScan(loaded wordlistLoadedMsg) (tea.Model, tea.Cmd) {
 	m.cancel = cancel
 
 	seed := rand.Uint64()
+	started := time.Now()
 
 	// Open the optional output file before switching screens so a create error
 	// is reported on the form rather than mid-scan.
@@ -426,9 +427,9 @@ func (m Model) beginScan(loaded wordlistLoadedMsg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		m.outFile = f
-		m.out = newFileWriter(f, vals, vals.format, seed)
+		m.out = newFileWriter(f, vals, vals.format, seed, started)
 	}
-	m.vals, m.seed, m.started, m.final = vals, seed, time.Now(), scan.Event{}
+	m.vals, m.seed, m.started, m.final = vals, seed, started, scan.Event{}
 	m.lookups, m.cands, m.foundBy = loaded.lookups, loaded.cands, map[string]int{}
 	m.entries, m.extra, m.names, m.pool, m.deadline, m.zone = entries, loaded.extra, nil, pool, time.Time{}, loaded.zone
 
@@ -536,13 +537,12 @@ func (m Model) beginScan(loaded wordlistLoadedMsg) (tea.Model, tea.Cmd) {
 // newFileWriter returns a writer for a results file in the same shape as the
 // CLI's: a takeover column when CNAME records are requested (#118), and with
 // sources or a permutation pass, what proposed each result (#274).
-func newFileWriter(f *output.File, vals formValues, format output.Format, seed uint64) *output.Writer {
+func newFileWriter(f *output.File, vals formValues, format output.Format, seed uint64, started time.Time) *output.Writer {
 	w := output.NewFile(f.Writer, vals.Simulate, format)
-	w.Configure(output.ResultOptions{
-		Seed:           seed,
-		TakeoverColumn: dns.HintsTakeover(vals.Types),
-		SourcesColumn:  vals.attributed(),
-	})
+	// The CLI's options, seen dates and sources column included (#520).
+	w.Configure(output.ScanResultOptions(output.ScanFile{
+		Types: vals.Types, Seed: seed, Live: !vals.Simulate && vals.lab == "", At: started,
+	}))
 	return w
 }
 
@@ -684,8 +684,13 @@ func (m *Model) record(r scan.Result, followed bool) {
 		res.Sources = candidates.FromPTR
 	case stage == stagePermute:
 		res.Permutation, res.Sources = true, candidates.FromPermute
-	case m.vals.attributed():
-		res.Sources = m.cands.SourcesOf(r.Subdomain)
+	default:
+		// Every result says what proposed it, as on the command line
+		// (#520): "wordlist" when nothing else could have.
+		res.Sources = []string{candidates.Wordlist}
+		if m.cands != nil {
+			res.Sources = m.cands.SourcesOf(r.Subdomain)
+		}
 		if m.vals.permute {
 			m.names = append(m.names, r.Subdomain)
 		}
@@ -968,7 +973,7 @@ func (m *Model) saveResults(path string) {
 		if err != nil {
 			return err
 		}
-		w := newFileWriter(f, m.vals, format, m.seed)
+		w := newFileWriter(f, m.vals, format, m.seed, m.started)
 		w.SetShowRecords(sv.records)
 		for _, r := range results {
 			w.Emit(r)

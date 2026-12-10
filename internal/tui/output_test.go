@@ -11,6 +11,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 
+	"github.com/TMHSDigital/subenum/internal/dnstest"
 	"github.com/TMHSDigital/subenum/internal/output"
 	"github.com/TMHSDigital/subenum/internal/scan"
 )
@@ -198,8 +199,14 @@ func TestTUISavesResultsAfterTheScan(t *testing.T) {
 // run-quality summary, as the CLI's files do.
 func TestTUIOutputMatchesCLI(t *testing.T) {
 	csv := runTUIScan(t, output.FormatCSV, "csv", []string{"A", "CNAME"})
-	if header, _, _ := strings.Cut(csv, "\n"); !strings.Contains(header, "takeover_candidate") {
+	header, rows, _ := strings.Cut(csv, "\n")
+	if !strings.Contains(header, "takeover_candidate") {
 		t.Errorf("CSV header %q lacks takeover_candidate", header)
+	}
+	// The sources column is always there, as on the command line; a
+	// simulated run is not dated (#520).
+	if !strings.Contains(header, "sources") || !strings.Contains(rows, "wordlist") || strings.Contains(header, "first_seen") {
+		t.Errorf("CSV:\n%s", csv)
 	}
 
 	jsonl := strings.TrimSpace(runTUIScan(t, output.FormatJSONL, "jsonl", []string{"A"}))
@@ -213,6 +220,39 @@ func TestTUIOutputMatchesCLI(t *testing.T) {
 	}
 	if len(lines) != 4 {
 		t.Errorf("got %d JSONL lines, want 3 results and the summary", len(lines))
+	}
+}
+
+// TestTUILiveFileIsDated covers #520: a live scan's results file dates
+// each result and says what proposed it, as the CLI's does.
+func TestTUILiveFileIsDated(t *testing.T) {
+	redirectConfig(t)
+	srv := dnstest.Start(t, func(q dnstest.Query) dnstest.Reply {
+		if q.Name == "example.com" || q.Name == "www.example.com" {
+			return dnstest.Reply{A: []string{"192.0.2.10"}}
+		}
+		return dnstest.NXDomain
+	})
+	path := filepath.Join(t.TempDir(), "out.jsonl")
+	vals := formValues{
+		Options: scan.Options{Config: scan.Config{
+			Domain: "example.com", DNSServer: srv.Addr, Concurrency: 2, Timeout: 5 * time.Second, Attempts: 1,
+			Types: []string{"A"}, Depth: 1, Force: true,
+		}},
+		outputFile: path, format: output.FormatJSONL,
+	}
+	next, listen := Model{state: stateForm, form: newFormModel(savedConfig{})}.Update(wordlistLoadedMsg{cfg: vals, entries: []string{"www", "nope"}})
+	drive(t, next.(Model), listen)
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var r output.Result
+	if err := json.Unmarshal([]byte(strings.SplitN(string(data), "\n", 2)[0]), &r); err != nil {
+		t.Fatalf("%v:\n%s", err, data)
+	}
+	if r.Subdomain != "www.example.com" || r.FirstSeen == "" || r.LastSeen == "" || len(r.Sources) != 1 || r.Sources[0] != "wordlist" {
+		t.Errorf("first result = %+v, want it dated with source wordlist", r)
 	}
 }
 

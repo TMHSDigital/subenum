@@ -578,22 +578,16 @@ func (s *session) openOutputs() bool {
 	}
 	// Bare names when piped or -silent (no "Found:" banner), human-friendly
 	// on a terminal.
-	opts := output.ResultOptions{
-		Plain:          f.silent || !isTerminal(s.a.stdout),
-		ShowRecords:    f.showRecords,
-		Seed:           f.seed,
-		TakeoverColumn: dns.HintsTakeover(s.in.recordTypes),
-		SourcesColumn:  true,
-		TargetColumn:   f.domainList != "",
-	}
 	// A real run dates what it finds (#420); simulated and lab runs do not,
-	// so a seeded run's output stays the same byte for byte.
-	if !f.testMode && f.simZone == "" {
-		opts.SeenAt = s.a.clock()
-		if s.diff != nil {
-			opts.FirstSeen = s.diff.firstSeen
-		}
+	// so a seeded run's output stays the same byte for byte. The TUI's
+	// files take the same options (#520).
+	scanFile := output.ScanFile{Types: s.in.recordTypes, Seed: f.seed, Live: !f.testMode && f.simZone == "", At: s.a.clock(), MultiTarget: f.domainList != ""}
+	if s.diff != nil {
+		scanFile.FirstSeen = s.diff.firstSeen
 	}
+	opts := output.ScanResultOptions(scanFile)
+	opts.Plain = f.silent || !isTerminal(s.a.stdout)
+	opts.ShowRecords = f.showRecords
 	for _, w := range writers {
 		o := opts
 		// In -diff mode stdout carries only the changes; each file holds

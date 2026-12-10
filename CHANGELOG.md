@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `-dns-server system` sends the queries to the resolver the operating system uses: the first `nameserver` of `/etc/resolv.conf`, or on Windows the first DNS server of the preferred network adapter. The address is printed when the run starts and by `-print-config`, and a preflight failure on the default `8.8.8.8` suggests it. The TUI's DNS Server field and `subenum mcp -dns-server` take it too; the default stays `8.8.8.8:53` (#530).
 
 ### Changed
+- The TUI's results files now match the CLI's: a live scan dates every result (`first_seen`, `last_seen`) and every result says what proposed it, with a `sources` column in CSV, `wordlist` included (#520).
 - Lab zones: `$DNSSEC nsec3` now answers from a full NSEC3 chain (SHA-1, no extra iterations, no salt) over the zone's names and their ancestors, with the closest encloser proof for a name that does not exist, in place of a single placeholder record (#477).
 
 ### Fixed

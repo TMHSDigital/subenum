@@ -208,6 +208,35 @@ type ResultOptions struct {
 	SeenColumns bool
 }
 
+// ScanFile describes a scan whose results a writer takes, for
+// ScanResultOptions.
+type ScanFile struct {
+	Types       []string          // the record types queried: a takeover column when they can yield hints
+	Seed        uint64            // the simulation seed
+	Live        bool              // a real run, not simulated or a lab: its results are dated (#420)
+	At          time.Time         // when the run started
+	FirstSeen   map[string]string // a -diff baseline's first_seen by name
+	MultiTarget bool              // several targets (-dL): a target column
+}
+
+// ScanResultOptions are the result options of a scan's output, the same
+// for the CLI and the TUI (#520): the takeover column when the record
+// types can yield hints, the sources column always, the target column for
+// several targets, and first_seen and last_seen on a real run. Callers add
+// what is theirs alone, such as Plain, ShowRecords and Diff.
+func ScanResultOptions(s ScanFile) ResultOptions {
+	o := ResultOptions{
+		Seed:           s.Seed,
+		TakeoverColumn: dns.HintsTakeover(s.Types),
+		SourcesColumn:  true,
+		TargetColumn:   s.MultiTarget,
+	}
+	if s.Live {
+		o.SeenAt, o.FirstSeen = s.At, s.FirstSeen
+	}
+	return o
+}
+
 // Configure sets every result option at once, replacing what the setters
 // set before. Call it before the first result. Diagnostics settings
 // (SetStdout, SetStderr, SetQuiet, SetProgressLines) are separate.
