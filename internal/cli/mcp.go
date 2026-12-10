@@ -304,18 +304,14 @@ func labWords() []string {
 
 // serveLab answers for lab.example from a compiled-in scenario on a
 // loopback DNS server, as -simulate-zone does.
-func serveLab(scenario string) (*dnsserver.Server, error) {
-	b, err := labFiles.ReadFile(path.Join(labDir, scenario+".zone"))
+func serveLab(scenario string) (*dnsserver.Server, *labzone.Zone, error) {
+	zone, err := loadBuiltinZone(scenario)
 	if err != nil {
-		return nil, err
-	}
-	zone, err := labzone.Parse(bytes.NewReader(b))
-	if err != nil {
-		return nil, fmt.Errorf("loading %s: %w", scenario, err)
+		return nil, nil, err
 	}
 	srv, err := dnsserver.Listen(dnsserver.Options{}, zone.Handler([]string{labDomain}))
 	if err != nil {
-		return nil, fmt.Errorf("starting the local DNS server: %w", err)
+		return nil, nil, fmt.Errorf("starting the local DNS server: %w", err)
 	}
-	return srv, nil
+	return srv, zone, nil
 }

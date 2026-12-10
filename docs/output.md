@@ -114,4 +114,5 @@ Text output is one name per line. `-show-records` appends the records as ` TYPE=
 | `pool_hits`, `confirmed`, `unconfirmed` | integer | when set | `-r`: pool hits, and how many the trusted resolver confirmed or denied. |
 | `wildcard` | boolean | always | `true` when the target answers names that do not exist. |
 | `wildcard_fingerprint` | array of `{type, value}` | when set | The wildcard's answers. |
+| `lab` | object | when set | `-simulate-zone`: the results scored against the names the scenario defines, `{defined, found, missed, failing, undefined}`. `missed` lists `{name, types}`, the record types that find each name; `failing` the names the scenario makes fail; `undefined` the results it does not define. Absent outside a lab and with `-lab-score=false`. |
 | `verdict`, `reason` | string | always | The worse of the two passes'; `reason` starts with `permutation pass:` when that pass decided it. |

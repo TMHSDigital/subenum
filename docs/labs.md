@@ -40,6 +40,19 @@ file of your own runs only from the command line: combining `-tui` with a path
 in `-simulate-zone` (including `SUBENUM_SIMULATE_ZONE` or a config-file value)
 exits with usage error 2 before the interface opens.
 
+Every lab run ends with a score against the names the scenario defines, for a
+scenario file of your own too:
+
+```text
+Lab score for lab.example: found 5 of the 6 names the scenario defines
+  missed: blog (CNAME)
+```
+
+It lists the names missed with the record types that find each, the names the
+scenario makes fail, and results it does not define (false positives).
+`-stats` records it under each target's `lab` key. A teacher who wants students
+to work it out first can hide it with `-lab-score=false`.
+
 Each lab ends with questions. The answers are folded underneath; try first.
 
 ## Lab 1: a first scan

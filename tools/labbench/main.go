@@ -13,7 +13,6 @@
 package main
 
 import (
-	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -26,6 +25,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/TMHSDigital/subenum/internal/labzone"
 )
 
 const (
@@ -67,39 +68,19 @@ var scenarios = []scenario{
 	{lab: "lab11", zone: "lab11-srv.zone", what: "Same zone, service names tried", flags: []string{"-srv", "-type", "A,SRV"}},
 }
 
-// recordTypes are the zone-file types whose owner is a name that exists.
-var recordTypes = map[string]bool{"A": true, "AAAA": true, "CNAME": true, "NS": true, "MX": true, "TXT": true, "SRV": true, "HTTPS": true}
-
 // zoneNames reads the names a lab zone defines (full names, apex and
-// wildcard left out) and the names it makes fail.
+// wildcard left out) and the names it makes fail, as subenum's own lab
+// score does (#529).
 func zoneNames(path string) (names, failing []string, err error) {
-	f, err := os.Open(path) //nolint:gosec // a repo file named by the scenario table
+	zone, err := labzone.Load(path)
 	if err != nil {
 		return nil, nil, err
 	}
-	defer func() { _ = f.Close() }()
-	seen := map[string]bool{}
-	sc := bufio.NewScanner(f)
-	for sc.Scan() {
-		fields := strings.Fields(sc.Text())
-		if len(fields) < 2 || strings.HasPrefix(fields[0], "#") || strings.HasPrefix(fields[0], "$") {
-			continue
-		}
-		owner, typ := fields[0], strings.ToUpper(fields[1])
-		if owner == "@" || strings.HasPrefix(owner, "*") || seen[owner] {
-			continue
-		}
-		full := owner + "." + domain
-		switch {
-		case recordTypes[typ]:
-			seen[owner] = true
-			names = append(names, full)
-		case typ == "TIMEOUT" || typ == "SERVFAIL" || typ == "REFUSED":
-			seen[owner] = true
-			failing = append(failing, full)
-		}
+	defined, failing := zone.Names(domain)
+	for _, d := range defined {
+		names = append(names, d.Name)
 	}
-	return names, failing, sc.Err()
+	return names, failing, nil
 }
 
 type result struct {

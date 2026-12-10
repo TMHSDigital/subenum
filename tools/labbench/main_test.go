@@ -84,10 +84,11 @@ func TestTable(t *testing.T) {
 
 // TestZoneNames covers #546: the names a zone file defines are the ground
 // truth of every score. The apex, wildcards, directives, comments and
-// repeated owners are left out, and failing names are listed apart.
+// repeated owners are left out, and failing names are listed apart. They
+// come from internal/labzone, which subenum's own lab score uses (#529).
 func TestZoneNames(t *testing.T) {
 	path := writeTemp(t, "lab.zone", "# a comment\n$DNSSEC nsec\n@ A 192.0.2.1\nwww A 192.0.2.10\nwww AAAA 2001:db8::10\n"+
-		"*.dev A 192.0.2.99\nshop cname www\nsub NS ns1.example.net.\nslow TIMEOUT\nbroken SERVFAIL\nodd UNKNOWN x\n\n")
+		"*.dev A 192.0.2.99\nshop cname www\nsub NS ns1.example.net.\nslow TIMEOUT\nbroken SERVFAIL\ngone NXDOMAIN\n\n")
 	names, failing, err := zoneNames(path)
 	if err != nil {
 		t.Fatal(err)

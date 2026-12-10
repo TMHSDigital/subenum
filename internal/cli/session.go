@@ -19,6 +19,7 @@ import (
 
 	"github.com/TMHSDigital/subenum/internal/candidates"
 	"github.com/TMHSDigital/subenum/internal/dns"
+	"github.com/TMHSDigital/subenum/internal/labzone"
 	"github.com/TMHSDigital/subenum/internal/output"
 	"github.com/TMHSDigital/subenum/internal/passive"
 	"github.com/TMHSDigital/subenum/internal/report"
@@ -36,6 +37,7 @@ type session struct {
 	resume      *resumeState // the state a -resume run continues; nil otherwise
 	f           cliFlags
 	fs          *flag.FlagSet
+	labZone     *labzone.Zone // -simulate-zone's scenario, which -lab-score scores each target against (#529)
 	positionals []string
 	in          runtimeInputs
 	format      output.Format
@@ -90,11 +92,14 @@ func runWith(a runArgs) (code int) {
 		return exitFailure
 	}
 	if s.f.simZone != "" {
-		stop, ok := startLabZone(&s.f, s.targets, s.out)
+		zone, stop, ok := startLabZone(&s.f, s.targets, s.out)
 		if !ok {
 			return exitFailure
 		}
 		defer stop()
+		if s.f.labScore {
+			s.labZone = zone
+		}
 	}
 	if s.f.verbose {
 		targetDesc := s.targets[0]
@@ -826,6 +831,11 @@ func (s *session) scanOneTarget(ctx context.Context, i int, target string, la *l
 	res.sources = p.sources
 	res.axfr = p.axfr
 	res.foundBy = s.cur.foundBy
+	if s.labZone != nil && res.done {
+		score := s.labZone.Score(target, s.cur.log.allNames(), scan.Excluder(s.in.excludes))
+		res.lab = &score
+		printLabScore(target, res.lab, out)
+	}
 	return s.recordTarget(i, res)
 }
 

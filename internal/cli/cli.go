@@ -36,6 +36,7 @@ import (
 
 	"github.com/TMHSDigital/subenum/internal/cliargs"
 	"github.com/TMHSDigital/subenum/internal/dns"
+	"github.com/TMHSDigital/subenum/internal/labzone"
 	"github.com/TMHSDigital/subenum/internal/output"
 	"github.com/TMHSDigital/subenum/internal/report"
 	"github.com/TMHSDigital/subenum/internal/scan"
@@ -134,6 +135,7 @@ type cliFlags struct {
 	testHitRate  int
 	seed         uint64
 	simZone      string // -simulate-zone: lab scenario served by a local DNS server (#76)
+	labScore     bool   // -lab-score: end each lab target with its score (#529)
 	outputs      outputSpecs
 	attempts     int
 	retries      int
@@ -248,6 +250,7 @@ func parseFlagsWith(args []string, applyDefaults func(*flag.FlagSet) error, stde
 	// The range of built-in labs comes from the scenarios compiled in, so a
 	// new lab needs no edit here (#545).
 	labs := labScenarios()
+	fs.BoolVar(&f.labScore, "lab-score", true, "With -simulate-zone, end each target with a score against the names the scenario defines: found of total, the names missed and the record types that find them, the names it makes fail, and results it does not define; also in -stats. -lab-score=false hides it")
 	fs.StringVar(&f.simZone, "simulate-zone", "", fmt.Sprintf("Lab mode: answer every query from this scenario file, or a built-in scenario such as lab1 (lab1 to lab%d), via a local DNS server, so no traffic leaves the machine (see the Labs page)", labNumber(labs[len(labs)-1])))
 	fs.Var(&f.outputs, "o", "Write results to `file` (in addition to stdout); repeat for several files, each in the format named as a prefix, format:path (jsonl:results.jsonl), else in the one its .json, .jsonl, .ndjson, .csv or .txt extension names unless -format is set, else in -format")
 	fs.IntVar(&f.attempts, "attempts", 0, "Total DNS resolution attempts per subdomain, 1 = no retry (default 1)")
@@ -1105,6 +1108,7 @@ type targetResult struct {
 	final         scan.Event // the EventDone, when done
 	permutation   *permutationResult
 	ptr           *ptrResult     // -ptr pass, when it ran (#436)
+	lab           *labzone.Score // the lab score, when it was computed (#529)
 	sources       []targetSource // -ct and -sources names, kept for the report and resume state
 	axfr          targetAXFR     // -axfr zone transfer, kept for the report and resume state
 	foundBy       map[string]int // results per source that proposed them, for the report (#273)

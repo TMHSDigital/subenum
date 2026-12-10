@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/TMHSDigital/subenum/internal/dns"
+	"github.com/TMHSDigital/subenum/internal/labzone"
 )
 
 // SummarySchema versions the Summary object. Fields may be added without a
@@ -133,14 +134,17 @@ type TargetSummary struct {
 	// ZoneDenial is how the zone proves a name does not exist, from the
 	// DNSSEC probe of -axfr or -nsec-walk: "nsec" (walkable: every name can be listed), "nsec3" or
 	// "none" (unsigned) (#234).
-	ZoneDenial  string       `json:"zone_denial,omitempty"`
-	PoolHits    int64        `json:"pool_hits,omitempty"`   // -r: names a pool resolver said exist
-	Confirmed   int64        `json:"confirmed,omitempty"`   // pool hits the trusted resolver confirmed
-	Unconfirmed int64        `json:"unconfirmed,omitempty"` // pool hits the trusted resolver denied
-	Wildcard    bool         `json:"wildcard"`
-	Fingerprint []dns.Record `json:"wildcard_fingerprint,omitempty"`
-	Verdict     string       `json:"verdict"`
-	Reason      string       `json:"reason"`
+	ZoneDenial  string `json:"zone_denial,omitempty"`
+	PoolHits    int64  `json:"pool_hits,omitempty"`   // -r: names a pool resolver said exist
+	Confirmed   int64  `json:"confirmed,omitempty"`   // pool hits the trusted resolver confirmed
+	Unconfirmed int64  `json:"unconfirmed,omitempty"` // pool hits the trusted resolver denied
+	Wildcard    bool   `json:"wildcard"`
+	// Lab scores a -simulate-zone run against the names the scenario
+	// defines (#529); absent outside a lab and with -lab-score=false.
+	Lab         *labzone.Score `json:"lab,omitempty"`
+	Fingerprint []dns.Record   `json:"wildcard_fingerprint,omitempty"`
+	Verdict     string         `json:"verdict"`
+	Reason      string         `json:"reason"`
 }
 
 // SourceSummary is one passive source's contribution to a target (#193).

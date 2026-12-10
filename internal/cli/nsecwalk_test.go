@@ -73,7 +73,7 @@ func TestE2ELabNSECWalkNotWalkable(t *testing.T) {
 	} {
 		zone := writeFile(t, denial+".zone", strings.Replace(lab8(t), "$DNSSEC nsec", "$DNSSEC "+denial, 1))
 		stats := filepath.Join(t.TempDir(), "run.json")
-		code, out := runCLIMerged(t, "-nsec-walk", "-simulate-zone", zone, "-w", writeFile(t, "w.txt", "www\n"), "-format", "jsonl", "-stats", stats, "-progress=false", "lab.example")
+		code, out := runCLIMerged(t, "-nsec-walk", "-simulate-zone", zone, "-lab-score=false", "-w", writeFile(t, "w.txt", "www\n"), "-format", "jsonl", "-stats", stats, "-progress=false", "lab.example")
 		if code != exitOK || !strings.Contains(out, "-nsec-walk: not walking lab.example: "+why) || strings.Contains(out, "payroll-archive") {
 			t.Errorf("%s: exit %d\n%s", denial, code, out)
 		}

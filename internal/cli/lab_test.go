@@ -15,6 +15,7 @@ import (
 
 	"github.com/TMHSDigital/subenum/internal/dns"
 	"github.com/TMHSDigital/subenum/internal/dnstest"
+	"github.com/TMHSDigital/subenum/internal/output"
 )
 
 // labTimingArgs gives lab runs, and any other run against an in-process DNS
@@ -162,6 +163,38 @@ func TestE2EBuiltinLabs(t *testing.T) {
 			t.Fatalf("exit %d, want %d and the built-in names\n%s", code, exitFailure, out)
 		}
 	})
+}
+
+// TestE2ELabScore covers #529: a lab run ends with its score, -stats keeps
+// it under the target's lab key, and -lab-score=false hides both.
+func TestE2ELabScore(t *testing.T) {
+	t.Parallel()
+	stats := filepath.Join(t.TempDir(), "run.json")
+	args := append(append([]string{"-progress=false", "-stats", stats}, labTimingArgs...), "-simulate-zone", "lab1", "lab.example")
+	code, out := runCLIMerged(t, args...)
+	if code != exitOK || !strings.Contains(out, "Lab score for lab.example: found 5 of the 6 names the scenario defines\n  missed: blog (CNAME)") {
+		t.Fatalf("exit %d, want the score\n%s", code, out)
+	}
+	data, err := os.ReadFile(stats)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var sum output.Summary
+	if err := json.Unmarshal(data, &sum); err != nil {
+		t.Fatal(err)
+	}
+	if l := sum.Targets[0].Lab; l == nil || l.Defined != 6 || l.Found != 5 || len(l.Missed) != 1 || l.Missed[0].Name != "blog.lab.example" {
+		t.Errorf("-stats lab = %+v", l)
+	}
+
+	off := append([]string{"-lab-score=false"}, args...)
+	code, out = runCLIMerged(t, off...)
+	if code != exitOK || strings.Contains(out, "Lab score") {
+		t.Errorf("-lab-score=false: exit %d\n%s", code, out)
+	}
+	if data, err := os.ReadFile(stats); err != nil || strings.Contains(string(data), `"lab"`) {
+		t.Errorf("-lab-score=false left the score in -stats (%v):\n%s", err, data)
+	}
 }
 
 // TestBuiltinLabKeepsPaths checks that a value with a path separator, or a

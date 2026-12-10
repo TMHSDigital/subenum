@@ -59,6 +59,7 @@ import (
 // Zone is a parsed scenario.
 type Zone struct {
 	entries   map[string]*entry // relative name ("" is the apex) -> records
+	order     []string          // the entries' names in the order the file defines them (#529)
 	wildcards map[string]*entry // parent of a *.parent wildcard -> records
 	exists    map[string]bool   // every defined name and its ancestors
 
@@ -222,6 +223,7 @@ type entry struct {
 	https   []string // "<priority> <host> [params]", host as written or "."
 	txt     []string
 	fail    *dnsserver.Reply // TIMEOUT, SERVFAIL, REFUSED or NXDOMAIN
+	failure string           // its type, for the lab score (#529)
 }
 
 // hasRecords reports whether e holds any record other than a CNAME.
@@ -554,7 +556,7 @@ func (z *Zone) parseRecord(fields []string) error {
 		if e.fail != nil || e.cname != "" || e.hasRecords() {
 			return fmt.Errorf("%s: a failure cannot be combined with other records for the same name", fields[0])
 		}
-		e.fail = &f.reply
+		e.fail, e.failure = &f.reply, f.name
 		return nil
 	}
 	rt, ok := lookup(recordTypes, typ)
@@ -606,6 +608,9 @@ func (z *Zone) entryFor(raw string) (*entry, error) {
 	if e == nil {
 		e = &entry{}
 		table[name] = e
+		if !wild {
+			z.order = append(z.order, name)
+		}
 	}
 	// A name exists with all its ancestors; *.dev makes dev exist too.
 	for n := name; ; n = parent(n) {

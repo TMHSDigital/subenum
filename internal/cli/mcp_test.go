@@ -119,6 +119,13 @@ func TestE2EMCPLabScan(t *testing.T) {
 	if want := []string{"blog", "jenkins", "mail", "shop", "vpn", "www"}; !slices.Equal(reportNames(r), want) || r.Verdict != "complete" {
 		t.Errorf("lab1: names %v verdict %s (%s), want %v complete", reportNames(r), r.Verdict, r.Reason, want)
 	}
+	// The score against the scenario (#529).
+	if l := r.Lab; l == nil || l.Defined != 6 || l.Found != 6 || len(l.Missed) != 0 {
+		t.Errorf("lab1 score = %+v, want all 6 found", l)
+	}
+	if r := mcpReportOf(t, replies[3]); r.Lab == nil || r.Lab.Found != 2 || len(r.Lab.Missed) != 4 {
+		t.Errorf("max_queries 2 score = %+v, want 2 found and 4 missed", r.Lab)
+	}
 
 	if r := mcpReportOf(t, replies[1]); r.Verdict != verdictNotRun || r.Error == "" || r.Found != 0 {
 		t.Errorf("lab2 without force: %+v, want not_run with an error", r)
@@ -651,6 +658,8 @@ func TestMCPReportSchemaCoversTheReport(t *testing.T) {
 	check("zone_transfer", reflect.TypeOf(mcpZoneTransfer{}), props(top["zone_transfer"].(map[string]any)))
 	check("nsec_walk", reflect.TypeOf(mcpNSECWalk{}), props(top["nsec_walk"].(map[string]any)))
 	check("permutation", reflect.TypeOf(mcpPermutation{}), props(top["permutation"].(map[string]any)))
+	check("lab", reflect.TypeOf(labzone.Score{}), props(top["lab"].(map[string]any)))
+	check("lab.missed[]", reflect.TypeOf(labzone.Name{}), props(props(top["lab"].(map[string]any))["missed"].(map[string]any)["items"].(map[string]any)))
 }
 
 // TestMCPInputSchemasMatchArgs is #330's drift guard on the input side:

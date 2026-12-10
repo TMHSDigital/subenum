@@ -20,6 +20,7 @@
 | `-hit-rate <int>` | 15 | In simulation mode, percentage of names that resolve (1-100) |
 | `-hosts <file>` | - | A file of full host names to resolve instead of a wordlist, one per line (- for stdin); each target looks up only the names under it, names under no target are skipped |
 | `-inconclusive <string>` | - | Write the names still without an answer (timeout, refused, other) to this file, one per line, to rescan with -w |
+| `-lab-score` {% include unreleased.html flag="lab-score" %} | true | With -simulate-zone, end each target with a score against the names the scenario defines: found of total, the names missed and the record types that find them, the names it makes fail, and results it does not define; also in -stats. -lab-score=false hides it |
 | `-log-format <string>` | text | Diagnostics format on stderr: text, or json for one JSON object per line (level, kind, target, message); results on stdout are unchanged |
 | `-max-duration <duration>` | 0s | Time budget for the whole run, e.g. 20m (0 = unlimited); then no new names are tested, lookups in flight finish, and the run ends with its report, a degraded verdict and saved state for -resume to continue from |
 | `-max-queries <int>` | - | Max candidate names to test per target, shared by the scan and its -permute and -ptr passes (0 = unlimited); each name sends one query per record type, per attempt |

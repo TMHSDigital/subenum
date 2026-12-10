@@ -33,7 +33,9 @@ refused rather than ignored. A client that sends a `progressToken` with a
 **`lab_scan`** scans `lab.example` in one of the [lab scenarios](labs.html),
 compiled into the binary and answered by a DNS server on the loopback
 interface. No traffic leaves the machine, so it is always offered and always
-safe. It is the place for an agent to learn what wildcards, rate limits and a
+safe. Its report's `lab` scores the results against the names the scenario
+defines: how many were found, which were missed and the record types that
+find them, the names it makes fail, and results it does not define. It is the place for an agent to learn what wildcards, rate limits and a
 failing resolver do to a scan. Its `scenario` argument describes each
 scenario, from the opening comment of its zone file, so an agent can pick one
 and explain it. Its `zone_transfer` and `nsec_walk` arguments ask the lab

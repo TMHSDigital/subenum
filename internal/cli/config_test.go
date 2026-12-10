@@ -418,7 +418,7 @@ func TestPrintConfigEffectiveAttempts(t *testing.T) {
 // -exclude-file is read into Exclude (#418).
 var tuiOmittedFlags = map[string]bool{
 	"tui": true, "print-config": true, "dry-run": true, "version": true, "v": true, "progress": true, "silent": true,
-	"retries": true, "show-records": true,
+	"retries": true, "lab-score": true, "show-records": true,
 	"sarif": true, "exclude-file": true, "ct": true, "seeds": true, "state": true,
 	"diff": true, "diff-records": true, "dL": true, "seed": true, "resume": true, "log-format": true,
 	"inconclusive": true, "takeover-providers": true, "takeover-providers-only": true,

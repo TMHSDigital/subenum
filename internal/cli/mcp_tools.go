@@ -217,7 +217,7 @@ func labScanTool(cfg mcpConfig) mcp.Tool {
 			if err := args.apply(&scanCfg); err != nil {
 				return mcp.Errorf("%v", err)
 			}
-			srv, err := serveLab(args.Scenario) //nolint:contextcheck // the server lives until the deferred Close, not until ctx ends
+			srv, labZone, err := serveLab(args.Scenario) //nolint:contextcheck // the server lives until the deferred Close, not until ctx ends
 			if err != nil {
 				return mcp.Errorf("%v", err)
 			}
@@ -233,6 +233,16 @@ func labScanTool(cfg mcpConfig) mcp.Tool {
 			report := runMCPCall(ctx, scanCfg, args.Offset, args.Permute, srv.Addr)
 			report.Scenario = args.Scenario
 			report.ZoneTransfer, report.NSECWalk = zone.transfer, zone.walk
+			// What the call found against the names the scenario defines,
+			// so an agent can tell a partial run from a complete one (#529).
+			if report.Verdict != "not_run" {
+				names := make([]string, len(report.Results))
+				for i, r := range report.Results {
+					names[i] = r.Name
+				}
+				score := labZone.Score(labDomain, names, scan.Excluder(scanCfg.Exclude))
+				report.Lab = &score
+			}
 			return report.result()
 		},
 	}

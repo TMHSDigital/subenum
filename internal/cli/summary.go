@@ -51,6 +51,7 @@ func targetSummary(domain string, status report.Status, res targetResult) output
 	if p := res.ptr; p != nil {
 		ptrSummary(&t, p, status == report.StatusInterrupted)
 	}
+	t.Lab = res.lab
 	return t
 }
 

@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `-axfr` and `-nsec-walk` read the NSEC3 parameters of a zone signed with NSEC3 from the DNSSEC probe's answer, and the message that says the zone is not walked reports them: the extra iterations, the salt, and opt-out when set (#477).
 - Library: `ZoneOptions.Attempts` is how many times a step of the NSEC walk is sent when the network fails, as `-attempts` is for the command line's walk; the default stays once (#541).
 - Library: `Stats.WordsDone` is how far a scan got through its candidates in order, where a scan of the rest starts after `MaxQueries` stopped it (#503).
+- Lab runs end with a score against the names the scenario defines: found of total, the names missed with the record types that find each, the names the scenario makes fail, and results it does not define. `-stats` and the MCP `lab_scan` report carry it under `lab`; `-lab-score=false` hides it. `tools/labbench` now reads the zones through the same code (#529).
 
 ### Changed
 - Lab zones: `$DNSSEC nsec3` now answers from a full NSEC3 chain (SHA-1, no extra iterations, no salt) over the zone's names and their ancestors, with the closest encloser proof for a name that does not exist, in place of a single placeholder record (#477).

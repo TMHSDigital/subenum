@@ -76,3 +76,15 @@ func (l *resultLog) mainPassNames() []string {
 	}
 	return names
 }
+
+// allNames returns the name of every logged result, in order.
+func (l *resultLog) allNames() []string {
+	if !l.full {
+		return l.names
+	}
+	out := make([]string, len(l.all))
+	for i, r := range l.all {
+		out[i] = r.Subdomain
+	}
+	return out
+}

@@ -94,6 +94,8 @@ Scan complete for lab.example
   timeout:   0
   refused:   23
   other:     0
+Lab score for lab.example: found 2 of the 4 names the scenario defines
+  missed: api (A), test (A)
 ```
 
 <code>unreliable</code>: 23 of 30 lookups failed (timeout 0, refused 23, other 0)
@@ -112,6 +114,7 @@ Scan complete for lab.example
   timeout:   0
   refused:   0
   other:     0
+Lab score for lab.example: found 4 of the 4 names the scenario defines
 ```
 
 <code>complete</code>: all 30 lookups got a definitive answer
@@ -398,6 +401,7 @@ Flags may appear before or after the domain. This table describes `main`, which 
 | `-hit-rate <n>` | `15` | Simulated resolution rate, percent |
 | `-seed <n>` | `0` | Simulation seed for reproducible output |
 | `-simulate-zone <file>` | n/a | Lab mode: a scenario file or a built-in `lab1`-`lab11`, on `127.0.0.1` |
+| `-lab-score` | `true` | End each lab target with its score against the scenario's names |
 | **Modes** | | |
 | `-tui` | `false` | Interactive terminal UI |
 | `-dry-run` | `false` | Print the plan, query and time estimates, and the preflight, then exit |

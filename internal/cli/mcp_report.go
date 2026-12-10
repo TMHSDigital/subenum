@@ -11,6 +11,7 @@ import (
 
 	"github.com/TMHSDigital/subenum/internal/candidates"
 	"github.com/TMHSDigital/subenum/internal/dns"
+	"github.com/TMHSDigital/subenum/internal/labzone"
 	"github.com/TMHSDigital/subenum/internal/libhook"
 	"github.com/TMHSDigital/subenum/internal/mcp"
 	"github.com/TMHSDigital/subenum/internal/permute"
@@ -42,6 +43,7 @@ type mcpReport struct {
 	ZoneTransfer *mcpZoneTransfer `json:"zone_transfer,omitempty"`
 	NSECWalk     *mcpNSECWalk     `json:"nsec_walk,omitempty"` // nsec_walk calls only (#475)
 	Permutation  *mcpPermutation  `json:"permutation,omitempty"`
+	Lab          *labzone.Score   `json:"lab,omitempty"` // lab_scan only: the score against the scenario (#529)
 	PTR          *mcpPTR          `json:"ptr,omitempty"` // ptr calls only (#476)
 	MaxQueries   int              `json:"max_queries"`
 	Rate         int              `json:"rate,omitempty"`
@@ -460,6 +462,13 @@ var mcpReportSchema = json.RawMessage(`{
       "addresses": {"type": "integer", "description": "public addresses whose PTR records were looked up"},
       "candidates": {"type": "integer", "description": "names under the domain those gave that were then tested; the ones that resolved are in results"}
     }, "required": ["addresses", "candidates"]},
+    "lab": {"type": "object", "description": "lab_scan only: the results scored against the names the scenario defines", "properties": {
+      "defined": {"type": "integer", "description": "names the scenario defines"},
+      "found": {"type": "integer", "description": "of them, the names in results"},
+      "missed": {"type": "array", "items": {"type": "object", "properties": {"name": {"type": "string"}, "types": {"type": "array", "items": {"type": "string"}, "description": "the record types the name holds: a lookup of one finds it"}}, "required": ["name", "types"]}, "description": "defined names the call did not find"},
+      "failing": {"type": "array", "items": {"type": "string"}, "description": "names the scenario makes time out or fail, which no call can find"},
+      "undefined": {"type": "array", "items": {"type": "string"}, "description": "results the scenario does not define: false positives"}
+    }, "required": ["defined", "found"]},
     "max_queries": {"type": "integer"},
     "rate": {"type": "integer"}
   },
