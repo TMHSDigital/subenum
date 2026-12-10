@@ -49,7 +49,7 @@ Recursion multiplies the wordlist at every level. Set a budget with `-max-querie
 
 ## A usage error, exit code 2
 
-The scan refuses to start and names every bad value. Common ones: `-srv` without `SRV` in `-type`, `-ptr` without `A` or `AAAA`, `-hosts` combined with `-w`, `-permute-only` without `-seeds`, and `-tui` with lab mode (`-simulate-zone`, also when it comes from `SUBENUM_SIMULATE_ZONE` or the config file). `subenum -h` lists every flag; the [CLI reference](cli.html) explains them.
+The scan refuses to start and names every bad value. Common ones: `-srv` without `SRV` in `-type`, `-ptr` without `A` or `AAAA`, `-hosts` combined with `-w`, `-permute-only` without `-seeds`, and `-tui` with a scenario file in `-simulate-zone` (also from `SUBENUM_SIMULATE_ZONE` or the config file; the built-in labs run in the TUI). `subenum -h` lists every flag; the [CLI reference](cli.html) explains them.
 
 ## crt.sh is slow or down
 

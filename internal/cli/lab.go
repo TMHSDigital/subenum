@@ -80,3 +80,13 @@ func startLabZone(f *cliFlags, targets []string, out *output.Writer) (stop func(
 	out.Info("")
 	return srv.Close, true
 }
+
+// startTUILab serves a built-in scenario for the TUI's Lab Scenario field
+// (#528), as -simulate-zone does for the command line.
+func startTUILab(name string) (addr string, stop func(), err error) {
+	srv, err := serveLab(name)
+	if err != nil {
+		return "", nil, err
+	}
+	return srv.Addr, srv.Close, nil
+}

@@ -18,8 +18,9 @@ Recorded with `subenum -tui -simulate -hit-rate 25 -rate 12 -w examples/sample_w
 
 ## Form fields and their flags
 
-Flags and a domain given with `-tui` fill the form, so a prepared command line opens ready to run: `subenum -tui example.com -w big.txt -r resolvers.txt`. The form takes one wordlist (the first `-w`), `-exclude-file` patterns are added to the **Exclude** field, and `-tui` warns about flags it has no field for (such as `-sarif`, `-inconclusive` or `-show-records`) on the form itself as well as on stderr, except `-simulate-zone`: lab mode is rejected with exit 2 before the TUI opens. Run labs without `-tui`.
+Flags and a domain given with `-tui` fill the form, so a prepared command line opens ready to run: `subenum -tui example.com -w big.txt -r resolvers.txt`. The form takes one wordlist (the first `-w`), `-exclude-file` patterns are added to the **Exclude** field, and `-tui` warns about flags it has no field for (such as `-sarif`, `-inconclusive` or `-show-records`) on the form itself as well as on stderr. A built-in `-simulate-zone` scenario fills the **Lab Scenario** field; a scenario file is rejected with exit 2 before the TUI opens.
 
+- **Lab Scenario** is `-simulate-zone` for the [built-in labs](labs.html): choose one with `space` or `←` `→`. It fixes **Domain** to `lab.example`, turns off Simulate, DNS Server, Resolver Pool and Sources, and shows LAB MODE on the form and the scan screen; the scan, its zone queries and its passes go to the scenario's local server, which stops when you leave the scan. An empty Wordlist field then uses the lab wordlist.
 - **Wordlist is optional:** leave the field empty to scan with the bundled top-5000 list, as a missing `-w` does on the command line.
 - **Resolver Pool** and **Rate/Resolver** are `-r` and `-rate-per-resolver`; the pool is not used with Simulate on.
 - **Auto Rate**, **Max Duration** (blank for none, or a duration such as `20m`) and **Retry Inconclusive** are `-auto-rate`, `-max-duration` and `-retry-inconclusive`.
@@ -39,6 +40,7 @@ With any of the discovery fields set, the results file says what proposed each n
 | Key | Action |
 | :--- | :--- |
 | `tab` / `shift+tab` / `↑` `↓` | Navigate fields |
+| `space` / `←` `→` | Choose the Lab Scenario |
 | `space` | Toggle No Wordlist, Simulate, Recursive, Permute, Zone Transfer, NSEC Walk, Follow Records, Service Names, PTR Lookups, Auto Rate, Force, No Abort or Retry Inconclusive |
 | `ctrl+r` | Start scan |
 | `esc` | While the form is loading (reading the wordlist, asking the passive sources, a zone transfer or an NSEC walk): stop and return to the form |

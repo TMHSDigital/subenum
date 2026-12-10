@@ -81,6 +81,7 @@ type scanViewModel struct {
 	width        int
 	height       int
 	simMode      bool
+	lab          string // the lab scenario scanned, "" outside a lab (#528)
 	seed         uint64 // simulation seed, shown so a TUI run can be reproduced
 
 	// v shows each result's records under its line; on the finished screen
@@ -502,8 +503,11 @@ func (m scanViewModel) View() string {
 
 	// Header
 	mode := "LIVE"
-	if m.simMode {
+	switch {
+	case m.simMode:
 		mode = fmt.Sprintf("SIMULATION, seed %d", m.seed)
+	case m.lab != "":
+		mode = "LAB " + m.lab
 	}
 	b.WriteString(logo() + "\n")
 	stage := ""
@@ -676,4 +680,8 @@ type wordlistLoadedMsg struct {
 	// deadline is Max Duration's end when an NSEC walk started the budget
 	// before the scan, as -max-duration's covers the walk (#418).
 	deadline time.Time
+	// labStop shuts down the lab scenario's local server; nil outside a lab
+	// (#528). labErr says why it could not start.
+	labStop func()
+	labErr  error
 }

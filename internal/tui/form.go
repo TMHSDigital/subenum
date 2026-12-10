@@ -25,6 +25,7 @@ import (
 // form and its index into formFields, formModel.inputs and formModel.toggles.
 const (
 	fieldDomain = iota
+	fieldLab    // -simulate-zone: a built-in lab scenario, or none (#528)
 	fieldWordlist
 	fieldNoWordlist // -no-wordlist: test only the names the other fields add (#527)
 	fieldSources    // -sources passive sources (#274)
@@ -65,7 +66,18 @@ type fieldKind int
 const (
 	textField   fieldKind = iota // a text input
 	toggleField                  // an ON/OFF switch flipped with space
+	choiceField                  // one of formModel.labs or none, cycled with space and ←→ (#528)
 )
+
+// labDomain is the domain every lab scenario answers for (#528).
+const labDomain = "lab.example"
+
+// labOff are the fields a lab run does without, as -simulate-zone refuses
+// their flags: its answers come from its own local server (#106, #528).
+var labOff = map[int]bool{
+	fieldSimulate: true, fieldHitRate: true, fieldDNSServer: true,
+	fieldResolvers: true, fieldRatePerResolver: true, fieldSources: true,
+}
 
 // formField describes one form row. The form is built, navigated, rendered,
 // labelled, seeded and saved from formFields, so adding a field is one
@@ -92,6 +104,8 @@ type formField struct {
 var formFields = [fieldCount]formField{
 	fieldDomain: {label: "Domain*", kind: textField, placeholder: "e.g. example.com",
 		saved: func(c *savedConfig) any { return &c.Domain }},
+	fieldLab: {label: "Lab Scenario", flag: "simulate-zone", kind: choiceField,
+		saved: func(c *savedConfig) any { return &c.Lab }},
 	fieldWordlist: {label: "Wordlist", flag: "w", kind: textField, placeholder: "empty = bundled top-5000 list",
 		saved: func(c *savedConfig) any { return &c.Wordlist }},
 	fieldNoWordlist: {label: "No Wordlist", flag: "no-wordlist", kind: toggleField,
@@ -243,6 +257,9 @@ func inputStyles() textinput.Styles {
 type formModel struct {
 	inputs  [fieldCount]textinput.Model // used by text fields
 	toggles [fieldCount]bool            // used by toggle fields
+	// labs are the built-in scenarios the Lab Scenario field offers; its
+	// value is kept in inputs[fieldLab], "" for none (#528).
+	labs    []string
 	focus   int
 	err     string
 	loading bool // wordlist is loading in the background; ctrl+r is ignored
@@ -263,7 +280,7 @@ func newFormModel(saved savedConfig) formModel {
 
 	for f, spec := range formFields {
 		switch spec.kind {
-		case textField:
+		case textField, choiceField:
 			ti := textinput.New()
 			ti.Placeholder = spec.placeholder
 			ti.SetValue(spec.value(saved))
@@ -274,10 +291,29 @@ func newFormModel(saved savedConfig) formModel {
 		}
 	}
 
-	// Focus domain on start - cursor blink cmd returned from Init.
-	m.inputs[fieldDomain].Focus()
+	// Focus domain on start - cursor blink cmd returned from Init. A lab
+	// fixes the domain, so its field has the focus instead (#528).
+	if m.lab() != "" {
+		m.focus = fieldLab
+	} else {
+		m.inputs[fieldDomain].Focus()
+	}
 
 	return m
+}
+
+// lab is the chosen lab scenario, or "" for none (#528).
+func (m formModel) lab() string { return strings.TrimSpace(m.inputs[fieldLab].Value()) }
+
+// cycleLab moves the Lab Scenario field to the next (delta +1) or previous
+// (-1) choice: none, then each scenario in order.
+func (m *formModel) cycleLab(delta int) {
+	choices := append([]string{""}, m.labs...)
+	i := slices.Index(choices, m.lab())
+	if i < 0 {
+		i = 0
+	}
+	m.inputs[fieldLab].SetValue(choices[(i+delta+len(choices))%len(choices)])
 }
 
 // initCmd returns the blink command for the initially focused input.
@@ -285,14 +321,28 @@ func (m formModel) initCmd() tea.Cmd {
 	return textinput.Blink
 }
 
+// isToggle reports whether the focused field takes no typing: a toggle or
+// a choice.
 func (m *formModel) isToggle() bool {
-	return formFields[m.focus].kind == toggleField
+	return formFields[m.focus].kind != textField
 }
 
-// shown reports whether field f is on the form: its gate, if any, is ON.
+// shown reports whether field f is on the form: its gate, if any, is ON,
+// and a lab does not fix or rule it out (#528).
 func (m *formModel) shown(f int) bool {
+	return m.gateOn(f) && !m.labFixed(f)
+}
+
+// gateOn reports whether field f's gate, if any, is ON.
+func (m *formModel) gateOn(f int) bool {
 	g := formFields[f].gate
 	return g == 0 || m.toggles[g]
+}
+
+// labFixed reports whether a chosen lab fixes field f (the domain) or rules
+// it out. The field keeps its value for when the lab is set back to none.
+func (m *formModel) labFixed(f int) bool {
+	return m.lab() != "" && (f == fieldDomain || labOff[f])
 }
 
 // moveFocus advances focus by delta (+1 or -1), skipping gated fields whose
@@ -319,8 +369,13 @@ func (m formModel) Update(msg tea.Msg) (formModel, tea.Cmd) {
 		case "shift+tab", "up":
 			return m.shiftFocus(-1)
 
-		case "space":
-			if m.isToggle() {
+		case "space", "right", "left":
+			switch {
+			case formFields[m.focus].kind == choiceField && msg.String() == "left":
+				m.cycleLab(-1)
+			case formFields[m.focus].kind == choiceField:
+				m.cycleLab(+1)
+			case m.isToggle() && msg.String() == "space":
 				m.toggles[m.focus] = !m.toggles[m.focus]
 			}
 		}
@@ -442,6 +497,14 @@ func rowWindow(heights []int, focus, avail int) (lo, hi int) {
 func (m formModel) rows() []string {
 	rows := make([]string, 0, fieldCount)
 	for f, spec := range formFields {
+		switch {
+		case f == fieldDomain && m.lab() != "":
+			rows = append(rows, dimmedRow.Render(fmt.Sprintf("  %-22s%s (set by %s)", spec.name()+":", labDomain, formFields[fieldLab].name())))
+			continue
+		case labOff[f] && m.lab() != "":
+			rows = append(rows, dimmedRow.Render(fmt.Sprintf("  %-22s(off in lab mode)", spec.name()+":")))
+			continue
+		}
 		if !m.shown(f) {
 			gate := formFields[spec.gate].name()
 			// The label's width plus the "> " of a text field, so the hint
@@ -450,12 +513,21 @@ func (m formModel) rows() []string {
 			continue
 		}
 		var content string
-		if spec.kind == toggleField {
+		switch spec.kind {
+		case toggleField:
 			content = toggleVal(m.toggles[f])
 			if m.focus == f {
 				content += blurredStyle.Render("  [space to toggle]")
 			}
-		} else {
+		case choiceField:
+			content = blurredStyle.Render("none")
+			if v := m.lab(); v != "" {
+				content = toggleOnStyle.Render(v)
+			}
+			if m.focus == f {
+				content += blurredStyle.Render("  [space/←→ to choose]")
+			}
+		default:
 			content = inputView(m.inputs[f])
 		}
 		lbl := labelStyle.Render(spec.name() + ":")
@@ -473,6 +545,9 @@ func (m formModel) rows() []string {
 func (m formModel) footer() string {
 	var b strings.Builder
 
+	if lab := m.lab(); lab != "" {
+		b.WriteString("\n" + labBanner(lab) + "\n")
+	}
 	if len(m.warnings) > 0 {
 		b.WriteString("\n")
 		for _, w := range m.warnings {
@@ -502,6 +577,11 @@ func (m formModel) footer() string {
 	b.WriteString(hintStyle.Render("\n  tab/↑↓ navigate  •  space toggle  •  ctrl+r run  •  ctrl+c quit"))
 
 	return b.String()
+}
+
+// labBanner is the LAB MODE line the form and the scan screen show (#528).
+func labBanner(lab string) string {
+	return wildcardStyle.Render("  LAB MODE: answers come from the built-in scenario " + lab + " on a local server; no DNS traffic leaves this machine.")
 }
 
 func toggleVal(on bool) string {
@@ -535,7 +615,7 @@ func (m *formModel) remembered() savedConfig {
 			continue
 		}
 		v := strings.TrimSpace(m.inputs[f].Value())
-		if v == "" || !m.shown(f) {
+		if v == "" || !m.gateOn(f) {
 			v = spec.def
 		}
 		spec.set(&sc, v)
@@ -557,17 +637,27 @@ func (m *formModel) validate() (formValues, string) {
 		return p
 	}
 
-	rawDomain := strings.TrimSpace(text(fieldDomain))
-	if rawDomain == "" {
-		return formValues{}, "Domain is required"
+	// A lab answers for lab.example from its own local server, so the
+	// fields it fixes or rules out are not read: what they hold is kept for
+	// when the lab is set back to none (#528).
+	lab := m.lab()
+	if lab != "" && !slices.Contains(m.labs, lab) {
+		return formValues{}, fmt.Sprintf("%s: %q is not a built-in scenario; choose one with space", formFields[fieldLab].name(), lab)
 	}
-	// Same normalization as the CLI, so a pasted URL or Example.COM. scans
-	// (and saves) the same canonical domain (#54).
-	domain, _, err := validate.NormalizeDomain(rawDomain)
-	if err != nil {
-		return formValues{}, err.Error()
+	domain := labDomain
+	if lab == "" {
+		rawDomain := strings.TrimSpace(text(fieldDomain))
+		if rawDomain == "" {
+			return formValues{}, "Domain is required"
+		}
+		// Same normalization as the CLI, so a pasted URL or Example.COM.
+		// scans (and saves) the same canonical domain (#54).
+		var err error
+		if domain, _, err = validate.NormalizeDomain(rawDomain); err != nil {
+			return formValues{}, err.Error()
+		}
+		keep(fieldDomain, domain)
 	}
-	keep(fieldDomain, domain)
 	// An empty Wordlist field scans with the bundled list, the way a missing
 	// -w does on the command line (#288).
 	wl := path(fieldWordlist)
@@ -575,23 +665,29 @@ func (m *formModel) validate() (formValues, string) {
 	if wl == wordlist.Stdin {
 		return formValues{}, "Wordlist from standard input (-) is not supported in the TUI; enter a file path"
 	}
-	// Same parser as -sources, so the form takes the names the CLI does (#274).
-	sources, err := passive.ParseList(text(fieldSources))
-	if err != nil {
-		return formValues{}, formFields[fieldSources].name() + ": " + err.Error()
+	var sources []string
+	// The lab server's address replaces this when it starts.
+	dnsServer, resolvers := "127.0.0.1:53", ""
+	if lab == "" {
+		// Same parser as -sources, so the form takes the names the CLI does (#274).
+		var err error
+		if sources, err = passive.ParseList(text(fieldSources)); err != nil {
+			return formValues{}, formFields[fieldSources].name() + ": " + err.Error()
+		}
+		keep(fieldSources, strings.Join(sources, ","))
+		dnsServer = strings.TrimSpace(text(fieldDNSServer))
+		if dnsServer == "" {
+			dnsServer = validate.DefaultDNSServer
+		}
+		if normalized, err := validate.NormalizeDNSServer(dnsServer); err == nil {
+			dnsServer = normalized
+		}
+		resolvers = path(fieldResolvers)
+		if resolvers == wordlist.Stdin {
+			return formValues{}, "Resolver pool from standard input (-) is not supported in the TUI; enter a file path"
+		}
 	}
-	keep(fieldSources, strings.Join(sources, ","))
-	dnsServer := strings.TrimSpace(text(fieldDNSServer))
-	if dnsServer == "" {
-		dnsServer = validate.DefaultDNSServer
-	}
-	if normalized, err := validate.NormalizeDNSServer(dnsServer); err == nil {
-		dnsServer = normalized
-	}
-	resolvers := path(fieldResolvers)
-	if resolvers == wordlist.Stdin {
-		return formValues{}, "Resolver pool from standard input (-) is not supported in the TUI; enter a file path"
-	}
+	var err error
 
 	// The form only parses its text fields here; ranges and the resolver are
 	// checked by scan.Options.Validate, the same validator the CLI uses (#80).
@@ -627,7 +723,10 @@ func (m *formModel) validate() (formValues, string) {
 	}
 	rate := num(fieldRate)             // blank means unlimited
 	maxQueries := num(fieldMaxQueries) // blank means unlimited
-	ratePerResolver := num(fieldRatePerResolver)
+	ratePerResolver := 0
+	if m.shown(fieldRatePerResolver) {
+		ratePerResolver = num(fieldRatePerResolver)
+	}
 	var maxDuration time.Duration // blank means unlimited, as -max-duration 0
 	if s := strings.TrimSpace(text(fieldMaxDuration)); err == nil && s != "" {
 		var perr error
@@ -698,7 +797,7 @@ func (m *formModel) validate() (formValues, string) {
 				Concurrency: concurrency,
 				Timeout:     time.Duration(timeout) * time.Millisecond,
 				DNSServer:   dnsServer,
-				Simulate:    m.toggles[fieldSimulate],
+				Simulate:    m.toggles[fieldSimulate] && lab == "",
 				HitRate:     hitRate,
 				Attempts:    attempts,
 				Force:       m.toggles[fieldForce],
@@ -719,6 +818,7 @@ func (m *formModel) validate() (formValues, string) {
 			RatePerResolver: ratePerResolver,
 		},
 		wordlist:   wl,
+		lab:        lab,
 		noWordlist: m.toggles[fieldNoWordlist],
 		sources:    sources,
 		resolvers:  resolvers,
@@ -757,6 +857,7 @@ type formValues struct {
 	// options, Pool and Deadline by beginScan; MaxDuration 0 means unlimited.
 	scan.Options
 	wordlist   string
+	lab        string   // the built-in lab scenario to serve and scan, or "" (#528)
 	noWordlist bool     // test only the names sources, zone queries and service names add (#527)
 	sources    []string // passive sources asked before the scan, in passive.Known order
 	resolvers  string   // resolver pool file; "" means the single DNS server

@@ -168,6 +168,7 @@ func askZone(ctx context.Context, vals formValues, o Options, deadline time.Time
 		Transfer: vals.axfr,
 		Walk:     vals.nsecWalk,
 		Resolver: vals.DNSServer,
+		Server:   vals.ZoneServer, // a lab's server answers for every name server (#528)
 		Port:     o.TransferPort,
 		Timeout:  vals.Timeout,
 		// The walk's bounds, as on the command line (#472).

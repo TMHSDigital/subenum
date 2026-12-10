@@ -72,6 +72,10 @@ type Model struct {
 	// result of the passes before it. Kept only when the pass will run.
 	ptrRecords [][]dns.Record
 	ptrFound   []string
+
+	// labStop shuts down the running lab's local server once its scan is
+	// left; nil outside a lab (#528).
+	labStop func()
 }
 
 // Options configure the TUI.
@@ -95,6 +99,15 @@ type Options struct {
 	// Warnings are shown on the form until the first scan starts, such as
 	// the flags given with -tui that the form has no field for (#418).
 	Warnings []string
+	// Labs are the built-in lab scenarios the Lab Scenario field offers, in
+	// order (#528).
+	Labs []string
+	// StartLab serves a lab scenario for lab.example from a loopback DNS
+	// server, returning its address and a function that shuts it down.
+	StartLab func(name string) (addr string, stop func(), err error)
+	// LabWords is the lab wordlist, which a lab scans when the Wordlist
+	// field is empty, as -simulate-zone does without -w.
+	LabWords string
 }
 
 // New creates the root model starting on the form screen.
@@ -102,6 +115,7 @@ func New(opts Options) Model {
 	saved, _ := loadSavedConfig()
 	form := newFormModel(opts.prefill(saved))
 	form.warnings = opts.Warnings
+	form.labs = opts.Labs
 	return Model{
 		state: stateForm,
 		form:  form,
@@ -124,10 +138,21 @@ func (o Options) prefill(saved savedConfig) savedConfig {
 func Start(opts Options) int {
 	p := tea.NewProgram(New(opts)) // View asks for the alternate screen
 	final, err := p.Run()
+	if m, ok := final.(Model); ok {
+		m.stopLab()
+	}
 	if err != nil {
 		return 1
 	}
 	return exitCode(final)
+}
+
+// stopLab shuts down the lab server the last scan ran against, if any.
+func (m *Model) stopLab() {
+	if m.labStop != nil {
+		m.labStop()
+		m.labStop = nil
+	}
 }
 
 // exitCode maps the final model to the process exit code.
@@ -198,13 +223,26 @@ func (m Model) updateForm(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case wordlistLoadedMsg:
 		if msg.ctx != nil && msg.ctx.Err() != nil {
+			if msg.labStop != nil {
+				msg.labStop()
+			}
 			return m, nil // a load esc cancelled; another may be running
 		}
+		started := false // beginScan takes over the lab server
+		defer func() {
+			if !started && msg.labStop != nil {
+				msg.labStop()
+			}
+		}()
 		if m.loadCancel != nil {
 			m.loadCancel() // done: release the context
 			m.loadCancel = nil
 		}
 		m.form.loading = false
+		if msg.labErr != nil {
+			m.form.err = "cannot start the lab: " + msg.labErr.Error()
+			return m, nil
+		}
 		if msg.err != nil {
 			m.form.err = "cannot read wordlist: " + msg.err.Error()
 			return m, nil
@@ -221,7 +259,9 @@ func (m Model) updateForm(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.form.err = msg.poolErr.Error()
 			return m, nil
 		}
-		return m.beginScan(msg)
+		next, cmd := m.beginScan(msg)
+		started = next.(Model).labStop != nil
+		return next, cmd
 
 	case tea.WindowSizeMsg:
 		m.width = msg.Width
@@ -238,9 +278,22 @@ func (m Model) updateForm(msg tea.Msg) (tea.Model, tea.Cmd) {
 // stops the sources' requests and the zone's queries.
 func loadWordlistCmd(ctx context.Context, vals formValues, o Options) tea.Cmd {
 	return func() tea.Msg {
-		entries, skipped, err := loadWordlist(vals)
+		var labStop func()
+		if vals.lab != "" {
+			// The scan, its zone queries and its passes all go to the lab's
+			// local server, as -simulate-zone's do (#406, #528).
+			if o.StartLab == nil {
+				return wordlistLoadedMsg{ctx: ctx, cfg: vals, labErr: errors.New("this build has no lab scenarios")}
+			}
+			addr, stop, err := o.StartLab(vals.lab)
+			if err != nil {
+				return wordlistLoadedMsg{ctx: ctx, cfg: vals, labErr: err}
+			}
+			vals.DNSServer, vals.ZoneServer, labStop = addr, addr, stop
+		}
+		entries, skipped, err := loadWordlist(vals, o)
 		pool, poolErr := loadPool(vals)
-		msg := wordlistLoadedMsg{ctx: ctx, cfg: vals, entries: entries, skipped: skipped, err: err, pool: pool, poolErr: poolErr}
+		msg := wordlistLoadedMsg{ctx: ctx, cfg: vals, entries: entries, skipped: skipped, err: err, pool: pool, poolErr: poolErr, labStop: labStop}
 		// The sources and the name servers are asked only for a scan that
 		// will start, and never in simulation mode, which sends nothing off
 		// the machine (#274, #418).
@@ -312,14 +365,17 @@ func askingZone(vals formValues) bool {
 // loadWordlist reads the file named on the form, or the bundled list when the
 // field is empty, the way the CLI treats a missing -w (#288). A file is
 // streamed, as the CLI streams -w, rather than held whole in memory (#411).
-func loadWordlist(vals formValues) (entries []string, skipped int, err error) {
+func loadWordlist(vals formValues, o Options) (entries []string, skipped int, err error) {
 	pr := wordlist.NewPreparer()
-	if vals.noWordlist {
+	switch {
+	case vals.noWordlist:
 		return nil, 0, nil // only the names the other fields add (#527)
-	}
-	if vals.wordlist != "" {
+	case vals.wordlist != "":
 		err = wordlist.EachLineOf(vals.wordlist, pr.Add)
-	} else {
+	case vals.lab != "":
+		// A lab brings its own list, as -simulate-zone does without -w (#528).
+		err = wordlist.EachLine(strings.NewReader(o.LabWords), pr.Add)
+	default:
 		err = wordlist.EachLine(strings.NewReader(data.Subdomains5k), pr.Add)
 	}
 	if err != nil {
@@ -377,7 +433,12 @@ func (m Model) beginScan(loaded wordlistLoadedMsg) (tea.Model, tea.Cmd) {
 	m.entries, m.extra, m.names, m.pool, m.deadline, m.zone = entries, loaded.extra, nil, pool, time.Time{}, loaded.zone
 
 	m.state = stateScan
+	m.labStop = loaded.labStop
 	m.scanView = newScanViewModel(m.width, m.height, vals.Simulate)
+	m.scanView.lab = vals.lab
+	if vals.lab != "" {
+		m.scanView.addMessage(labBanner(vals.lab))
+	}
 	m.scanView.permute = vals.permute
 	// As on the command line, the PTR pass sends nothing in simulation mode
 	// and does not run for a domain Exclude rules out (#436).
@@ -440,7 +501,11 @@ func (m Model) beginScan(loaded wordlistLoadedMsg) (tea.Model, tea.Cmd) {
 	}
 
 	// Same notice as the CLI's, so the TUI user knows which list ran (#288).
-	if vals.wordlist == "" {
+	switch {
+	case vals.noWordlist:
+	case vals.wordlist == "" && vals.lab != "":
+		m.scanView.addMessage(dimStyle.Render("Note: empty wordlist field: using the built-in lab wordlist"))
+	case vals.wordlist == "":
 		m.scanView.addMessage(dimStyle.Render("Note: empty wordlist field: using the " + wordlist.BundledName))
 	}
 
@@ -527,6 +592,7 @@ func (m Model) updateScan(msg tea.Msg) (tea.Model, tea.Cmd) {
 				// Defensive: the output file is normally closed on EventDone, but
 				// make sure it is not left open before starting a new scan.
 				_ = m.finalizeOutput(false)
+				m.stopLab()
 				// Restore the values just scanned so the user doesn't re-type
 				// everything. They already include the launch options, which
 				// are not applied again: that would undo edits made on the
@@ -536,6 +602,7 @@ func (m Model) updateScan(msg tea.Msg) (tea.Model, tea.Cmd) {
 				// other scan's values (#518).
 				m.state = stateForm
 				m.form = newFormModel(m.vals.saved)
+				m.form.labs = m.opts.Labs
 				// No size message follows, and the form scrolls by it (#287).
 				m.form.width, m.form.height = m.width, m.height
 				m.events = nil

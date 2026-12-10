@@ -20,6 +20,7 @@ var (
 	keySpace     = tea.KeyPressMsg{Code: tea.KeySpace, Text: " "}
 	keyEnter     = tea.KeyPressMsg{Code: tea.KeyEnter}
 	keyEsc       = tea.KeyPressMsg{Code: tea.KeyEscape}
+	keyLeft      = tea.KeyPressMsg{Code: tea.KeyLeft}
 	keyBackspace = tea.KeyPressMsg{Code: tea.KeyBackspace}
 	keyCtrlC     = tea.KeyPressMsg{Code: 'c', Mod: tea.ModCtrl}
 	keyCtrlR     = tea.KeyPressMsg{Code: 'r', Mod: tea.ModCtrl}
@@ -188,7 +189,7 @@ func TestModelFormKeys(t *testing.T) {
 
 	// Keys reach the focused form field.
 	next, _ = nm.Update(keyTab)
-	if next.(Model).form.focus != fieldWordlist {
+	if next.(Model).form.focus != fieldLab {
 		t.Fatalf("tab through the model: focus=%d", next.(Model).form.focus)
 	}
 
@@ -311,9 +312,9 @@ func TestFormFitsShortTerminal(t *testing.T) {
 
 	// A terminal tall enough shows the whole form, as does an unknown size.
 	want := strings.Join(formLines(newFormModel(savedConfig{})), "\n")
-	tall, _ := newFormModel(savedConfig{}).Update(tea.WindowSizeMsg{Width: width, Height: 40})
+	tall, _ := newFormModel(savedConfig{}).Update(tea.WindowSizeMsg{Width: width, Height: 44})
 	if got := strings.Join(formLines(tall), "\n"); got != want {
-		t.Errorf("40-line terminal does not show the whole form:\n%s", got)
+		t.Errorf("44-line terminal does not show the whole form:\n%s", got)
 	}
 }
 

@@ -30,7 +30,7 @@ func TestLoadWordlistFile(t *testing.T) {
 	}
 	vals := formValues{wordlist: path}
 	vals.Domain = "example.com"
-	entries, skipped, err := loadWordlist(vals)
+	entries, skipped, err := loadWordlist(vals, Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -38,7 +38,7 @@ func TestLoadWordlistFile(t *testing.T) {
 		t.Errorf("entries %v, skipped %d; want [www api] and 1", entries, skipped)
 	}
 	vals.wordlist = filepath.Join(t.TempDir(), "missing.txt")
-	if _, _, err := loadWordlist(vals); err == nil {
+	if _, _, err := loadWordlist(vals, Options{}); err == nil {
 		t.Error("a missing wordlist file was not an error")
 	}
 }

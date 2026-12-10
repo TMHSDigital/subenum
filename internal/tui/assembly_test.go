@@ -9,8 +9,12 @@ import (
 	"testing"
 	"time"
 
+	tea "charm.land/bubbletea/v2"
+
 	"github.com/TMHSDigital/subenum/internal/candidates"
+	"github.com/TMHSDigital/subenum/internal/dnsserver"
 	"github.com/TMHSDigital/subenum/internal/dnstest"
+	"github.com/TMHSDigital/subenum/internal/labzone"
 	"github.com/TMHSDigital/subenum/internal/scan"
 )
 
@@ -132,5 +136,80 @@ func TestNoWordlistScan(t *testing.T) {
 	m := drive(t, next.(Model), listen)
 	if sv := m.scanView; !sv.done || sv.failed() || sv.total != int64(len(names)) {
 		t.Errorf("done %v, failed %v, total %d; want the %d service names tested", sv.done, sv.failed(), sv.total, len(names))
+	}
+}
+
+// TestLabScenario covers #528: choosing a lab fixes the domain and rules out
+// Simulate, DNS Server, Resolver Pool and Sources; the scan runs against the
+// lab's own server with the lab wordlist, shows LAB MODE on the form and the
+// scan screen, and the server is shut down when the scan is left.
+func TestLabScenario(t *testing.T) {
+	redirectConfig(t)
+	zone, err := labzone.Load(filepath.Join("..", "..", "examples", "labs", "lab1-first-scan.zone"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var started, stopped int
+	opts := Options{
+		Version:  "test",
+		Labs:     []string{"lab1-first-scan", "lab2-wildcard"},
+		LabWords: "www\nmail\nnope\n",
+		StartLab: func(string) (string, func(), error) {
+			srv, err := dnsserver.Listen(dnsserver.Options{}, zone.Handler([]string{labDomain}))
+			if err != nil {
+				return "", nil, err
+			}
+			started++
+			return srv.Addr, func() { stopped++; srv.Close() }, nil
+		},
+	}
+	m := New(opts)
+	m.form.inputs[fieldDomain].SetValue("example.com")
+	m.form.inputs[fieldSources].SetValue("bogus") // ruled out, so not parsed
+	m.form.toggles[fieldSimulate] = true
+	m.form.focus = fieldLab
+	for _, k := range []tea.KeyPressMsg{keySpace, keySpace, keyLeft} {
+		m.form, _ = m.form.Update(k)
+	}
+	if got := m.form.lab(); got != "lab1-first-scan" {
+		t.Fatalf("after space, space, left: lab %q", got)
+	}
+	view := strings.Join(m.form.rows(), "\n") + m.form.footer()
+	for _, want := range []string{"lab.example (set by Lab Scenario)", "DNS Server:           (off in lab mode)", "LAB MODE"} {
+		if !strings.Contains(view, want) {
+			t.Errorf("form lacks %q:\n%s", want, view)
+		}
+	}
+	vals, errStr := m.form.validate()
+	if errStr != "" || vals.Domain != labDomain || vals.Simulate || len(vals.sources) != 0 || vals.saved.Domain != "example.com" || vals.saved.Lab != "lab1-first-scan" {
+		t.Fatalf("validate: %q, domain %s, simulate %v, sources %v, saved %+v", errStr, vals.Domain, vals.Simulate, vals.sources, vals.saved)
+	}
+
+	_, load := m.Update(keyCtrlR)
+	if load == nil {
+		t.Fatalf("ctrl+r started no load: %q", m.form.err)
+	}
+	loaded := load().(wordlistLoadedMsg)
+	if !slices.Equal(loaded.entries, []string{"www", "mail", "nope"}) || loaded.cfg.ZoneServer == "" || loaded.cfg.DNSServer != loaded.cfg.ZoneServer {
+		t.Fatalf("entries %v, DNS server %q, zone server %q", loaded.entries, loaded.cfg.DNSServer, loaded.cfg.ZoneServer)
+	}
+	next, listen := m.Update(loaded)
+	done := drive(t, next.(Model), listen)
+	sv := done.scanView
+	if !sv.done || sv.failed() || sv.found != 2 || !strings.Contains(sv.View(), "LAB lab1-first-scan") {
+		t.Errorf("done %v, failed %v, found %d; want www and mail found in lab mode:\n%s", sv.done, sv.failed(), sv.found, sv.View())
+	}
+	if started != 1 || stopped != 0 {
+		t.Errorf("during the scan: started %d, stopped %d", started, stopped)
+	}
+	back, _ := done.Update(tea.KeyPressMsg{Code: 'r', Text: "r"})
+	if stopped != 1 || back.(Model).form.lab() != "lab1-first-scan" || len(back.(Model).form.labs) != 2 {
+		t.Errorf("after r: stopped %d, lab %q", stopped, back.(Model).form.lab())
+	}
+
+	// A scenario this build does not have is refused on the form.
+	m.form.inputs[fieldLab].SetValue("lab99")
+	if _, errStr := m.form.validate(); !strings.Contains(errStr, "not a built-in scenario") {
+		t.Errorf("unknown lab: %q", errStr)
 	}
 }

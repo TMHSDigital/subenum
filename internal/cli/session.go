@@ -195,9 +195,11 @@ func (s *session) parse() (code int, done bool) {
 	// -tui counts only as a real flag, not as the value of another flag
 	// (-o -tui) or an argument after "--" (#58).
 	if f.tui {
-		// The form cannot represent lab zones; never discard a lab request.
-		if f.simZone != "" {
-			diag.Error("-tui cannot be combined with %s; run the lab without -tui", defaults.describe(fs, "simulate-zone"))
+		// The form's Lab Scenario field offers the built-in scenarios
+		// (#528); a scenario file it cannot show is refused, never dropped
+		// for a live scan (#356).
+		if _, ok := builtinLab(f.simZone); f.simZone != "" && !ok {
+			diag.Error("-tui runs only the built-in lab scenarios (%s), and %s names a scenario file: run the lab without -tui", strings.Join(labScenarios(), ", "), defaults.describe(fs, "simulate-zone"))
 			return exitUsage, true
 		}
 		return tui.Start(tuiOptions(f, fs, positionals, defaults, diag)), true
@@ -224,7 +226,7 @@ func (s *session) parse() (code int, done bool) {
 // to stderr and onto the form, which covers the terminal (#418).
 func tuiOptions(f cliFlags, fs *flag.FlagSet, positionals []string, defaults *defaultsLoader, diag *output.Writer) tui.Options {
 	settings := defaults.settings(fs)
-	opts := tui.Options{Version: resolveVersion(), Settings: settings}
+	opts := tui.Options{Version: resolveVersion(), Settings: settings, Labs: labScenarios(), StartLab: startTUILab, LabWords: strings.Join(labWords(), "\n")}
 	warn := func(format string, a ...any) {
 		msg := fmt.Sprintf(format, a...)
 		diag.Notice("Warning: %s", msg)
@@ -245,6 +247,15 @@ func tuiOptions(f cliFlags, fs *flag.FlagSet, positionals []string, defaults *de
 			ignored = append(ignored, "-"+fl.Name)
 		}
 	})
+	if v, ok := settings["simulate-zone"]; ok {
+		// The field shows the scenario's full name (#528); the checks
+		// above refused one that is not built in.
+		if name, builtin := builtinLab(v); builtin {
+			settings["simulate-zone"] = name
+		} else {
+			delete(settings, "simulate-zone")
+		}
+	}
 	if f.ct {
 		// The form has no -ct field: -ct is the ct source of -sources, which
 		// the Sources field takes (#348).

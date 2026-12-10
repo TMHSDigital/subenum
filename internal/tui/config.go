@@ -53,6 +53,9 @@ type savedConfig struct {
 	PTR bool `json:"ptr,omitempty"`
 	// NoWordlist is -no-wordlist, the No Wordlist toggle (#527).
 	NoWordlist bool `json:"no_wordlist,omitempty"`
+	// Lab is -simulate-zone, the Lab Scenario field: a built-in scenario's
+	// name, or "" for none (#528).
+	Lab string `json:"lab,omitempty"`
 }
 
 // durationText is how a max duration is saved: "" for none, so the form

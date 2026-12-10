@@ -31,9 +31,14 @@ from [`examples/labs`](https://github.com/TMHSDigital/subenum/tree/main/examples
 and pass its path instead, for example `-simulate-zone ./my-lab.zone`; a path
 uses the bundled 5,000-word list unless you add `-w`.
 
-Labs run from the command line. Combining `-tui` with an active `-simulate-zone`
-setting (including `SUBENUM_SIMULATE_ZONE` or a config-file value) exits with
-usage error 2 before the interface opens. Remove `-tui` to run the lab.
+The built-in labs also run in the TUI: choose one in the form's **Lab Scenario**
+field, or open it pre-filled with `subenum -tui -simulate-zone lab1`. The
+domain is then fixed to `lab.example`, the scenario's local server starts when
+the scan does and stops when you leave it, and Simulate, DNS Server, Resolver
+Pool and Sources are off, as `-simulate-zone` refuses their flags. A scenario
+file of your own runs only from the command line: combining `-tui` with a path
+in `-simulate-zone` (including `SUBENUM_SIMULATE_ZONE` or a config-file value)
+exits with usage error 2 before the interface opens.
 
 Each lab ends with questions. The answers are folded underneath; try first.
 

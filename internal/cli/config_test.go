@@ -412,12 +412,13 @@ func TestPrintConfigEffectiveAttempts(t *testing.T) {
 // tuiOmittedFlags are flags the TUI form deliberately has no field for: they
 // control CLI-only output, input sources, run state or modes the form does not
 // offer, so a command-line, SUBENUM_* or config file value for them never
-// seeds the form (-tui warns about one given on the command line). Lab zones
-// are rejected before the form opens; -ct becomes ct in Sources (#348), and
+// seeds the form (-tui warns about one given on the command line). A built-in
+// -simulate-zone fills the Lab Scenario field and a scenario file is refused
+// before the form opens (#528); -ct becomes ct in Sources (#348), and
 // -exclude-file is read into Exclude (#418).
 var tuiOmittedFlags = map[string]bool{
 	"tui": true, "print-config": true, "dry-run": true, "version": true, "v": true, "progress": true, "silent": true,
-	"simulate-zone": true, "retries": true, "show-records": true,
+	"retries": true, "show-records": true,
 	"sarif": true, "exclude-file": true, "ct": true, "seeds": true, "state": true,
 	"diff": true, "diff-records": true, "dL": true, "seed": true, "resume": true, "log-format": true,
 	"inconclusive": true, "takeover-providers": true, "takeover-providers-only": true,

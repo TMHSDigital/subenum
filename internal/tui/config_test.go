@@ -23,7 +23,8 @@ func redirectConfig(t *testing.T) {
 }
 
 // filledForm returns a form with every toggle ON but No Wordlist, which a
-// Wordlist file rules out (#527), and every text field set to
+// Wordlist file rules out (#527), no Lab Scenario, which fixes the domain
+// and rules out other rows (#528), and every text field set to
 // a value that is not its default and that validate keeps as typed, so a saved
 // and reloaded form shows it unchanged. A new text field needs a value here.
 func filledForm(t *testing.T) formModel {
@@ -40,6 +41,9 @@ func filledForm(t *testing.T) formModel {
 	for f, spec := range formFields {
 		if spec.kind == toggleField {
 			m.toggles[f] = f != fieldNoWordlist
+			continue
+		}
+		if spec.kind == choiceField {
 			continue
 		}
 		v, ok := texts[f]

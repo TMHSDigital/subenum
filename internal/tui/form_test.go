@@ -356,6 +356,9 @@ func TestFormFieldSpec(t *testing.T) {
 		var c savedConfig
 		switch spec.saved(&c).(type) {
 		case *string, *int:
+			if spec.kind == choiceField {
+				continue // Lab Scenario: its choices, not a placeholder (#528)
+			}
 			if spec.kind != textField || spec.placeholder == "" {
 				t.Errorf("text field %q is not a text field or lacks a placeholder", spec.name())
 			}
@@ -384,6 +387,7 @@ func TestFormViewRows(t *testing.T) {
 	}
 	want := []string{
 		"▸ Domain*:            > e.g. example.com",
+		"  Lab Scenario:       none",
 		"  Wordlist:           > empty = bundled top-5000 list",
 		"  No Wordlist:        OFF",
 		"  Sources:            > optional, ct,wayback,certspotter",
@@ -592,7 +596,7 @@ func TestNoWordlistField(t *testing.T) {
 	if errStr != "" || !vals.noWordlist || !vals.saved.NoWordlist {
 		t.Fatalf("with Service Names: %q, %+v", errStr, vals.saved)
 	}
-	if entries, _, err := loadWordlist(vals); err != nil || len(entries) != 0 {
+	if entries, _, err := loadWordlist(vals, Options{}); err != nil || len(entries) != 0 {
 		t.Errorf("loaded %d entries (%v), want none", len(entries), err)
 	}
 	m.inputs[fieldWordlist].SetValue("words.txt")

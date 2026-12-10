@@ -442,6 +442,20 @@ func TestTUIOptionsFromFlags(t *testing.T) {
 		}
 	}
 
+	// A built-in scenario fills the Lab Scenario field by its full name, and
+	// the TUI can serve it (#528).
+	f, pos, fs, _ = parseFlagsWith([]string{"-tui", "-simulate-zone", "lab1"}, d.apply, nil)
+	stderr.Reset()
+	opts = tuiOptions(f, fs, pos, d, diag)
+	if opts.Settings["simulate-zone"] != "lab1-first-scan" || !slices.Contains(opts.Labs, "lab1-first-scan") || opts.LabWords == "" || stderr.Len() != 0 {
+		t.Errorf("-simulate-zone lab1: Settings %v, labs %v, stderr %q", opts.Settings, opts.Labs, stderr.String())
+	}
+	addr, stop, err := opts.StartLab("lab1-first-scan")
+	if err != nil || addr == "" {
+		t.Fatalf("StartLab: %q, %v", addr, err)
+	}
+	stop()
+
 	// A bare -tui warns about nothing.
 	f, pos, fs, _ = parseFlagsWith([]string{"-tui"}, d.apply, nil)
 	stderr.Reset()

@@ -507,7 +507,8 @@ func TestE2ELabFlagConflicts(t *testing.T) {
 	}
 }
 
-// A lab request must be rejected before the TUI can discard it (#356).
+// A scenario file, which the TUI's Lab Scenario field cannot show, must be
+// rejected before the TUI can discard it (#356, #528).
 func TestE2ETUIRefusesLab(t *testing.T) {
 	zone := filepath.Join("examples", "labs", "lab1-first-scan.zone")
 	cfg := writeFile(t, "config.json", `{"simulate-zone": "`+filepath.ToSlash(zone)+`"}`)
