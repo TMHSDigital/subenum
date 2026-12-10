@@ -885,25 +885,8 @@ func (s *scanState) gateResumeParents(ctx context.Context, workers int) []string
 func followTargets(cfg Config, records []dns.Record) []string {
 	var out []string
 	for _, r := range records {
-		var name string
-		switch r.Type {
-		case "CNAME", "NS":
-			name = r.Value
-		case "MX":
-			fields := strings.Fields(r.Value) // "<preference> <host>"
-			if len(fields) == 0 {
-				continue
-			}
-			name = fields[len(fields)-1]
-		case "HTTPS":
-			if name = dns.HTTPSTarget(r); name == "" {
-				continue
-			}
-		default:
-			continue
-		}
-		name = strings.ToLower(strings.TrimSuffix(name, "."))
-		if !strings.HasSuffix(name, "."+cfg.Domain) || cfg.scope.excluded(name) || slices.Contains(out, name) {
+		name, ok := dns.RecordTarget(r)
+		if !ok || !strings.HasSuffix(name, "."+cfg.Domain) || cfg.scope.excluded(name) || slices.Contains(out, name) {
 			continue
 		}
 		out = append(out, name)

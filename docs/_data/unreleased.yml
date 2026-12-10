@@ -11,4 +11,5 @@ values: []
 # action.yml inputs and outputs
 action: []
 # pkg/subenum identifiers
-library: []
+library:
+  - PTRExpired

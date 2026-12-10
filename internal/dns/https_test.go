@@ -177,3 +177,27 @@ func TestTakeoverHintBesideHTTPSAlias(t *testing.T) {
 		})
 	}
 }
+
+// TestRecordTarget covers #506: the host each pointing record type names,
+// lower case and without the trailing dot, and none for other types or a
+// record that names no host.
+func TestRecordTarget(t *testing.T) {
+	for _, tc := range []struct {
+		r    Record
+		want string
+	}{
+		{Record{Type: "CNAME", Value: "Edge.Example.COM."}, "edge.example.com"},
+		{Record{Type: "NS", Value: "ns1.example.com."}, "ns1.example.com"},
+		{Record{Type: "MX", Value: "10 Mail.example.com."}, "mail.example.com"},
+		{Record{Type: "MX", Value: ""}, ""},
+		{Record{Type: "HTTPS", Value: "1 svc.example.com. alpn=h2"}, "svc.example.com"},
+		{Record{Type: "HTTPS", Value: "1 . alpn=h2"}, ""},
+		{Record{Type: "A", Value: "192.0.2.1"}, ""},
+		{Record{Type: "TXT", Value: "v=spf1 -all"}, ""},
+	} {
+		got, ok := RecordTarget(tc.r)
+		if got != tc.want || ok != (tc.want != "") {
+			t.Errorf("RecordTarget(%s %q) = %q, %v; want %q", tc.r.Type, tc.r.Value, got, ok, tc.want)
+		}
+	}
+}

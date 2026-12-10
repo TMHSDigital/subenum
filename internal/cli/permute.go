@@ -57,18 +57,7 @@ func recordTargets(results []output.Result) []string {
 	var out []string
 	for _, r := range results {
 		for _, rec := range r.Records {
-			var name string
-			switch rec.Type {
-			case "CNAME", "NS":
-				name = rec.Value
-			case "MX":
-				if fields := strings.Fields(rec.Value); len(fields) > 0 {
-					name = fields[len(fields)-1]
-				}
-			case "HTTPS":
-				name = dns.HTTPSTarget(rec)
-			}
-			if name = strings.ToLower(strings.TrimSuffix(name, ".")); name != "" && !found[name] {
+			if name, ok := dns.RecordTarget(rec); ok && !found[name] {
 				found[name] = true // once
 				out = append(out, name)
 			}

@@ -22,6 +22,7 @@ type ptrCounts struct {
 	addresses  int64
 	candidates int64
 	failed     int64 // addresses whose lookup failed (#504)
+	expired    bool  // MaxDuration ran out before every address was asked
 }
 
 // ptrPass is Config.PTR's pass, with the command line's code (#436, #476):
@@ -62,6 +63,7 @@ func ptrPass(ctx context.Context, out chan<- Event, opts scan.Options, main scan
 		notice("PTR pass: %s", ptrpass.FailedNote(int64(lk.Failed), int64(lk.Asked)))
 	}
 	if lk.Expired {
+		counts.expired = true
 		notice("PTR pass: MaxDuration ran out after %d of %d addresses", lk.Asked, len(addrs))
 	}
 	if ctx.Err() != nil {
@@ -84,6 +86,10 @@ func ptrPass(ctx context.Context, out chan<- Event, opts scan.Options, main scan
 		left := opts.MaxQueries - int(stats(main.Stats).Total())
 		if left <= 0 {
 			notice("PTR pass: MaxQueries of %d was spent by the scan; %d names the PTR records gave were not tested", opts.MaxQueries, len(names))
+			// Counted as skipped, as the command line counts them, so
+			// Verdict says the budget left names untested (#506).
+			main.Total += int64(len(names))
+			main.Stats.Skipped += int64(len(names))
 			return main, counts
 		}
 		cfg.MaxQueries = left

@@ -144,6 +144,11 @@ func TestPTRSharesMaxQueries(t *testing.T) {
 	}) {
 		t.Errorf("notices %+v lack a NoticePTR about MaxQueries", notices)
 	}
+	// #506: the untested PTR names count as skipped, as on the command
+	// line, so the verdict says the budget left names untested.
+	if v, reason := stats.Verdict(false); stats.Skipped == 0 || v != "degraded" || !strings.Contains(reason, "MaxQueries") {
+		t.Errorf("Skipped %d, verdict %s (%s); want the PTR names skipped and degraded naming MaxQueries", stats.Skipped, v, reason)
+	}
 }
 
 // trioZone answers trio.example.test with three public addresses whose PTR
@@ -216,6 +221,10 @@ func TestPTRNoticeMaxDuration(t *testing.T) {
 	}
 	if stats.PTRAddresses >= 3 {
 		t.Errorf("PTRAddresses %d, want fewer than 3 asked", stats.PTRAddresses)
+	}
+	// #506: graded as the command line grades it.
+	if v, reason := stats.Verdict(false); !stats.PTRExpired || v != "degraded" || !strings.Contains(reason, "MaxDuration") {
+		t.Errorf("PTRExpired %v, verdict %s (%s); want degraded naming MaxDuration", stats.PTRExpired, v, reason)
 	}
 }
 

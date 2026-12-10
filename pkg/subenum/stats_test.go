@@ -21,7 +21,7 @@ var engineOnlyStats = map[string]bool{
 
 // libraryOnlyStats are Stats fields no scan.Stats field maps to: run sets
 // them from the PTR pass (#476).
-var libraryOnlyStats = map[string]bool{"PTRAddresses": true, "PTRCandidates": true, "PTRFailed": true}
+var libraryOnlyStats = map[string]bool{"PTRAddresses": true, "PTRCandidates": true, "PTRFailed": true, "PTRExpired": true}
 
 // bump changes v away from its current value, whatever its kind.
 func bump(t *testing.T, v reflect.Value) {

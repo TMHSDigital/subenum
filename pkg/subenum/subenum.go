@@ -321,10 +321,13 @@ type Stats struct {
 	// PTR queries. PTRFailed counts the addresses whose PTR lookup ended,
 	// after Attempts tries, in a timeout, a refusal or a server failure:
 	// the names they would have given are unknown, and from 1% of the
-	// addresses Verdict is at least degraded.
+	// addresses Verdict is at least degraded. PTRExpired is set when
+	// MaxDuration ran out before every address was looked up, which makes
+	// Verdict at least degraded too, as on the command line (#506).
 	PTRAddresses  int64
 	PTRCandidates int64
 	PTRFailed     int64
+	PTRExpired    bool
 
 	PoolHits    int64 // names a ResolverPool member reported
 	Confirmed   int64 // of those, the ones Resolver confirmed
@@ -618,6 +621,7 @@ func run(ctx context.Context, cfg Config, tweak func(*scan.Options)) (<-chan Eve
 			done, pass = ptrPass(ctx, out, internal, done, found)
 			last = translate(done)
 			last.Stats.PTRAddresses, last.Stats.PTRCandidates, last.Stats.PTRFailed = pass.addresses, pass.candidates, pass.failed
+			last.Stats.PTRExpired = pass.expired
 		}
 		forward(ctx, out, last)
 	}()
@@ -994,6 +998,9 @@ func (s Stats) Verdict(interrupted bool) (verdict, reason string) {
 	v, r := engineStats(s).Verdict(interrupted)
 	if ptrpass.Degraded(s.PTRFailed, s.PTRAddresses) && scan.VerdictRank(v) < scan.VerdictRank(scan.VerdictDegraded) {
 		return scan.VerdictDegraded, "PTR pass: " + ptrpass.FailedNote(s.PTRFailed, s.PTRAddresses)
+	}
+	if s.PTRExpired && scan.VerdictRank(v) < scan.VerdictRank(scan.VerdictDegraded) {
+		return scan.VerdictDegraded, "PTR pass: MaxDuration ran out before every address was looked up"
 	}
 	return v, scan.Render(r, scan.FieldName)
 }

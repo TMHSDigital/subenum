@@ -122,6 +122,28 @@ func HTTPSTarget(r Record) string {
 	return strings.TrimSuffix(fields[1], ".")
 }
 
+// RecordTarget returns the host a record points at, lower case and without
+// the trailing dot: a CNAME's or NS record's value, an MX record's exchange
+// and an HTTPS record's target. ok is false for any other type, and for a
+// record that names no host. -follow-records and its resume both use it, so
+// they follow the same records (#506).
+func RecordTarget(r Record) (name string, ok bool) {
+	switch r.Type {
+	case "CNAME", "NS":
+		name = r.Value
+	case "MX":
+		fields := strings.Fields(r.Value) // "<preference> <host>"
+		if len(fields) == 0 {
+			return "", false
+		}
+		name = fields[len(fields)-1]
+	case "HTTPS":
+		name = HTTPSTarget(r)
+	}
+	name = strings.ToLower(strings.TrimSuffix(name, "."))
+	return name, name != ""
+}
+
 // httpsAliasTarget returns the target of an AliasMode HTTPS record (priority
 // 0) among records, or "". Such a record points the name at another host
 // the way a CNAME does (#438).
