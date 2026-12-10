@@ -66,7 +66,7 @@ func TestDefaultsPrecedence(t *testing.T) {
 	}
 
 	var out bytes.Buffer
-	d.printConfig(&out, fs)
+	d.printConfig(&out, fs, nil)
 	for _, want := range []string{`dns-server     = "1.1.1.1:53"`, "(config)", `rate           = "300"`, "(env)", `t              = "30"`, "(flag)", `timeout        = "1000"`, "(default)",
 		`attempts       = "1"`} { // the effective value, not the flag's unset 0 (#153)
 		if !strings.Contains(out.String(), want) {
@@ -116,7 +116,7 @@ func TestRepeatFlagDefaults(t *testing.T) {
 				t.Errorf("w %q, o %q, sources %q; want %q, %q, ct,wayback", f.wordlists.paths, f.outputs.specs, f.sources, tc.wantW, tc.wantO)
 			}
 			var out bytes.Buffer
-			d.printConfig(&out, fs)
+			d.printConfig(&out, fs, nil)
 			for _, want := range tc.printWant {
 				if !strings.Contains(out.String(), want) {
 					t.Errorf("-print-config lacks %q:\n%s", want, out.String())
@@ -402,7 +402,7 @@ func TestPrintConfigEffectiveAttempts(t *testing.T) {
 			t.Fatal(err)
 		}
 		var out bytes.Buffer
-		d.printConfig(&out, fs)
+		d.printConfig(&out, fs, nil)
 		if !strings.Contains(out.String(), tc.want) {
 			t.Errorf("%v %v: -print-config lacks %q:\n%s", tc.args, tc.env, tc.want, out.String())
 		}

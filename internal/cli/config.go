@@ -245,7 +245,7 @@ func (d *defaultsLoader) describe(fs *flag.FlagSet, name string) string {
 }
 
 // printConfig writes every setting's effective value and its source.
-func (d *defaultsLoader) printConfig(w io.Writer, fset *flag.FlagSet) {
+func (d *defaultsLoader) printConfig(w io.Writer, fset *flag.FlagSet, notes map[string]string) {
 	given := map[string]bool{}
 	fset.Visit(func(fl *flag.Flag) { given[fl.Name] = true })
 	if d.path != "" {
@@ -271,6 +271,9 @@ func (d *defaultsLoader) printConfig(w io.Writer, fset *flag.FlagSet) {
 		value := fl.Value.String()
 		if fl.Name == "attempts" {
 			value, source = d.effectiveAttempts(fset, value, source)
+		}
+		if n, ok := notes[fl.Name]; ok {
+			source += "; " + n
 		}
 		_, _ = fmt.Fprintf(w, "%-14s = %-24q (%s)\n", fl.Name, value, source)
 	})

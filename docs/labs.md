@@ -318,7 +318,7 @@ server.
 
 </details>
 
-## Lab 10: a dangling CNAME{% include unreleased.html value="simulate-zone=lab10" %}
+## Lab 10: a dangling CNAME
 
 ```bash
 subenum -simulate-zone lab10 -format jsonl lab.example
@@ -355,7 +355,7 @@ as they would on the real providers.
 
 </details>
 
-## Lab 11: SRV records and a dangling SRV target{% include unreleased.html value="simulate-zone=lab11" %}
+## Lab 11: SRV records and a dangling SRV target
 
 ```bash
 subenum -simulate-zone lab11 -type A,SRV -format jsonl lab.example

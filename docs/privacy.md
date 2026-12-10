@@ -14,6 +14,7 @@ subenum has no telemetry, no update check and no account. Everything it sends is
 | `-simulate-zone` (labs) | DNS queries to a server subenum runs on `127.0.0.1` for the length of the scan | Nobody: no traffic leaves the machine |
 | `-dry-run` | One preflight query, to `-dns-server` and once to each `-r` resolver | Those resolvers |
 | A scan (default) | One DNS query per candidate name and record type, plus wildcard probes for random names under the target | `-dns-server` (`8.8.8.8:53` unless you set it), and whoever can watch that path when it is plain UDP/TCP |
+| `-dns-server system` | The same queries, to the resolver the operating system uses: the first `nameserver` of `/etc/resolv.conf`, or on Windows the first DNS server of the preferred network adapter, read once when the run starts and printed in its header | That resolver (often your router, your organization's resolver or a local stub such as `127.0.0.53`) and whoever it forwards to |
 | `-dns-server tls://...` or `https://...` | The same queries, encrypted | The resolver only |
 | `-r resolvers.txt` | Queries spread over the pool; every hit re-checked on `-dns-server` | Every resolver in the pool sees a share of the names |
 | Takeover checks (`-type` with `CNAME`, `NS`, `SRV` or `HTTPS`) | Lookups of the CNAME, alias, name server and SRV targets, which can be names outside the target | `-dns-server` |
@@ -24,6 +25,8 @@ subenum has no telemetry, no update check and no account. Everything it sends is
 | `subenum mcp` | The same as the scans the agent runs, within `-allow`; `lab_scan` stays on loopback | As above. The model sees the results it asks for, as with any tool output |
 
 `-exclude` names are never queried, probed or expanded, so an out-of-scope name never reaches any resolver or source. `-rate` caps everything sent through the resolvers, retries and probes included.
+
+`-dns-server system` changes only where the queries go, not what is sent: the wildcard probes for random names still go to it, and `-rate` still applies. A local stub resolver may cache answers or rate-limit on its own, which can make a scan slower or its verdict worse than against the resolver behind it. The default stays `8.8.8.8:53`, so the same command gives comparable results on different machines.
 
 ## What is kept on disk
 

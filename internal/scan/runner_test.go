@@ -1309,8 +1309,8 @@ func TestRunPreflightRetries(t *testing.T) {
 			done, errs, _ := collect(events)
 
 			if attempts == 1 {
-				if len(errs) != 1 || !strings.Contains(errs[0].Message, "failed preflight") {
-					t.Fatalf("errors = %v, want a preflight failure", errs)
+				if len(errs) != 1 || !strings.Contains(errs[0].Message, "failed preflight") || !errs[0].Preflight {
+					t.Fatalf("errors = %v, want a preflight failure marked Preflight (#530)", errs)
 				}
 				return
 			}

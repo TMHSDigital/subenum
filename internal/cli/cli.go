@@ -40,6 +40,7 @@ import (
 	"github.com/TMHSDigital/subenum/internal/output"
 	"github.com/TMHSDigital/subenum/internal/report"
 	"github.com/TMHSDigital/subenum/internal/scan"
+	"github.com/TMHSDigital/subenum/internal/sysdns"
 	"github.com/TMHSDigital/subenum/internal/validate"
 	"github.com/TMHSDigital/subenum/internal/wordlist"
 )
@@ -136,6 +137,11 @@ type cliFlags struct {
 	seed         uint64
 	simZone      string // -simulate-zone: lab scenario served by a local DNS server (#76)
 	labScore     bool   // -lab-score: end each lab target with its score (#529)
+	// systemDNS is set when -dns-server is "system": dnsServer then holds
+	// the address read from the system's configuration, or stays "system"
+	// with systemDNSErr saying why it could not be read (#530).
+	systemDNS    bool
+	systemDNSErr error
 	outputs      outputSpecs
 	attempts     int
 	retries      int
@@ -239,7 +245,7 @@ func parseFlagsWith(args []string, applyDefaults func(*flag.FlagSet) error, stde
 	fs.StringVar(&f.domainList, "dL", "", "File of apex domains to scan, one per line (- for stdin); replaces the <domain> argument")
 	fs.IntVar(&f.concurrency, "t", scan.DefaultConcurrency, "Number of concurrent workers")
 	fs.IntVar(&f.timeoutMs, "timeout", scan.DefaultTimeoutMs, "DNS lookup timeout in milliseconds")
-	fs.StringVar(&f.dnsServer, "dns-server", DefaultDNSServer, "DNS server: ip[:port] (UDP, TCP fallback), tls://host[:853] (DNS over TLS) or https://host/path (DNS over HTTPS)")
+	fs.StringVar(&f.dnsServer, "dns-server", DefaultDNSServer, "DNS server: ip[:port] (UDP, TCP fallback), tls://host[:853] (DNS over TLS), https://host/path (DNS over HTTPS), or system for the resolver the operating system uses (the first nameserver of /etc/resolv.conf; on Windows the network adapters' DNS servers)")
 	fs.BoolVar(&f.verbose, "v", false, "Enable verbose output")
 	fs.BoolVar(&f.showVersion, "version", false, "Show version information")
 	fs.BoolVar(&f.showProgress, "progress", true, "Show progress during scanning")
@@ -316,6 +322,17 @@ func parseFlagsWith(args []string, applyDefaults func(*flag.FlagSet) error, stde
 	if err != nil {
 		return f, positionals, fs, err
 	}
+	// "system" is read from the system's configuration once, here, so every
+	// path that dials -dns-server gets its address (#530); a failure is
+	// reported by validateArgs, naming the flag.
+	if sysdns.Is(f.dnsServer) {
+		f.systemDNS = true
+		if addr, err := sysdns.Server(); err != nil {
+			f.systemDNSErr = err
+		} else {
+			f.dnsServer = addr
+		}
+	}
 	// Normalize -dns-server once, whichever of flag, env or config set it,
 	// so every path that dials it (the scan, -axfr, -nsec-walk, -ptr, the
 	// -dry-run preflight) gets host:53 for a bare IP (#459).
@@ -328,6 +345,10 @@ func parseFlagsWith(args []string, applyDefaults func(*flag.FlagSet) error, stde
 // validateArgs checks the domain arguments, before any input file is read,
 // so a missing domain is reported first (#120).
 func validateArgs(f cliFlags, positionals []string, fs *flag.FlagSet, out *output.Writer) bool {
+	if f.systemDNSErr != nil {
+		out.Error("-dns-server system: %v; give the resolver's address instead, for example -dns-server 192.0.2.53", f.systemDNSErr)
+		return false
+	}
 	if len(positionals) == 0 && f.domainList == "" {
 		// Say what is missing before the full flag list (#58).
 		out.Error("missing <domain> (or -dL <domains_file>)")
@@ -904,7 +925,11 @@ func logVerboseStart(f cliFlags, domain string, maxAttempts int, out *output.Wri
 	out.Info("Timeout: %d ms", f.timeoutMs)
 	out.Info("Attempts: %d", maxAttempts)
 	if !f.testMode {
-		out.Info("DNS Server: %s", dns.DisplayServer(f.dnsServer))
+		server := dns.DisplayServer(f.dnsServer)
+		if f.systemDNS {
+			server += " (the system resolver, -dns-server system)"
+		}
+		out.Info("DNS Server: %s", server)
 	}
 	if len(f.outputs.specs) > 0 {
 		out.Info("Output file: %s", f.outputs.describe())
@@ -1169,6 +1194,9 @@ func scanTarget(ctx context.Context, s *session, p scanPass, emit func(scan.Even
 			if res.err == "" {
 				res.err = msg
 			}
+			if ev.Preflight && suggestSystemDNS(f) {
+				out.Info("Note: if this network blocks outside DNS resolvers, try -dns-server system to use the one the system is set up with")
+			}
 			finishProgress()
 			// Keep draining: EventDone always follows (#99), Stopped after an
 			// early error such as wildcard detection, with Stats after a
@@ -1224,4 +1252,11 @@ func effectiveAttempts(attempts, retries int, attemptsSrc, retriesSrc string) (n
 	default:
 		return 1, false, nil
 	}
+}
+
+// suggestSystemDNS reports whether a failed preflight should suggest
+// -dns-server system: the run used the default resolver, which a network
+// that blocks outside resolvers fails on the first run (#530).
+func suggestSystemDNS(f cliFlags) bool {
+	return !f.systemDNS && f.dnsServer == DefaultDNSServer
 }

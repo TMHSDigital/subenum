@@ -362,7 +362,7 @@ Flags may appear before or after the domain. This table describes `main`, which 
 | `-ptr` | `false` | Test the names the found addresses' PTR records give |
 | `-follow-records` | `false` | Test the names under the target that found records point at |
 | **Resolvers and pacing** | | |
-| `-dns-server <addr>` | `8.8.8.8:53` | Trusted resolver: `ip:port`, `tls://host`, or `https://host/path` |
+| `-dns-server <addr>` | `8.8.8.8:53` | Trusted resolver: `ip:port`, `tls://host`, `https://host/path`, or `system` |
 | `-r <file>` | n/a | Resolver pool; every hit is re-validated on `-dns-server` |
 | `-t <n>` | `100` | Concurrent workers |
 | `-timeout <ms>` | `1000` | Timeout per record-type lookup |

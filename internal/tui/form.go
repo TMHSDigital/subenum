@@ -17,6 +17,7 @@ import (
 	"github.com/TMHSDigital/subenum/internal/output"
 	"github.com/TMHSDigital/subenum/internal/passive"
 	"github.com/TMHSDigital/subenum/internal/scan"
+	"github.com/TMHSDigital/subenum/internal/sysdns"
 	"github.com/TMHSDigital/subenum/internal/validate"
 	"github.com/TMHSDigital/subenum/internal/wordlist"
 )
@@ -116,7 +117,7 @@ var formFields = [fieldCount]formField{
 		saved: func(c *savedConfig) any { return &c.Simulate }},
 	fieldHitRate: {setting: scan.SettingHitRate, kind: textField, placeholder: "1–100", def: strconv.Itoa(scan.DefaultHitRate), gate: fieldSimulate,
 		saved: func(c *savedConfig) any { return &c.HitRate }},
-	fieldDNSServer: {label: "DNS Server", flag: "dns-server", kind: textField, placeholder: "e.g. 8.8.8.8:53", def: validate.DefaultDNSServer,
+	fieldDNSServer: {label: "DNS Server", flag: "dns-server", kind: textField, placeholder: "e.g. 8.8.8.8:53, or system", def: validate.DefaultDNSServer,
 		saved: func(c *savedConfig) any { return &c.DNSServer }},
 	fieldResolvers: {label: "Resolver Pool", flag: "r", kind: textField, placeholder: "optional, file of resolver addresses",
 		saved: func(c *savedConfig) any { return &c.Resolvers }},
@@ -678,6 +679,15 @@ func (m *formModel) validate() (formValues, string) {
 		dnsServer = strings.TrimSpace(text(fieldDNSServer))
 		if dnsServer == "" {
 			dnsServer = validate.DefaultDNSServer
+		}
+		if sysdns.Is(dnsServer) {
+			// As -dns-server system: the field stays "system", the scan
+			// gets the address read now (#530).
+			addr, err := sysdns.Server()
+			if err != nil {
+				return formValues{}, formFields[fieldDNSServer].name() + " system: " + err.Error() + "; enter the resolver's address instead"
+			}
+			dnsServer = addr
 		}
 		if normalized, err := validate.NormalizeDNSServer(dnsServer); err == nil {
 			dnsServer = normalized

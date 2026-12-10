@@ -124,7 +124,7 @@ subenum mcp -allow example.com,example.org    # adds scan, for these domains
 | Flag | Default | Meaning |
 | :--- | :--- | :--- |
 | `-allow` | none | Comma-separated domains `scan` may enumerate, each with its subdomains |
-| `-dns-server` | `8.8.8.8:53` | Resolver for live scans: `ip:port`, `tls://host` or `https://host/path` |
+| `-dns-server` | `8.8.8.8:53` | Resolver for live scans: `ip:port`, `tls://host`, `https://host/path`, or `system` for the operating system's resolver, read when the server starts |
 | `-rate` | 20 | DNS queries per second for live scans |
 | `-max-queries` | 1000 | Most candidate names one call may test |
 | `-max-duration` | 2m | Longest one call may scan |

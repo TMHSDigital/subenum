@@ -96,6 +96,9 @@ type Event struct {
 	// Fatal is set on an EventError that ends the scan. The one error
 	// without it is the reliability guard's warning under NoAbort (#308).
 	Fatal bool
+	// Preflight is set on the EventError of a resolver that failed the
+	// preflight lookup of the target, before any candidate (#530).
+	Preflight bool
 	// Failed is set on EventDone when the scan failed: a fatal EventError
 	// was sent, or the reliability guard aborted the scan. A cancelled scan
 	// has not failed. Consumers read this instead of working it out from

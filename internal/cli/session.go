@@ -101,6 +101,10 @@ func runWith(a runArgs) (code int) {
 			s.labZone = zone
 		}
 	}
+	if s.f.systemDNS && !s.f.verbose {
+		// The verbose header names it too (#530).
+		s.out.Info("DNS server: %s, the system resolver (-dns-server system)", dns.DisplayServer(s.f.dnsServer))
+	}
 	if s.f.verbose {
 		targetDesc := s.targets[0]
 		if len(s.targets) > 1 {
@@ -211,7 +215,7 @@ func (s *session) parse() (code int, done bool) {
 	}
 
 	if f.printConfig {
-		defaults.printConfig(a.stdout, fs)
+		defaults.printConfig(a.stdout, fs, printConfigNotes(f))
 		return exitOK, true
 	}
 
@@ -1280,4 +1284,16 @@ func (s *session) finish(ctx context.Context) int {
 		ending.changes = s.diff.added + s.diff.removed + s.diff.changed
 	}
 	return ending.exitCode()
+}
+
+// printConfigNotes are what -print-config adds to a setting's source: where
+// -dns-server system's address came from (#530).
+func printConfigNotes(f cliFlags) map[string]string {
+	switch {
+	case f.systemDNSErr != nil:
+		return map[string]string{"dns-server": "system resolver unavailable: " + f.systemDNSErr.Error()}
+	case f.systemDNS:
+		return map[string]string{"dns-server": "read from the system's configuration by -dns-server system"}
+	}
+	return nil
 }

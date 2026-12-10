@@ -17,6 +17,10 @@ Error: Results would be meaningless. Use -force to scan anyway.
 
 Every name under the target resolves, so a plain scan would report the whole wordlist. Add `-force`: results that match the wildcard's fingerprint are then dropped and counted as `wildcard-filtered`, and only names with their own records are reported. The same refusal appears when the wildcard probes themselves fail, since the check was inconclusive; fix the resolver first (below). [Lab 2](labs.html#lab-2-spot-the-wildcard) shows it.
 
+## "resolver 8.8.8.8:53 failed preflight"
+
+The first lookup, of the target itself, got no answer from the resolver. Many corporate and campus networks block DNS to outside resolvers such as the default `8.8.8.8`, and the run then says so and suggests `-dns-server system`, which sends the queries to the resolver the operating system uses (see [Privacy](privacy.html)). `subenum -print-config -dns-server system` shows which address that is. Give an address with `-dns-server <ip>` instead if the system's choice is not the one you want.
+
 ## "aborting scan: N% of M queries failed"
 
 ```text

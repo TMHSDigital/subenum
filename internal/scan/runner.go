@@ -550,7 +550,7 @@ func preflight(ctx context.Context, cfg *Config, maxDepth int, events chan<- Eve
 		}
 		if outcome != dns.OutcomeFound && outcome != dns.OutcomeNXDomain {
 			msg := fmt.Sprintf("resolver %s failed preflight for %s: %s after %d attempt(s)", dns.DisplayServer(cfg.DNSServer), cfg.Domain, outcome, cfg.Attempts)
-			events <- Event{Kind: EventError, Fatal: true, Message: msg}
+			events <- Event{Kind: EventError, Fatal: true, Preflight: true, Message: msg}
 			return preflightResult{}, preflightFatal
 		}
 		// An apex the trusted resolver answers is the first canary for

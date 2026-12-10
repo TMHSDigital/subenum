@@ -9,7 +9,8 @@ flags:
   - no-wordlist
   - lab-score
 # new values of a flag that is itself released, as flag=VALUE (#306)
-values: []
+values:
+  - dns-server=system
 # action.yml inputs and outputs
 action: []
 # pkg/subenum identifiers

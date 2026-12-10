@@ -20,6 +20,7 @@ import (
 	"github.com/TMHSDigital/subenum/internal/dnsserver"
 	"github.com/TMHSDigital/subenum/internal/labzone"
 	"github.com/TMHSDigital/subenum/internal/mcp"
+	"github.com/TMHSDigital/subenum/internal/sysdns"
 	"github.com/TMHSDigital/subenum/internal/validate"
 	"github.com/TMHSDigital/subenum/internal/wordlist"
 	"github.com/TMHSDigital/subenum/pkg/subenum"
@@ -127,7 +128,7 @@ func parseMCPFlags(args []string, stderr io.Writer) (cfg mcpConfig, code int, ok
 	var allow, sources string
 	var timeoutMs int
 	fs.StringVar(&allow, "allow", "", "Comma-separated domains the scan tool may enumerate, each with its subdomains. Without it only lab_scan, explain_stats and diff are offered")
-	fs.StringVar(&cfg.dnsServer, "dns-server", DefaultDNSServer, "Resolver for live scans: ip[:port], tls://host or https://host/path")
+	fs.StringVar(&cfg.dnsServer, "dns-server", DefaultDNSServer, "Resolver for live scans: ip[:port], tls://host, https://host/path, or system for the resolver the operating system uses")
 	fs.IntVar(&cfg.maxQueries, "max-queries", defaultMCPMaxQueries, "Most candidate names one tool call may test; a call can ask for fewer")
 	fs.IntVar(&cfg.rate, "rate", defaultMCPRate, "DNS queries per second for live scans")
 	fs.DurationVar(&cfg.maxDuration, "max-duration", defaultMCPMaxDuration, "Longest one tool call may scan")
@@ -174,6 +175,15 @@ func parseMCPFlags(args []string, stderr io.Writer) (cfg mcpConfig, code int, ok
 		return fail("-max-calls must be at least 1, got %d", cfg.maxCalls)
 	}
 	cfg.timeout = time.Duration(timeoutMs) * time.Millisecond
+	if sysdns.Is(cfg.dnsServer) {
+		// Read once, at start: the server's resolver does not change under
+		// a running session (#530).
+		addr, err := sysdns.Server()
+		if err != nil {
+			return fail("-dns-server system: %v; give the resolver's address instead", err)
+		}
+		cfg.dnsServer = addr
+	}
 	if normalized, err := validate.NormalizeDNSServer(cfg.dnsServer); err == nil {
 		cfg.dnsServer = normalized
 	}
