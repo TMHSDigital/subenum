@@ -249,7 +249,7 @@ func parseFlagsWith(args []string, applyDefaults func(*flag.FlagSet) error, stde
 	fs.Var(&f.outputs, "o", "Write results to `file` (in addition to stdout); repeat for several files, each in the format named as a prefix, format:path (jsonl:results.jsonl), else in the one its .json, .jsonl, .ndjson, .csv or .txt extension names unless -format is set, else in -format")
 	fs.IntVar(&f.attempts, "attempts", 0, "Total DNS resolution attempts per subdomain, 1 = no retry (default 1)")
 	fs.IntVar(&f.retries, "retries", 0, "Deprecated: use -attempts instead")
-	fs.BoolVar(&f.force, "force", false, "Continue scanning even if wildcard DNS is detected")
+	fs.BoolVar(&f.force, "force", false, "Scan a wildcard zone, filtering its answers; also scans unfiltered when the wildcard check itself fails, and lifts the -recursive query ceiling")
 	fs.StringVar(&f.format, "format", "text", "Output format: text, json, jsonl, or csv")
 	fs.StringVar(&f.logFormat, "log-format", "text", "Diagnostics format on stderr: text, or json for one JSON object per line (level, kind, target, message); results on stdout are unchanged")
 	fs.BoolVar(&f.showRecords, "show-records", false, "In text format, append each result's records (TYPE=value)")
