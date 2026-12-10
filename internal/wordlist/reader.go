@@ -315,6 +315,43 @@ func (x *entryIndex) add(entries []string, slot uint64) {
 	x.slots = slots
 }
 
+// Index answers whether a string is one of a list's entries. It is the
+// table Preparer uses, sized once for the list: about 5 to 11 bytes an
+// entry, where a map[string]struct{} costs 17 to 20 (#519).
+type Index struct {
+	entries []string
+	x       *entryIndex
+}
+
+// NewIndex indexes entries, which it keeps and which must not change.
+func NewIndex(entries []string) *Index {
+	if uint64(len(entries)) >= math.MaxUint32 {
+		panic("wordlist: more than 4294967294 entries")
+	}
+	bits := uint(minIndexBits)
+	for uint64(len(entries))*4 > uint64(3)<<bits {
+		bits++
+	}
+	x := &entryIndex{seed: maphash.MakeSeed(), slots: make([]uint32, 1<<bits), bits: bits}
+	for i, e := range entries {
+		if slot, pos := x.find(entries, e); pos == 0 {
+			x.slots[slot] = uint32(i + 1) //nolint:gosec // bounded above
+			x.n++
+		}
+	}
+	return &Index{entries: entries, x: x}
+}
+
+// Has reports whether entry is one of the indexed entries. A nil Index
+// holds none.
+func (ix *Index) Has(entry string) bool {
+	if ix == nil {
+		return false
+	}
+	_, pos := ix.x.find(ix.entries, entry)
+	return pos != 0
+}
+
 // Add takes one raw wordlist line.
 func (pr *Preparer) Add(line string) {
 	if IsComment(line) {

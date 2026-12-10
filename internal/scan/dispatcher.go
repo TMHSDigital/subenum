@@ -80,7 +80,7 @@ type dispatcher struct {
 	follows           []string
 	fhead             int
 	followSeen        map[string]struct{}
-	entrySet, deepSet map[string]struct{}
+	entrySet, deepSet entrySet
 	maxDepth          int
 }
 
@@ -438,7 +438,7 @@ func (d *dispatcher) followedAhead(except map[string]struct{}) int {
 				continue
 			}
 			entry := name[:i]
-			if _, isEntry := d.deepSet[entry]; !isEntry {
+			if !d.deepSet.has(entry) {
 				continue
 			}
 			if _, checked := except[entry]; checked {
@@ -783,16 +783,10 @@ type handoff struct {
 func (d *dispatcher) follow(names []string) {
 	if d.followSeen == nil {
 		d.followSeen = make(map[string]struct{})
-		d.entrySet = make(map[string]struct{}, d.cfg.roots().len())
-		for _, e := range d.cfg.roots().all() {
-			d.entrySet[e] = struct{}{}
-		}
+		d.entrySet = newEntrySet(d.cfg.roots())
 		d.deepSet = d.entrySet
 		if d.cfg.RecursiveEntries != nil {
-			d.deepSet = make(map[string]struct{}, len(d.cfg.RecursiveEntries))
-			for _, e := range d.cfg.RecursiveEntries {
-				d.deepSet[e] = struct{}{}
-			}
+			d.deepSet = newEntrySet(d.cfg.entriesAt(2))
 		}
 	}
 	for _, name := range names {
@@ -827,7 +821,7 @@ func (d *dispatcher) followedDepth(name string) int {
 		return limit
 	}
 	label, _, _ := strings.Cut(rel, ".")
-	if _, ok := d.deepSet[label]; !ok {
+	if !d.deepSet.has(label) {
 		return limit
 	}
 	return depth
@@ -841,7 +835,7 @@ func (d *dispatcher) isCandidate(name string) bool {
 	if !ok {
 		return false
 	}
-	if _, ok := d.entrySet[rel]; ok {
+	if d.entrySet.has(rel) {
 		return true
 	}
 	for i := 0; i < len(rel); i++ {
@@ -849,7 +843,7 @@ func (d *dispatcher) isCandidate(name string) bool {
 			continue
 		}
 		if _, queued := d.expanded[rel[i+1:]+"."+d.cfg.Domain]; queued {
-			if _, ok := d.deepSet[rel[:i]]; ok {
+			if d.deepSet.has(rel[:i]) {
 				return true
 			}
 		}

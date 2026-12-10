@@ -4,9 +4,36 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 )
+
+// TestIndex covers #519: Has finds every entry, a duplicate included, and
+// nothing else, across a table that needs more than the minimum size; a nil
+// or empty Index holds nothing.
+func TestIndex(t *testing.T) {
+	entries := make([]string, 0, 5000)
+	for i := range 5000 {
+		entries = append(entries, "e"+strconv.Itoa(i))
+	}
+	entries = append(entries, "e7")
+	ix := NewIndex(entries)
+	for _, e := range entries {
+		if !ix.Has(e) {
+			t.Fatalf("Has(%q) = false", e)
+		}
+	}
+	for _, e := range []string{"", "e5000", "x", "e-1"} {
+		if ix.Has(e) {
+			t.Errorf("Has(%q) = true", e)
+		}
+	}
+	var none *Index
+	if none.Has("e1") || NewIndex(nil).Has("") {
+		t.Error("a nil or empty Index has an entry")
+	}
+}
 
 // TestNotIn covers #321: the names missing from entries, in order, once each.
 func TestNotIn(t *testing.T) {

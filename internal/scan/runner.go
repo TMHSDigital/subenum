@@ -16,6 +16,7 @@ import (
 
 	"github.com/TMHSDigital/subenum/internal/dns"
 	"github.com/TMHSDigital/subenum/internal/validate"
+	"github.com/TMHSDigital/subenum/internal/wordlist"
 )
 
 const (
@@ -244,6 +245,16 @@ func (l entryList) at(i int) string {
 	}
 	return l.extra[i-len(l.base)]
 }
+
+// entrySet answers whether a label is one of an entryList's, without a map
+// as large as the wordlist (#519).
+type entrySet struct{ base, extra *wordlist.Index }
+
+func newEntrySet(l entryList) entrySet {
+	return entrySet{base: wordlist.NewIndex(l.base), extra: wordlist.NewIndex(l.extra)}
+}
+
+func (s entrySet) has(label string) bool { return s.base.Has(label) || s.extra.Has(label) }
 
 // all yields every label with its index.
 func (l entryList) all() iter.Seq2[int, string] {

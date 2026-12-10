@@ -279,16 +279,49 @@ func (c *pooledUDPConn) Close() error {
 // dotIdleMax bounds how long a DoT connection is kept for reuse. Servers
 // close idle connections after some seconds; reusing one they already closed
 // would fail a query, so connections older than this are discarded. A
-// younger one is still probed before reuse (see alive).
+// younger one is still checked before reuse (see idleConn.alive).
 const dotIdleMax = 4 * time.Second
 
-// dotProbe is how long alive waits for a pooled connection to show it was
-// closed. A closed one reports EOF at once; a live one has nothing to read.
-const dotProbe = time.Millisecond
-
+// idleConn is a DoT connection waiting in the pool. While it waits, a
+// goroutine reads from it (watch): a server sends nothing between queries,
+// so the read returns only when the server closes the connection, sends
+// something unexpected, or alive stops it. This finds a closed connection
+// without a timed probe on every reuse (#519).
 type idleConn struct {
 	conn  *tls.Conn
 	since time.Time
+	// closed receives watch's verdict once: true if the connection must
+	// not be reused.
+	closed chan bool
+}
+
+func newIdleConn(c *tls.Conn) idleConn {
+	ic := idleConn{conn: c, since: time.Now(), closed: make(chan bool, 1)}
+	go ic.watch()
+	return ic
+}
+
+// watch reads from the idle connection until something arrives or alive
+// sets a deadline that has passed. Only that timeout leaves it reusable: a
+// read timeout leaves a tls.Conn usable, while EOF, an error or data mean
+// the stream is closed or out of step.
+func (ic idleConn) watch() {
+	var b [1]byte
+	_, err := ic.conn.Read(b[:])
+	var ne net.Error
+	ic.closed <- !errors.As(err, &ne) || !ne.Timeout()
+}
+
+// alive stops watch and reports whether the connection is still open and
+// ready for a query.
+func (ic idleConn) alive() bool {
+	if err := ic.conn.SetReadDeadline(time.Now()); err != nil {
+		return false
+	}
+	if <-ic.closed {
+		return false
+	}
+	return ic.conn.SetReadDeadline(time.Time{}) == nil
 }
 
 // dotDialer keeps a small pool of TLS connections so most queries skip the
@@ -307,7 +340,7 @@ func (d *dotDialer) dial(ctx context.Context, _ string) (net.Conn, error) {
 			// A connection the server already closed would fail this query
 			// after it had been counted and paced, so it is checked first
 			// (#113).
-			if time.Since(ic.since) > dotIdleMax || !alive(ic.conn) {
+			if time.Since(ic.since) > dotIdleMax || !ic.alive() {
 				_ = ic.conn.Close()
 				continue
 			}
@@ -322,23 +355,6 @@ func (d *dotDialer) dial(ctx context.Context, _ string) (net.Conn, error) {
 		return nil, err
 	}
 	return &pooledConn{Conn: c.(*tls.Conn), pool: d}, nil
-}
-
-// alive reports whether an idle DoT connection is still open. Between
-// queries a server sends nothing, so a read that times out means open, and
-// EOF, an error or unexpected data means it must not be reused. A read
-// timeout leaves a tls.Conn usable.
-func alive(c *tls.Conn) bool {
-	if err := c.SetReadDeadline(time.Now().Add(dotProbe)); err != nil {
-		return false
-	}
-	var b [1]byte
-	_, err := c.Read(b[:])
-	var ne net.Error
-	if !errors.As(err, &ne) || !ne.Timeout() {
-		return false
-	}
-	return c.SetReadDeadline(time.Time{}) == nil
 }
 
 // closeIdle closes every pooled connection.
@@ -383,7 +399,7 @@ func (c *pooledConn) Close() error {
 	}
 	_ = c.SetDeadline(time.Time{})
 	select {
-	case c.pool.idle <- idleConn{conn: c.Conn, since: time.Now()}:
+	case c.pool.idle <- newIdleConn(c.Conn):
 		return nil
 	default:
 		return c.Conn.Close()
