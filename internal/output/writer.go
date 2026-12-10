@@ -187,6 +187,40 @@ func NewFile(outWriter *bufio.Writer, simulate bool, format Format) *Writer {
 	return &Writer{outWriter: outWriter, simulate: simulate, format: format, stdout: false}
 }
 
+// ResultOptions are the settings that shape a writer's results, set at once
+// with Configure (#520). Each front end builds one per writer, so a new
+// output property is one field here rather than a setter every
+// construction site has to remember.
+type ResultOptions struct {
+	Plain          bool   // text stdout: bare names, no "Found:" banner (SetPlain)
+	ShowRecords    bool   // text: append each result's records (SetShowRecords)
+	Diff           bool   // -diff output: change prefixes and a CSV change column (SetDiff)
+	TakeoverColumn bool   // CSV takeover_candidate column (SetTakeoverColumn)
+	SourcesColumn  bool   // CSV sources column (SetSourcesColumn)
+	TargetColumn   bool   // CSV target column (SetTargetColumn)
+	Seed           uint64 // simulation seed for the text file header (SetSeed)
+	// SeenAt, when set, stamps first_seen and last_seen on the results
+	// found this run, FirstSeen holding a baseline's first_seen by name
+	// (SetSeen). SeenColumns adds the two CSV columns without stamping, for
+	// output that copies them from files (SetSeenColumns).
+	SeenAt      time.Time
+	FirstSeen   map[string]string
+	SeenColumns bool
+}
+
+// Configure sets every result option at once, replacing what the setters
+// set before. Call it before the first result. Diagnostics settings
+// (SetStdout, SetStderr, SetQuiet, SetProgressLines) are separate.
+func (w *Writer) Configure(o ResultOptions) {
+	w.plain, w.records, w.diff = o.Plain, o.ShowRecords, o.Diff
+	w.takeoverColumn, w.sourcesColumn, w.targetColumn = o.TakeoverColumn, o.SourcesColumn, o.TargetColumn
+	w.seed = o.Seed
+	w.seenAt, w.firstSeen, w.seenColumns = "", nil, o.SeenColumns
+	if !o.SeenAt.IsZero() {
+		w.SetSeen(o.SeenAt, o.FirstSeen)
+	}
+}
+
 // SetStdout sends results meant for stdout to out instead of os.Stdout, so
 // the CLI can run against injected streams (#158). Call it before the first
 // result.

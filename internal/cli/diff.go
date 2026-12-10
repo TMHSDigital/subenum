@@ -129,12 +129,14 @@ func runDiff(args []string, stdout, stderr io.Writer) int {
 	out := output.New(nil, false, format)
 	out.SetStdout(stdout)
 	out.SetStderr(stderr)
-	out.SetPlain(true)
-	out.SetDiff(true)
-	out.SetShowRecords(*records)
-	// first_seen and last_seen are copied through from the file a name comes
-	// from, unchanged: nothing was looked up (#420).
-	out.SetSeenColumns(len(prev.firstSeen)+len(prev.lastSeen)+len(cur.firstSeen)+len(cur.lastSeen) > 0)
+	out.Configure(output.ResultOptions{
+		Plain:       true,
+		Diff:        true,
+		ShowRecords: *records,
+		// first_seen and last_seen are copied through from the file a name
+		// comes from, unchanged: nothing was looked up (#420).
+		SeenColumns: len(prev.firstSeen)+len(prev.lastSeen)+len(cur.firstSeen)+len(cur.lastSeen) > 0,
+	})
 	d := compareBaselines(prev, cur, *records, types)
 	if *records && !d.compared {
 		out.Info("Note: -records needs JSON, JSONL or CSV files; comparing names only")

@@ -538,9 +538,11 @@ func (m Model) beginScan(loaded wordlistLoadedMsg) (tea.Model, tea.Cmd) {
 // sources or a permutation pass, what proposed each result (#274).
 func newFileWriter(f *output.File, vals formValues, format output.Format, seed uint64) *output.Writer {
 	w := output.NewFile(f.Writer, vals.Simulate, format)
-	w.SetSeed(seed)
-	w.SetTakeoverColumn(dns.HintsTakeover(vals.Types))
-	w.SetSourcesColumn(vals.attributed())
+	w.Configure(output.ResultOptions{
+		Seed:           seed,
+		TakeoverColumn: dns.HintsTakeover(vals.Types),
+		SourcesColumn:  vals.attributed(),
+	})
 	return w
 }
 

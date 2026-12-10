@@ -576,28 +576,31 @@ func (s *session) openOutputs() bool {
 		s.files = append(s.files, resultFile{path: t.path, file: file, w: w})
 		writers = append(writers, w)
 	}
-	s.out.SetDiff(s.diff != nil)
+	// Bare names when piped or -silent (no "Found:" banner), human-friendly
+	// on a terminal.
+	opts := output.ResultOptions{
+		Plain:          f.silent || !isTerminal(s.a.stdout),
+		ShowRecords:    f.showRecords,
+		Seed:           f.seed,
+		TakeoverColumn: dns.HintsTakeover(s.in.recordTypes),
+		SourcesColumn:  true,
+		TargetColumn:   f.domainList != "",
+	}
 	// A real run dates what it finds (#420); simulated and lab runs do not,
 	// so a seeded run's output stays the same byte for byte.
-	stamp := !f.testMode && f.simZone == ""
-	var firstSeen map[string]string
-	if s.diff != nil {
-		firstSeen = s.diff.firstSeen
-	}
-	runAt := s.a.clock()
-	for _, w := range writers {
-		if stamp {
-			w.SetSeen(runAt, firstSeen)
+	if !f.testMode && f.simZone == "" {
+		opts.SeenAt = s.a.clock()
+		if s.diff != nil {
+			opts.FirstSeen = s.diff.firstSeen
 		}
-		// Bare names when piped or -silent (no "Found:" banner), human-friendly
-		// on a terminal.
-		w.SetPlain(f.silent || !isTerminal(s.a.stdout))
+	}
+	for _, w := range writers {
+		o := opts
+		// In -diff mode stdout carries only the changes; each file holds
+		// the full current results, the next run's -diff input (#84).
+		o.Diff = w == s.out && s.diff != nil
+		w.Configure(o)
 		w.SetQuiet(f.silent)
-		w.SetShowRecords(f.showRecords)
-		w.SetSeed(f.seed)
-		w.SetTakeoverColumn(dns.HintsTakeover(s.in.recordTypes))
-		w.SetSourcesColumn(true)
-		w.SetTargetColumn(f.domainList != "")
 	}
 	return true
 }
