@@ -67,6 +67,7 @@ subenum/
 │   │   ├── devcontainer.yml    # Builds the dev container and runs checks in it
 │   │   ├── fuzz.yml            # Weekly (and on-demand) run of every fuzz target
 │   │   ├── pages.yml           # GitHub Pages deployment
+│   │   ├── scorecard.yml       # OpenSSF Scorecard
 │   │   └── vulncheck.yml       # Weekly govulncheck on the release and Docker builder toolchains, and the pins a newer release has passed
 │   ├── SECURITY.md             # Vulnerability disclosure policy
 │   ├── ISSUE_TEMPLATE/
@@ -80,6 +81,7 @@ subenum/
 │   └── PULL_REQUEST_TEMPLATE.md
 ├── data/
 │   ├── subdomains-5k.txt       # Bundled default wordlist, embedded by data.go
+│   ├── srv.txt                 # -srv service names, embedded by data.go
 │   ├── data.go
 │   └── wordlist.txt            # Sample wordlist for the Docker examples (mounted at /data)
 ├── docs/                       # Source of the website (GitHub Pages)
@@ -146,6 +148,7 @@ subenum/
 │   │   └── *_test.go           # Writer, file, ETA tests
 │   ├── passive/                # -sources: Source interface, registry, Wayback Machine and Cert Spotter sources
 │   ├── permute/                # -permute candidate generation
+│   ├── ptrpass/                # -ptr: reverse lookups of found addresses, shared with pkg/subenum
 │   ├── report/                 # Run-quality report built from finished scans
 │   ├── retryhttp/              # Retrying HTTP client for the passive sources
 │   ├── scan/
@@ -158,7 +161,7 @@ subenum/
 │   │   ├── wildcard.go         # Wildcard cache and fingerprint matching
 │   │   ├── dispatcher.go       # Lazy candidate generation in chunks, budgets, resume watermark
 │   │   ├── autorate.go         # -auto-rate back-off controller
-│   │   ├── scope.go            # -exclude patterns (ValidateExcludes, IsExcluded)
+│   │   ├── scope.go            # -exclude patterns (ValidateExcludes, Excluder, TargetOutOfScope)
 │   │   ├── settings.go         # Setting tokens in engine messages, rendered per front end
 │   │   ├── verdict.go          # Run-quality verdicts: complete, degraded, unreliable
 │   │   ├── verify.go           # Verify: re-check names on the trusted resolver (-diff)
@@ -183,6 +186,7 @@ subenum/
 ├── tools/
 │   ├── wordlist-gen.go         # Custom wordlist generator utility
 │   ├── wordlist-gen_test.go    # Generator tests
+│   ├── labbench/               # make lab-bench: scores the lab zones for the benchmark tables
 │   ├── demo-svg.py                 # Renders the README demo SVG
 │   ├── licenses/               # THIRD_PARTY_LICENSES generator, run at release time
 │   └── README.md               # Wordlist generator docs
@@ -332,7 +336,7 @@ Please follow these style guidelines when contributing:
 
 `subenum` aims to minimize external dependencies, relying primarily on the Go standard library.
 
-There is no CLI-only build: `main` imports `internal/tui`, so Bubble Tea links
+There is no CLI-only build: `main` imports `internal/cli`, which imports `internal/tui`, so Bubble Tea links
 into every binary. Direct third-party deps:
 
 - [`charm.land/bubbletea/v2`](https://github.com/charmbracelet/bubbletea) - Elm-architecture terminal UI framework
@@ -394,11 +398,11 @@ The token is needed because the header shows the latest release tag. `docs/_prev
 
 ## Already Shipped
 
-The following capabilities are implemented and available today:
+A few of the capabilities available today; the [CHANGELOG](https://github.com/TMHSDigital/subenum/blob/main/CHANGELOG.md) lists every release:
 
 *   **Terminal UI** (`-tui`): a Bubble Tea form-based config screen and live-scrolling results view, no arguments required to launch. Last-used values persist across sessions in `last.json` in the user config directory (`~/.config/subenum/` on Linux, `~/Library/Application Support/subenum/` on macOS, `%AppData%\subenum\` on Windows).
 *   **Output Formats** (`-format text|json|jsonl|csv`): on stdout and in the atomically replaced output file (`-o`); `jsonl` streams one object per line.
-*   **Record Types** (`-type A,AAAA,CNAME,NS,MX,TXT`): per-type lookups filtered to the requested types.
+*   **Record Types** (`-type A,AAAA,CNAME,NS,MX,TXT,SRV,HTTPS`): per-type lookups filtered to the requested types.
 *   **Recursive Enumeration** (`-recursive` with `-depth`): enumerate subdomains of discovered subdomains, with loop and duplicate protection and per-branch wildcard checks.
 *   **Rate Limiting** (`-rate`): cap DNS queries per second on the wire across the worker pool, counting every record type, retry and wildcard probe.
 *   **Multiple Targets** (`-dL`): scan a list of apex domains, each as an independent scan, with exit code 3 when only some targets fail.

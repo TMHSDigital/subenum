@@ -598,6 +598,7 @@ subenum/
 │   └── PULL_REQUEST_TEMPLATE.md
 ├── data/
 │   ├── subdomains-5k.txt       # Bundled default wordlist, embedded by data.go
+│   ├── srv.txt                 # -srv service names, embedded by data.go
 │   ├── data.go
 │   └── wordlist.txt            # Sample wordlist for the Docker examples (mounted at /data)
 ├── docs/                       # Source of the website (GitHub Pages), llms.txt included
@@ -631,6 +632,7 @@ subenum/
 │   ├── output/                 # Thread-safe Writer, results file, SARIF and summary writers
 │   ├── passive/                # -sources: keyless passive name sources (Wayback Machine, Cert Spotter; crt.sh is in ct/)
 │   ├── permute/                # -permute candidate generation
+│   ├── ptrpass/                # -ptr: reverse lookups of found addresses, shared with pkg/subenum
 │   ├── report/                 # Run-quality report built from finished scans
 │   ├── retryhttp/              # HTTP client with retries for the passive sources
 │   ├── scan/                   # Scan engine: Config, Event types, Run()
