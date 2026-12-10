@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+
+	"github.com/TMHSDigital/subenum/internal/dns"
 )
 
 // TestDiffSubcommand: `subenum diff` compares two saved files offline (#310):
@@ -98,5 +100,34 @@ func TestLoadBaselineRecords(t *testing.T) {
 		if c.hasRecords && (len(b.records["www.example.com"]) != 1 || b.records["www.example.com"][0].Value != "192.0.2.1") {
 			t.Errorf("%s: records %v", c.name, b.records)
 		}
+	}
+}
+
+// TestDifferObserveCountsANameOnce: nested -dL targets can both report a name
+// (#408), but -diff prints and counts it once, as added or changed (#514).
+func TestDifferObserveCountsANameOnce(t *testing.T) {
+	d := &differ{
+		previous: map[string]struct{}{"www.example.com": {}},
+		current:  map[string]struct{}{},
+		records:  map[string][]dns.Record{"www.example.com": {{Type: "A", Value: "192.0.2.1"}}},
+		types:    []string{"A"},
+	}
+	changedTo := []dns.Record{{Type: "A", Value: "192.0.2.9"}}
+	for _, step := range []struct {
+		name    string
+		records []dns.Record
+		want    string
+	}{
+		{"api.dev.example.com", nil, "added"},
+		{"API.dev.example.com", nil, ""},
+		{"www.example.com", changedTo, "changed"},
+		{"www.example.com", changedTo, ""},
+	} {
+		if got, _ := d.observe(step.name, step.records, false); got != step.want {
+			t.Errorf("observe(%q) = %q, want %q", step.name, got, step.want)
+		}
+	}
+	if d.added != 1 || d.changed != 1 {
+		t.Errorf("added, changed = %d, %d, want 1, 1", d.added, d.changed)
 	}
 }
