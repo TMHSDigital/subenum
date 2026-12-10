@@ -52,6 +52,7 @@ import (
 	"time"
 
 	"github.com/TMHSDigital/subenum/internal/dns"
+	"github.com/TMHSDigital/subenum/internal/dnssecwire"
 	"github.com/TMHSDigital/subenum/internal/dnsserver"
 	"golang.org/x/net/dns/dnsmessage"
 )
@@ -97,17 +98,9 @@ func (z *Zone) nsecChain(origin string) []string {
 	return slices.Compact(chain)
 }
 
-// canonicalCompare orders names as RFC 4034 section 6.1 does: label by
-// label from the right, a name before every name below it.
-func canonicalCompare(a, b string) int {
-	la, lb := strings.Split(a, "."), strings.Split(b, ".")
-	for i, j := len(la)-1, len(lb)-1; i >= 0 && j >= 0; i, j = i-1, j-1 {
-		if c := strings.Compare(la[i], lb[j]); c != 0 {
-			return c
-		}
-	}
-	return len(la) - len(lb)
-}
+// canonicalCompare orders names as RFC 4034 section 6.1 does, the order
+// the walker checks the chain in (#521).
+var canonicalCompare = dnssecwire.CanonicalCompare
 
 // denialChain is what one origin's answers are signed from: its NSEC chain,
 // and the NSEC3 chain of the same names.

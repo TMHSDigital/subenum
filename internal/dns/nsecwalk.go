@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"golang.org/x/net/dns/dnsmessage"
+
+	"github.com/TMHSDigital/subenum/internal/dnssecwire"
 )
 
 // MaxWalkSteps bounds an NSEC walk (#437): however long the chain, or
@@ -291,48 +293,21 @@ func readCoveringNSEC(msg []byte, id uint16, qname string) (string, error) {
 // nsecNext reads the Next Domain Name at the start of NSEC record data:
 // uncompressed wire format, lowercased, without the trailing dot.
 func nsecNext(data []byte) (string, error) {
-	var labels []string
-	for off, size := 0, 0; ; {
-		if off >= len(data) {
-			return "", errors.New("malformed NSEC record")
-		}
-		n := int(data[off])
-		if n == 0 {
-			break
-		}
-		size += n + 1
-		if n > 63 || off+1+n > len(data) || size > 254 {
-			return "", errors.New("malformed NSEC next name")
-		}
-		label := string(data[off+1 : off+1+n])
-		if strings.Contains(label, ".") {
-			return "", errors.New("NSEC next name has a label with a dot in it")
-		}
-		labels = append(labels, label)
-		off += 1 + n
+	name, err := dnssecwire.ReadName(data)
+	switch {
+	case errors.Is(err, dnssecwire.ErrNoRoot):
+		return "", errors.New("malformed NSEC record")
+	case errors.Is(err, dnssecwire.ErrDotInLabel):
+		return "", errors.New("NSEC next name has a label with a dot in it")
+	case err != nil:
+		return "", errors.New("malformed NSEC next name")
 	}
-	return lowerASCII(strings.Join(labels, ".")), nil
+	return name, nil
 }
 
-// canonicalCompare orders two lowercase names (no trailing dot) as RFC
-// 4034 section 6.1 does: label by label from the right, each label's octets
-// compared in turn, and a name sorting before every name below it.
-func canonicalCompare(a, b string) int {
-	la, lb := splitLabels(a), splitLabels(b)
-	for i, j := len(la)-1, len(lb)-1; i >= 0 && j >= 0; i, j = i-1, j-1 {
-		if c := strings.Compare(la[i], lb[j]); c != 0 {
-			return c
-		}
-	}
-	return len(la) - len(lb)
-}
-
-func splitLabels(name string) []string {
-	if name == "" {
-		return nil
-	}
-	return strings.Split(name, ".")
-}
+// canonicalCompare orders names as RFC 4034 section 6.1 does, the order the
+// lab server signs its chain in (#521).
+var canonicalCompare = dnssecwire.CanonicalCompare
 
 // lowerASCII lowercases ASCII letters only, as DNS names compare, leaving
 // other octets alone.

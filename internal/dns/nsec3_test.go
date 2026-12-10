@@ -8,6 +8,8 @@ import (
 
 	"github.com/TMHSDigital/subenum/internal/dnsserver"
 	"github.com/TMHSDigital/subenum/internal/dnstest"
+
+	"github.com/TMHSDigital/subenum/internal/dnssecwire"
 )
 
 // TestParseNSEC3Params covers #477: the parameters at the start of an NSEC3
@@ -27,7 +29,7 @@ func TestParseNSEC3Params(t *testing.T) {
 		{"salt cut off", []byte{1, 0, 0, 0, 4, 0xaa}, NSEC3Params{}, "", false},
 		{"empty", nil, NSEC3Params{}, "", false},
 	} {
-		got, ok := parseNSEC3Params(tc.data)
+		got, ok := dnssecwire.ParseNSEC3Params(tc.data)
 		if ok != tc.ok {
 			t.Errorf("%s: ok = %v, want %v", tc.name, ok, tc.ok)
 			continue

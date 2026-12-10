@@ -34,6 +34,8 @@ import (
 	"time"
 
 	"golang.org/x/net/dns/dnsmessage"
+
+	"github.com/TMHSDigital/subenum/internal/dnssecwire"
 )
 
 // Query is one question the server received.
@@ -667,19 +669,13 @@ func addNSEC(b *dnsmessage.Builder, records []NSEC) error {
 		if err != nil {
 			return err
 		}
-		var data []byte
-		if next := strings.TrimSuffix(rec.Next, "."); next != "" {
-			for label := range strings.SplitSeq(next, ".") {
-				if label == "" || len(label) > 63 {
-					return fmt.Errorf("dnsserver: bad NSEC next name %q", rec.Next)
-				}
-				data = append(append(data, byte(len(label))), label...) //nolint:gosec // checked above: at most 63
-			}
+		data, err := dnssecwire.AppendName(nil, rec.Next)
+		if err != nil {
+			return fmt.Errorf("dnsserver: bad NSEC next name %q", rec.Next)
 		}
-		data = append(data, 0)
 		// Window 0, 6 bytes: A (1), RRSIG (46) and NSEC (47).
 		data = append(data, 0, 6, 0x40, 0, 0, 0, 0, 0x02|0x01)
-		t := dnsmessage.Type(47)
+		t := dnssecwire.TypeNSEC
 		if err := b.UnknownResource(dnsmessage.ResourceHeader{Name: owner, Type: t, Class: dnsmessage.ClassINET, TTL: 60}, dnsmessage.UnknownResource{Type: t, Data: data}); err != nil {
 			return err
 		}
@@ -699,13 +695,7 @@ type NSEC3 struct {
 // NSEC3Hash is the NSEC3 hash of name (RFC 5155 section 5) with no extra
 // iterations and no salt: the SHA-1 of its lowercase wire format.
 func NSEC3Hash(name string) [sha1.Size]byte {
-	var wire []byte
-	if name = strings.ToLower(strings.TrimSuffix(name, ".")); name != "" {
-		for label := range strings.SplitSeq(name, ".") {
-			wire = append(append(wire, byte(len(label))), label...) //nolint:gosec // a DNS label is at most 63 bytes
-		}
-	}
-	return sha1.Sum(append(wire, 0)) //nolint:gosec // NSEC3 defines no other hash
+	return dnssecwire.Hash(name, dnssecwire.Recommended)
 }
 
 // nsec3Label is how an NSEC3 owner name spells its hash: base32hex without
@@ -720,10 +710,11 @@ func addNSEC3(b *dnsmessage.Builder, records []NSEC3) error {
 			return err
 		}
 		// SHA-1, no flags, 0 iterations, no salt, then the 20-byte next hash.
-		data := append([]byte{1, 0, 0, 0, 0, sha1.Size}, rec.Next[:]...)
+		data := append(dnssecwire.Recommended.Append(nil), sha1.Size)
+		data = append(data, rec.Next[:]...)
 		// Window 0, 6 bytes: A (1) and RRSIG (46).
 		data = append(data, 0, 6, 0x40, 0, 0, 0, 0, 0x02)
-		t := dnsmessage.Type(50)
+		t := dnssecwire.TypeNSEC3
 		if err := b.UnknownResource(dnsmessage.ResourceHeader{Name: owner, Type: t, Class: dnsmessage.ClassINET, TTL: 60}, dnsmessage.UnknownResource{Type: t, Data: data}); err != nil {
 			return err
 		}
@@ -743,10 +734,11 @@ func addDenial(b *dnsmessage.Builder, name, denial string) error {
 	case "":
 		return nil
 	case "nsec":
-		t, data = 47, append([]byte{0}, bitmapA...)
+		t, data = dnssecwire.TypeNSEC, append([]byte{0}, bitmapA...)
 	case "nsec3":
-		t = 50
-		data = append([]byte{1, 0, 0, 0, 0, 20}, make([]byte, 20)...)
+		t = dnssecwire.TypeNSEC3
+		data = append(dnssecwire.Recommended.Append(nil), sha1.Size)
+		data = append(data, make([]byte, sha1.Size)...)
 		data = append(data, bitmapA...)
 	default:
 		return fmt.Errorf("dnsserver: unknown Denial %q", denial)

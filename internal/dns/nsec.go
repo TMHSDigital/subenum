@@ -12,13 +12,15 @@ import (
 	"time"
 
 	"golang.org/x/net/dns/dnsmessage"
+
+	"github.com/TMHSDigital/subenum/internal/dnssecwire"
 )
 
-// DNSSEC denial-of-existence record types; dnsmessage has no constants for
-// them.
+// DNSSEC denial-of-existence record types, shared with the lab server
+// (#521).
 const (
-	typeNSEC  dnsmessage.Type = 47
-	typeNSEC3 dnsmessage.Type = 50
+	typeNSEC  = dnssecwire.TypeNSEC
+	typeNSEC3 = dnssecwire.TypeNSEC3
 )
 
 // Denial is how a zone proves that a name does not exist (#234).
@@ -32,44 +34,9 @@ const (
 )
 
 // NSEC3Params are the hashing parameters a zone's NSEC3 records carry
-// (RFC 5155 section 3.1) (#477).
-type NSEC3Params struct {
-	Algorithm  uint8  // 1 is SHA-1, the only one defined
-	OptOut     bool   // the record may span unsigned delegations
-	Iterations uint16 // extra hash iterations; RFC 9276 recommends 0
-	Salt       []byte // RFC 9276 recommends none
-}
-
-// String describes the parameters for a log line.
-func (p NSEC3Params) String() string {
-	s := fmt.Sprintf("%d extra iterations", p.Iterations)
-	if len(p.Salt) == 0 {
-		s += ", no salt"
-	} else {
-		s += fmt.Sprintf(", salt %x", p.Salt)
-	}
-	if p.OptOut {
-		s += ", opt-out"
-	}
-	if p.Algorithm != 1 {
-		s += fmt.Sprintf(", hash algorithm %d", p.Algorithm)
-	}
-	return s
-}
-
-// parseNSEC3Params reads the parameters at the start of an NSEC3 record's
-// data: algorithm, flags, iterations, and the salt after its length.
-func parseNSEC3Params(data []byte) (NSEC3Params, bool) {
-	if len(data) < 5 || len(data) < 5+int(data[4]) {
-		return NSEC3Params{}, false
-	}
-	return NSEC3Params{
-		Algorithm:  data[0],
-		OptOut:     data[1]&1 != 0,
-		Iterations: binary.BigEndian.Uint16(data[2:4]),
-		Salt:       append([]byte(nil), data[5:5+int(data[4])]...),
-	}, true
-}
+// (RFC 5155 section 3.1) (#477), in the package the lab server shares
+// (#521).
+type NSEC3Params = dnssecwire.NSEC3Params
 
 // ProbeDenial asks server ("ip:port"), which should be authoritative for
 // zone, about a random name that does not exist, with the DNSSEC OK bit
@@ -249,7 +216,7 @@ func readDenial(msg []byte, id uint16) (Denial, *NSEC3Params, error) {
 				if err != nil {
 					return "", nil, err
 				}
-				if np, ok := parseNSEC3Params(res.Data); ok {
+				if np, ok := dnssecwire.ParseNSEC3Params(res.Data); ok {
 					params = &np
 				}
 				continue
