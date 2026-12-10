@@ -617,11 +617,21 @@ jobs:
         subenum -simulate -seed 1 -w examples/sample_wordlist.txt example.com > /dev/null
         test -f "$(brew --prefix)/share/man/man1/subenum.1"
 
+    # The installer get.scoop.sh serves, from a pinned commit and checked
+    # against its SHA-256 before it runs as administrator (#525).
+    # .github/scripts/pin-freshness.sh reports a newer commit.
     - name: scoop install
       if: runner.os == 'Windows'
       shell: pwsh
+      env:
+        SCOOP_INSTALLER_COMMIT: e983215f03f87e63e341337fe106fb5fc9c35bd1
+        SCOOP_INSTALLER_SHA256: 4d2e09ddc6deba5268dc8125f5234c16327cc3f39b104172e91fe3838ac9c639
       run: |
-        Invoke-Expression "& {$(Invoke-RestMethod https://get.scoop.sh)} -RunAsAdmin"
+        $installer = Join-Path $env:RUNNER_TEMP 'install.ps1'
+        Invoke-WebRequest "https://raw.githubusercontent.com/ScoopInstaller/Install/$env:SCOOP_INSTALLER_COMMIT/install.ps1" -OutFile $installer
+        $hash = (Get-FileHash $installer -Algorithm SHA256).Hash
+        if ($hash -ne $env:SCOOP_INSTALLER_SHA256) { throw "Scoop installer SHA-256 is $hash, want $env:SCOOP_INSTALLER_SHA256" }
+        & $installer -RunAsAdmin
         $env:PATH = "$env:USERPROFILE\scoop\shims;$env:PATH"
         # scoop bucket add takes only a Git URL, not a checkout path, so
         # install from the bucket's manifest file directly.
