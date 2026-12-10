@@ -368,7 +368,7 @@ Flags may appear before or after the domain. This table describes `main`, which 
 | `-max-queries <n>` | `0` | Names to test per target, shared with `-permute` and `-ptr` |
 | `-max-duration <d>` | `0` | Time budget for the run (`20m`); saves a resume state |
 | **Reliability** | | |
-| `-force` | `false` | Scan a wildcard zone, filtering the wildcard's answers |
+| `-force` | `false` | Scan a wildcard zone, filtering the wildcard's answers; also scans unfiltered when the wildcard check fails, and lifts the `-recursive` query ceiling |
 | `-no-abort` | `false` | Keep going past the 20% failure abort |
 | `-retry-inconclusive` | `false` | Look up names that failed once more at the end |
 | `-inconclusive <file>` | n/a | Write the names still without an answer |
