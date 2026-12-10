@@ -89,10 +89,15 @@ func DNSServer(server string) error {
 		return Port(portStr)
 	case strings.HasPrefix(server, "https://"):
 		u, err := url.Parse(server)
-		if err != nil || u.Host == "" {
+		// Hostname rather than Host: "https://:443/dns-query" has a port and
+		// no host, and Host is ":443" for it (#540).
+		if err != nil || u.Hostname() == "" {
 			// The URL is not echoed: it can hold a credential, and callers
 			// name the server in its display form (#410).
 			return fmt.Errorf("invalid DNS-over-HTTPS URL, expected https://host/path")
+		}
+		if portStr := u.Port(); portStr != "" {
+			return Port(portStr)
 		}
 		return nil
 	case strings.Contains(server, "://"):
