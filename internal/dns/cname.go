@@ -72,9 +72,9 @@ func validTarget(name string) bool {
 // over TCP when the UDP answer is truncated, and returns a NOERROR answer.
 // Any other RCODE comes back as the *net.DNSError Go's resolver would give.
 func rawLookup(ctx context.Context, resolver *net.Resolver, name string, qname dnsmessage.Name, qtype dnsmessage.Type) (*dnsmessage.Message, error) {
-	msg, err := cnameExchange(ctx, resolver, "udp", qname, qtype)
+	msg, err := resolverExchange(ctx, resolver, "udp", qname, qtype)
 	if err == nil && msg.Truncated {
-		msg, err = cnameExchange(ctx, resolver, "tcp", qname, qtype)
+		msg, err = resolverExchange(ctx, resolver, "tcp", qname, qtype)
 	}
 	if err != nil {
 		return nil, dnsErrorFor(ctx, name, err)
@@ -129,12 +129,12 @@ func canonicalName(msg *dnsmessage.Message, name string) string {
 	return canonical
 }
 
-// cnameExchange sends one qtype query (CNAME for lookupCNAME) for qname over
+// resolverExchange sends one qtype query (CNAME for lookupCNAME) for qname over
 // a connection from resolver.Dial and returns the matching reply. On UDP,
 // replies to other queries (a pooled socket can hold a late answer to an
 // earlier one) are skipped until the deadline, and an answer cut to the read
 // buffer comes back marked truncated.
-func cnameExchange(ctx context.Context, resolver *net.Resolver, network string, qname dnsmessage.Name, qtype dnsmessage.Type) (*dnsmessage.Message, error) {
+func resolverExchange(ctx context.Context, resolver *net.Resolver, network string, qname dnsmessage.Name, qtype dnsmessage.Type) (*dnsmessage.Message, error) {
 	conn, err := resolver.Dial(ctx, network, "")
 	if err != nil {
 		return nil, err
@@ -163,7 +163,7 @@ func cnameExchange(ctx context.Context, resolver *net.Resolver, network string, 
 		return nil, err
 	}
 	id := binary.BigEndian.Uint16(idb[:])
-	query, err := cnameQuery(id, qname, qtype)
+	query, err := recursiveQuery(id, qname, qtype)
 	if err != nil {
 		return nil, err
 	}
@@ -242,7 +242,7 @@ func replyMatches(reply []byte, id uint16, qname dnsmessage.Name, qtype dnsmessa
 	return h, errors.Is(err, dnsmessage.ErrSectionDone) // exactly one question
 }
 
-// ednsPayload is the UDP answer size cnameQuery advertises, Go's resolver's.
+// ednsPayload is the UDP answer size recursiveQuery advertises, Go's resolver's.
 const ednsPayload = 1232
 
 // validLabels reports whether every label of name, which may end in a dot,
@@ -256,28 +256,10 @@ func validLabels(name string) bool {
 	return true
 }
 
-// cnameQuery builds a recursive qtype query with an EDNS(0) OPT record
+// recursiveQuery builds a recursive qtype query with an EDNS(0) OPT record
 // advertising 1232-byte UDP answers, as Go's resolver sends.
-func cnameQuery(id uint16, qname dnsmessage.Name, qtype dnsmessage.Type) ([]byte, error) {
-	b := dnsmessage.NewBuilder(nil, dnsmessage.Header{ID: id, RecursionDesired: true})
-	b.EnableCompression()
-	if err := b.StartQuestions(); err != nil {
-		return nil, err
-	}
-	if err := b.Question(dnsmessage.Question{Name: qname, Type: qtype, Class: dnsmessage.ClassINET}); err != nil {
-		return nil, err
-	}
-	if err := b.StartAdditionals(); err != nil {
-		return nil, err
-	}
-	var opt dnsmessage.ResourceHeader
-	if err := opt.SetEDNS0(ednsPayload, dnsmessage.RCodeSuccess, false); err != nil {
-		return nil, err
-	}
-	if err := b.OPTResource(opt, dnsmessage.OPTResource{}); err != nil {
-		return nil, err
-	}
-	return b.Finish()
+func recursiveQuery(id uint16, qname dnsmessage.Name, qtype dnsmessage.Type) ([]byte, error) {
+	return buildQuery(id, qname, qtype, queryOpts{recursion: true, edns: ednsPayload, compress: true})
 }
 
 // dnsErrorFor turns a transport error into the *net.DNSError Go's resolver

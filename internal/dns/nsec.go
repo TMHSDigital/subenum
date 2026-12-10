@@ -57,22 +57,15 @@ func ProbeDenial(ctx context.Context, server, zone string, timeout time.Duration
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
-	sent, _ := ctx.Value(queryCounterKey{}).(*atomic.Int64)
-	count := func() {
-		if sent != nil {
-			sent.Add(1)
+	counter, _ := ctx.Value(queryCounterKey{}).(*atomic.Int64)
+	resp, _, err := askAuthoritative(ctx, server, query, 0, func(string) error {
+		if counter != nil {
+			counter.Add(1)
 		}
-	}
-	count()
-	resp, err := exchange(ctx, "udp", server, query)
+		return nil
+	})
 	if err != nil {
 		return "", nil, err
-	}
-	if truncated(resp) {
-		count()
-		if resp, err = exchange(ctx, "tcp", server, query); err != nil {
-			return "", nil, err
-		}
 	}
 	return readDenial(resp, id)
 }
@@ -84,24 +77,7 @@ func denialQuery(id uint16, name string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	b := dnsmessage.NewBuilder(nil, dnsmessage.Header{ID: id})
-	if err := b.StartQuestions(); err != nil {
-		return nil, err
-	}
-	if err := b.Question(dnsmessage.Question{Name: qname, Type: dnsmessage.TypeA, Class: dnsmessage.ClassINET}); err != nil {
-		return nil, err
-	}
-	if err := b.StartAdditionals(); err != nil {
-		return nil, err
-	}
-	var opt dnsmessage.ResourceHeader
-	if err := opt.SetEDNS0(4096, dnsmessage.RCodeSuccess, true); err != nil {
-		return nil, err
-	}
-	if err := b.OPTResource(opt, dnsmessage.OPTResource{}); err != nil {
-		return nil, err
-	}
-	return b.Finish()
+	return buildQuery(id, qname, dnsmessage.TypeA, queryOpts{edns: 4096, dnssecOK: true})
 }
 
 // exchange sends query over network ("udp" or "tcp") and returns the reply.
@@ -179,13 +155,9 @@ func truncated(msg []byte) bool {
 // readDenial reports which denial records an answer's authority section
 // carries, and the parameters of its first well-formed NSEC3 record.
 func readDenial(msg []byte, id uint16) (Denial, *NSEC3Params, error) {
-	var p dnsmessage.Parser
-	h, err := p.Start(msg)
+	p, h, err := startReply(msg, id, "denial probe")
 	if err != nil {
 		return "", nil, err
-	}
-	if h.ID != id || !h.Response {
-		return "", nil, errors.New("denial probe: unexpected message")
 	}
 	if h.RCode != dnsmessage.RCodeSuccess && h.RCode != dnsmessage.RCodeNameError {
 		return "", nil, fmt.Errorf("denial probe: %s", h.RCode)

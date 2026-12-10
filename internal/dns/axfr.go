@@ -122,19 +122,7 @@ func axfrQuery(id uint16, zone string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	b := dnsmessage.NewBuilder(make([]byte, 2, 512), dnsmessage.Header{ID: id})
-	if err := b.StartQuestions(); err != nil {
-		return nil, err
-	}
-	if err := b.Question(dnsmessage.Question{Name: name, Type: dnsmessage.TypeAXFR, Class: dnsmessage.ClassINET}); err != nil {
-		return nil, err
-	}
-	msg, err := b.Finish()
-	if err != nil {
-		return nil, err
-	}
-	binary.BigEndian.PutUint16(msg, uint16(len(msg)-2)) //nolint:gosec // a one-question message is far under 64 KiB
-	return msg, nil
+	return buildQuery(id, name, dnsmessage.TypeAXFR, queryOpts{stream: true})
 }
 
 // readStreamMessage reads one length-prefixed DNS message from a stream.
@@ -156,13 +144,9 @@ func readStreamMessage(r io.Reader) ([]byte, error) {
 // and the next SOA ends it. Reaching MaxTransferNames or axfrMaxNameBytes
 // returns ErrTransferTruncated.
 func readTransferMessage(msg []byte, id uint16, zone string, names map[string]struct{}, held, soas, records *int) (bool, error) {
-	var p dnsmessage.Parser
-	hdr, err := p.Start(msg)
+	p, hdr, err := startReply(msg, id, "zone transfer")
 	if err != nil {
 		return false, err
-	}
-	if hdr.ID != id || !hdr.Response {
-		return false, errors.New("zone transfer: unexpected message")
 	}
 	if hdr.RCode != dnsmessage.RCodeSuccess {
 		if hdr.RCode == dnsmessage.RCodeRefused || hdr.RCode == rcodeNotAuth || hdr.RCode == dnsmessage.RCodeNotImplemented {

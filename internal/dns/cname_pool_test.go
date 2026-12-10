@@ -65,7 +65,7 @@ func TestRawExchangeLeavesNoLateDeadline(t *testing.T) {
 	resolver := &net.Resolver{Dial: func(context.Context, string, string) (net.Conn, error) { return conn, nil }}
 	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
 	defer cancel()
-	if _, err := cnameExchange(ctx, resolver, "tcp", dnsmessage.MustNewName("www.example.com."), dnsmessage.TypeCNAME); err == nil {
+	if _, err := resolverExchange(ctx, resolver, "tcp", dnsmessage.MustNewName("www.example.com."), dnsmessage.TypeCNAME); err == nil {
 		t.Fatal("the exchange with a silent server succeeded")
 	}
 	time.Sleep(150 * time.Millisecond)

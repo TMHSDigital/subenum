@@ -29,22 +29,15 @@ func AskDelegation(ctx context.Context, server, name string, timeout time.Durati
 	if err != nil {
 		return nil, 0, err
 	}
-	ask := func(network string) ([]byte, error) {
+	resp, sent, err := askAuthoritative(ctx, server, query, timeout, func(string) error {
 		if err := limiterFrom(ctx).Wait(ctx); err != nil {
-			return nil, err
+			return err
 		}
 		if c, ok := ctx.Value(queryCounterKey{}).(*atomic.Int64); ok {
 			c.Add(1)
 		}
-		sent++
-		qctx, cancel := context.WithTimeout(ctx, timeout)
-		defer cancel()
-		return exchange(qctx, network, server, query)
-	}
-	resp, err := ask("udp")
-	if err == nil && truncated(resp) {
-		resp, err = ask("tcp")
-	}
+		return nil
+	})
 	if err != nil {
 		return nil, sent, err
 	}
@@ -58,14 +51,7 @@ func delegationQuery(id uint16, name string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	b := dnsmessage.NewBuilder(nil, dnsmessage.Header{ID: id})
-	if err := b.StartQuestions(); err != nil {
-		return nil, err
-	}
-	if err := b.Question(dnsmessage.Question{Name: qname, Type: dnsmessage.TypeNS, Class: dnsmessage.ClassINET}); err != nil {
-		return nil, err
-	}
-	return b.Finish()
+	return buildQuery(id, qname, dnsmessage.TypeNS, queryOpts{})
 }
 
 // maxDelegationHosts bounds the name servers readDelegation keeps, so a
@@ -76,13 +62,9 @@ const maxDelegationHosts = 16
 // answer and authority sections, lower case, without the trailing dot and
 // without repeats.
 func readDelegation(msg []byte, id uint16, name string) ([]string, error) {
-	var p dnsmessage.Parser
-	h, err := p.Start(msg)
+	p, h, err := startReply(msg, id, "delegation check")
 	if err != nil {
 		return nil, err
-	}
-	if h.ID != id || !h.Response {
-		return nil, errors.New("delegation check: unexpected message")
 	}
 	if h.RCode != dnsmessage.RCodeSuccess {
 		return nil, fmt.Errorf("delegation check: %s", h.RCode)

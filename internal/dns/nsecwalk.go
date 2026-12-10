@@ -218,17 +218,16 @@ func walkStep(ctx context.Context, server, qname string, timeout time.Duration, 
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	resp, err := exchange(ctx, "udp", server, query)
+	// The walk paces and counts its UDP query itself, as one step; only
+	// the TCP retry of a truncated answer goes through overTCP.
+	resp, _, err := askAuthoritative(ctx, server, query, 0, func(network string) error {
+		if network == "tcp" {
+			return overTCP()
+		}
+		return nil
+	})
 	if err != nil {
 		return "", err
-	}
-	if truncated(resp) {
-		if err := overTCP(); err != nil {
-			return "", err
-		}
-		if resp, err = exchange(ctx, "tcp", server, query); err != nil {
-			return "", err
-		}
 	}
 	return readCoveringNSEC(resp, id, qname)
 }
@@ -237,13 +236,9 @@ func walkStep(ctx context.Context, server, qname string, timeout time.Duration, 
 // authority section that covers qname: the one whose owner is the last to
 // sort at or before it.
 func readCoveringNSEC(msg []byte, id uint16, qname string) (string, error) {
-	var p dnsmessage.Parser
-	h, err := p.Start(msg)
+	p, h, err := startReply(msg, id, "")
 	if err != nil {
 		return "", err
-	}
-	if h.ID != id || !h.Response {
-		return "", errors.New("unexpected message")
 	}
 	if h.RCode != dnsmessage.RCodeSuccess && h.RCode != dnsmessage.RCodeNameError {
 		return "", fmt.Errorf("the server answered %s", h.RCode)
