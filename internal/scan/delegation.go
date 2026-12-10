@@ -3,6 +3,7 @@ package scan
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"net"
 	"slices"
@@ -105,19 +106,19 @@ func (p *parentZone) servers(ctx context.Context) (endpoints []string, errMsg st
 		p.endpoints, p.resolved = []string{cfg.ZoneServer}, true
 		return p.endpoints, "", false
 	}
-	servers, queries, errMsg := axfr.NameServers(ctx, cfg.Resolver, cfg.Domain, axfr.Options{Timeout: cfg.Timeout, Skip: cfg.scope.excluded})
+	servers, queries, err := axfr.NameServers(ctx, cfg.Resolver, cfg.Domain, axfr.Options{Timeout: cfg.Timeout, Skip: cfg.scope.excluded})
 	p.queries.Add(queries)
-	if errMsg != "" {
+	if err != nil {
 		// A timeout or an unreachable resolver may pass: one is not
 		// allowed to turn the checks off for the rest of the scan (#482).
 		if ctx.Err() != nil {
-			return nil, errMsg, true
+			return nil, err.Error(), true
 		}
 		p.tries++
-		if strings.HasPrefix(errMsg, "name server lookup failed") && p.tries < nameServerTries {
-			return nil, errMsg, true
+		if errors.Is(err, axfr.ErrLookupFailed) && p.tries < nameServerTries {
+			return nil, err.Error(), true
 		}
-		p.err, p.resolved = errMsg, true
+		p.err, p.resolved = err.Error(), true
 		return nil, p.err, false
 	}
 	port := cmp.Or(cfg.zonePort, "53")

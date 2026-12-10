@@ -2,6 +2,7 @@ package axfr
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net"
 	"strings"
@@ -255,9 +256,9 @@ func TestNameServersResolvesHostsAtOnce(t *testing.T) {
 		return dnstest.Reply{}
 	})
 	resolver := dns.NewResolver(30*time.Second, srv.Addr)
-	got, queries, errMsg := NameServers(context.Background(), resolver, "example.test", Options{Timeout: 30 * time.Second})
-	if errMsg != "" || len(got) != servers {
-		t.Fatalf("NameServers = %v (%s), want %d servers", got, errMsg, servers)
+	got, queries, err := NameServers(context.Background(), resolver, "example.test", Options{Timeout: 30 * time.Second})
+	if err != nil || len(got) != servers {
+		t.Fatalf("NameServers = %v (%v), want %d servers", got, err, servers)
 	}
 	for i, ns := range got {
 		if ns.Host != hosts[i] {
@@ -269,5 +270,36 @@ func TestNameServersResolvesHostsAtOnce(t *testing.T) {
 	}
 	if want := int64(1 + 2*servers); queries != want {
 		t.Errorf("%d queries counted, want %d (the NS lookup, and A and AAAA per host)", queries, want)
+	}
+}
+
+// TestNameServersErrors covers #521: a caller tells a lookup that got no
+// answer from one that found no name servers with errors.Is, and the
+// messages keep their wording.
+func TestNameServersErrors(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		reply dnstest.Reply
+		want  error
+		text  string
+	}{
+		{"no answer", dnstest.Dropped, ErrLookupFailed, "name server lookup failed: "},
+		{"no NS records", dnstest.Reply{}, ErrNoNameServers, "no name servers found for example.test"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := dnstest.Start(t, func(dnstest.Query) dnstest.Reply { return tc.reply })
+			resolver := dns.NewResolver(300*time.Millisecond, srv.Addr)
+			_, _, err := NameServers(context.Background(), resolver, "example.test", Options{Timeout: 300 * time.Millisecond})
+			if !errors.Is(err, tc.want) || !strings.HasPrefix(err.Error(), tc.text) {
+				t.Errorf("err %v, want %v starting %q", err, tc.want, tc.text)
+			}
+			other := ErrNoNameServers
+			if errors.Is(tc.want, ErrNoNameServers) {
+				other = ErrLookupFailed
+			}
+			if errors.Is(err, other) {
+				t.Errorf("err %v also matches %v", err, other)
+			}
+		})
 	}
 }

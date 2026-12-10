@@ -109,9 +109,8 @@ type ctSource struct{ ct.Client }
 
 func (s ctSource) Names(ctx context.Context, domain string) ([]string, error) {
 	names, err := s.Client.Names(ctx, domain)
-	if errors.Is(err, ct.ErrTruncated) {
-		_, why, _ := strings.Cut(err.Error(), ": ")
-		return names, &Truncated{Source: "ct", Why: why}
+	if te, ok := errors.AsType[*ct.TruncatedError](err); ok {
+		return names, &Truncated{Source: "ct", Why: te.Why}
 	}
 	return names, err
 }

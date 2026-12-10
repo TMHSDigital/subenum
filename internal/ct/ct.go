@@ -85,12 +85,12 @@ func (c Client) Names(ctx context.Context, domain string) ([]string, error) {
 		if body.hit {
 			// The array is cut off at the limit: keep the entries before the
 			// cut instead of losing them all (#251).
-			return sortedNames(set), fmt.Errorf("%w: the answer reached the %d MiB read limit", ErrTruncated, maxBody>>20)
+			return sortedNames(set), &TruncatedError{Why: fmt.Sprintf("the answer reached the %d MiB read limit", maxBody>>20)}
 		}
 		if body.err != nil && len(set) > 0 {
 			// The body read failed midway (a timeout, a reset connection):
 			// keep the names parsed before the cut, as for the limit (#409).
-			return sortedNames(set), fmt.Errorf("%w: the answer was cut off: %w", ErrTruncated, body.err)
+			return sortedNames(set), &TruncatedError{Why: "the answer was cut off: " + body.err.Error(), Err: body.err}
 		}
 		return nil, fmt.Errorf("certificate transparency lookup: reading %s's answer: %w", resp.Request.URL.Host, err)
 	}
@@ -100,6 +100,22 @@ func (c Client) Names(ctx context.Context, domain string) ([]string, error) {
 // ErrTruncated is returned, wrapped, with the names read before the answer
 // reached its read limit: they are good, but some hosts may be missing.
 var ErrTruncated = errors.New("certificate transparency answer truncated")
+
+// TruncatedError is the error Names returns with the names read before the
+// cut: it matches ErrTruncated, and says why in Why, so a caller need not
+// take the reason out of the message (#521).
+type TruncatedError struct {
+	Why string
+	Err error // the read error that cut the answer off, if any
+}
+
+func (e *TruncatedError) Error() string { return ErrTruncated.Error() + ": " + e.Why }
+
+// Is reports whether target is ErrTruncated.
+func (e *TruncatedError) Is(target error) bool { return target == ErrTruncated }
+
+// Unwrap returns the read error, if any.
+func (e *TruncatedError) Unwrap() error { return e.Err }
 
 // decodeEntries streams crt.sh's JSON array one entry at a time, adding each
 // entry's names to set, so memory follows the names, not the body (#251).

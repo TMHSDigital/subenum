@@ -115,6 +115,16 @@ func probeDenial(ctx context.Context, o Options, host, addr, target string) (dns
 	return d, params
 }
 
+// Why NameServers found no name server to ask. A caller tells a failure
+// that may pass from a definite answer with errors.Is, not by the message
+// (#521).
+var (
+	// ErrLookupFailed: the NS lookup did not get an answer.
+	ErrLookupFailed = errors.New("name server lookup failed")
+	// ErrNoNameServers: the answer holds no NS record.
+	ErrNoNameServers = errors.New("no name servers found")
+)
+
 // NameServer is one of a zone's name servers and its addresses.
 type NameServer struct {
 	Host  string   // lower case, without the trailing dot
@@ -127,11 +137,12 @@ type NameServer struct {
 // resolve. Each lookup first takes its slots of the rate limiter on ctx
 // (dns.WithLimiter), one for the NS lookup and two (A and AAAA) per host, so
 // a scan can pace them by -rate (#406). It returns how many queries it sent,
-// and why no name server can be asked ("" when some can): the NS lookup
-// failed or gave none, none could be resolved, or all are out of scope.
-func NameServers(ctx context.Context, resolver *net.Resolver, target string, o Options) (servers []NameServer, queries int64, errMsg string) {
+// and why no name server can be asked (nil when some can): the NS lookup
+// failed (ErrLookupFailed) or gave none (ErrNoNameServers), none could be
+// resolved, or all are out of scope.
+func NameServers(ctx context.Context, resolver *net.Resolver, target string, o Options) (servers []NameServer, queries int64, err error) {
 	if err := dns.WaitRate(ctx, 1); err != nil {
-		return nil, 0, "name server lookup failed: " + err.Error()
+		return nil, 0, fmt.Errorf("%w: %w", ErrLookupFailed, err)
 	}
 	lookupCtx, cancel := context.WithTimeout(ctx, o.Timeout)
 	found, err := resolver.LookupNS(lookupCtx, target+".")
@@ -143,9 +154,9 @@ func NameServers(ctx context.Context, resolver *net.Resolver, target string, o O
 	switch {
 	case err == nil && len(found) > 0:
 	case err == nil || errors.As(err, &de) && de.IsNotFound:
-		return nil, queries, "no name servers found for " + target
+		return nil, queries, fmt.Errorf("%w for %s", ErrNoNameServers, target)
 	default:
-		return nil, queries, "name server lookup failed: " + err.Error()
+		return nil, queries, fmt.Errorf("%w: %w", ErrLookupFailed, err)
 	}
 	if len(found) > MaxServers {
 		found = found[:MaxServers]
@@ -201,11 +212,11 @@ func NameServers(ctx context.Context, resolver *net.Resolver, target string, o O
 	if len(servers) == 0 && ctx.Err() == nil {
 		// Not "every server refused": none was asked (#536).
 		if skipped == len(found) {
-			return nil, queries, "all name servers of " + target + " are out of scope"
+			return nil, queries, errors.New("all name servers of " + target + " are out of scope")
 		}
-		return nil, queries, "none of the name servers of " + target + " could be resolved"
+		return nil, queries, errors.New("none of the name servers of " + target + " could be resolved")
 	}
-	return servers, queries, ""
+	return servers, queries, nil
 }
 
 // Try tries a full zone transfer (AXFR) of target from each of its name
@@ -220,10 +231,10 @@ func Try(ctx context.Context, target string, o Options) Result {
 	defer dns.CloseIdleConnections(resolver)
 	var res Result
 
-	servers, queries, errMsg := NameServers(ctx, resolver, target, o)
+	servers, queries, err := NameServers(ctx, resolver, target, o)
 	res.Queries += queries
-	if errMsg != "" {
-		res.Err = errMsg
+	if err != nil {
+		res.Err = err.Error()
 		return res
 	}
 	attempts := make([]*attempt, 0, len(servers))
