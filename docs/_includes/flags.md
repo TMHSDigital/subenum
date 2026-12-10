@@ -10,7 +10,7 @@
 | `-depth <int>` | 1 | Max recursion depth when -recursive is set (1 = no recursion) |
 | `-diff <string>` | - | Previous results file (any -format); report only names added or removed since then, and exit 4 when there are changes |
 | `-diff-records` | - | With -diff, also report names whose records changed (a re-pointed CNAME, moved addresses), compared over the -type record types; needs a json, jsonl or csv -diff file |
-| `-dns-server <string>` | 8.8.8.8:53 | DNS server: ip[:port] (UDP, TCP fallback), tls://host[:853] (DNS over TLS), https://host/path (DNS over HTTPS), or system for the resolver the operating system uses (the first nameserver of /etc/resolv.conf; on Windows the network adapters' DNS servers) system: {% include unreleased.html value="dns-server=system" %} |
+| `-dns-server <string>` | 8.8.8.8:53 | DNS server: ip[:port] (UDP, TCP fallback), tls://host[:853] (DNS over TLS), https://host/path (DNS over HTTPS), or system for the resolver the operating system uses (the first nameserver of /etc/resolv.conf; on Windows the network adapters' DNS servers) |
 | `-dry-run` | - | Print the plan without scanning: candidates after dedupe and -exclude, query and duration estimates, and the resolver preflight (its only DNS query, also sent to each -r pool resolver); then exit |
 | `-exclude <string>` | - | Comma-separated out-of-scope names and \*.parent patterns; never queried or expanded |
 | `-exclude-file <string>` | - | File of out-of-scope names and \*.parent patterns, one per line (# comments allowed) |
@@ -20,12 +20,12 @@
 | `-hit-rate <int>` | 15 | In simulation mode, percentage of names that resolve (1-100) |
 | `-hosts <file>` | - | A file of full host names to resolve instead of a wordlist, one per line (- for stdin); each target looks up only the names under it, names under no target are skipped |
 | `-inconclusive <string>` | - | Write the names still without an answer (timeout, refused, other) to this file, one per line, to rescan with -w |
-| `-lab-score` {% include unreleased.html flag="lab-score" %} | true | With -simulate-zone, end each target with a score against the names the scenario defines: found of total, the names missed and the record types that find them, the names it makes fail, and results it does not define; also in -stats. -lab-score=false hides it |
+| `-lab-score` | true | With -simulate-zone, end each target with a score against the names the scenario defines: found of total, the names missed and the record types that find them, the names it makes fail, and results it does not define; also in -stats. -lab-score=false hides it |
 | `-log-format <string>` | text | Diagnostics format on stderr: text, or json for one JSON object per line (level, kind, target, message); results on stdout are unchanged |
 | `-max-duration <duration>` | 0s | Time budget for the whole run, e.g. 20m (0 = unlimited); then no new names are tested, lookups in flight finish, and the run ends with its report, a degraded verdict and saved state for -resume to continue from |
 | `-max-queries <int>` | - | Max candidate names to test per target, shared by the scan and its -permute and -ptr passes (0 = unlimited); each name sends one query per record type, per attempt |
 | `-no-abort` | - | Do not abort when the resolver failure rate exceeds 20% (warning is still emitted) |
-| `-no-wordlist` {% include unreleased.html flag="no-wordlist" %} | - | Test no wordlist: look up only the names -ct, -sources, -axfr, -nsec-walk and -srv add (one of them is needed); cannot be used with -w, -hosts or -permute-only, and -recursive needs -recursive-w |
+| `-no-wordlist` | - | Test no wordlist: look up only the names -ct, -sources, -axfr, -nsec-walk and -srv add (one of them is needed); cannot be used with -w, -hosts or -permute-only, and -recursive needs -recursive-w |
 | `-nsec-walk` | - | When the target's zone is signed with plain DNSSEC NSEC, list it by walking the NSEC chain at its name server first, and add the names as candidates and -permute seeds; one query per name, paced by -rate and bounded by -max-queries, -max-duration and -exclude |
 | `-o <file>` | - | Write results to file (in addition to stdout); repeat for several files, each in the format named as a prefix, format:path (jsonl:results.jsonl), else in the one its .json, .jsonl, .ndjson, .csv or .txt extension names unless -format is set, else in -format |
 | `-permute` | - | After each scan, scan permutations of the names found (api -&gt; api-dev, dev-api, dev.api, api2, ...) |

@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.15.0] - 2026-12-10
+
 ### Added
 - `-axfr` and `-nsec-walk` read the NSEC3 parameters of a zone signed with NSEC3 from the DNSSEC probe's answer, and the message that says the zone is not walked reports them: the extra iterations, the salt, and opt-out when set (#477).
 - Library: `ZoneOptions.Attempts` is how many times a step of the NSEC walk is sent when the network fails, as `-attempts` is for the command line's walk; the default stays once (#541).
@@ -15,11 +17,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The TUI runs the built-in labs: a Lab Scenario field fixes the domain to `lab.example`, starts the scenario's local server for the scan and stops it afterwards, and `-tui -simulate-zone lab1` pre-fills it instead of exiting. A scenario file is still refused with `-tui` (#528).
 - Lab runs end with a score against the names the scenario defines: found of total, the names missed with the record types that find each, the names the scenario makes fail, and results it does not define. `-stats` and the MCP `lab_scan` report carry it under `lab`; `-lab-score=false` hides it. `tools/labbench` now reads the zones through the same code (#529).
 - `-dns-server system` sends the queries to the resolver the operating system uses: the first `nameserver` of `/etc/resolv.conf`, or on Windows the first DNS server of the preferred network adapter. The address is printed when the run starts and by `-print-config`, and a preflight failure on the default `8.8.8.8` suggests it. The TUI's DNS Server field and `subenum mcp -dns-server` take it too; the default stays `8.8.8.8:53` (#530).
+- Library: `Stats.PTRExpired` is set when `MaxDuration` ran out before every PTR address was looked up, and `Verdict` is then at least degraded; PTR names that `MaxQueries` left untested count as skipped. The library grades its PTR pass as the command line does (#506).
 
 ### Changed
 - The passes after a scan now behave the same in the CLI, the TUI, the library and the MCP server, through one shared sequence (#506): permute, then PTR; one `-max-queries` budget calculation; the later passes follow no records and reuse the scan's wildcard check; the permutation seeds are the scan's names only; and the same notices, so the library now also says how many PTR addresses `Exclude` ruled out and what the PTR records gave. Visible changes: the TUI's permute and PTR passes no longer follow records. The MCP server runs `ptr` after `permute` instead of before, so the addresses of the variants found are looked up too. Its permute pass builds variants as the CLI does, counting the ones past what `max_queries` left as skipped instead of building only that many, follows no records, and no longer probes the domain for a wildcard again.
 - The TUI's results files now match the CLI's: a live scan dates every result (`first_seen`, `last_seen`) and every result says what proposed it, with a `sources` column in CSV, `wordlist` included (#520).
 - Lab zones: `$DNSSEC nsec3` now answers from a full NSEC3 chain (SHA-1, no extra iterations, no salt) over the zone's names and their ancestors, with the closest encloser proof for a name that does not exist, in place of a single placeholder record (#477).
+- GitHub Action, README and Docker page: release verification accepts provenance only from the release workflow at that release's tag (`--signer-workflow`, `--source-ref`; the cosign identity is pinned to `go.yml` at a `v` tag) (#526).
+- DNS-over-TLS connections are reused without a 1 ms liveness wait per query, and `-follow-records` holds its index of wordlist entries in about a sixth of the memory (8 MB instead of 53 MB at a million entries) (#519).
+- `-axfr`, `-nsec-walk` and the NS checks resolve a zone's name server hosts at the same time instead of one after another, and a `-dL` run hashes a shared wordlist for the resume state once instead of once per target (#544).
+- Dependencies: bubbletea v2.3.0, golang.org/x/net v0.65.0, x/sys v0.51.0 and x/text v0.45.0; releases are built with GoReleaser v2.20.5 (#524).
 
 ### Fixed
 - When the finished results cannot replace the `-o` file at the end of a run (the file is open in a program that locks it, or is a single bind-mounted file), the temporary file that holds them is kept and the error names it, instead of the output being deleted. The same goes for the `-stats`, `-sarif` and `-inconclusive` files and the TUI's output file (#499).
@@ -68,6 +75,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A raw lookup (CNAME, HTTPS, the takeover existence probe) that times out no longer risks setting a past deadline on a pooled socket the next lookup has taken, which failed that lookup with a timeout of its own (#512).
 - `-nsec-walk`: the TCP query after a truncated answer takes its own `-rate` slot and counts toward `-max-queries` and the queries reported, as does the DNSSEC probe's. A server that truncated every answer made the walk send twice its limit (#512).
 - Lab zones: a zone transfer larger than one 64 KiB message is sent as several, so a `$TRANSFER allow` scenario with thousands of names can be transferred (#512).
+- Cancelling a scan ends the DNSSEC probe, the NSEC walk and the delegation checks at once instead of at their timeout, and their UDP replies are read into a buffer the size the query advertises instead of 64 KiB each (#507).
+- A zone transfer that sends message after message without its closing SOA stops at the message cap and says so, instead of reporting that the transfer ended (#547).
+- `subenum mcp` and the `wayback` source hold a last line without a newline to the same length limit as every other line; it could be one byte longer (#521).
 
 ## [0.14.0] - 2026-12-09
 
@@ -604,7 +614,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - DNS resolution with configurable timeout
 - Command-line flags for wordlist, concurrency, and timeout
 
-[Unreleased]: https://github.com/TMHSDigital/subenum/compare/v0.14.0...HEAD
+[Unreleased]: https://github.com/TMHSDigital/subenum/compare/v0.15.0...HEAD
+[0.15.0]: https://github.com/TMHSDigital/subenum/compare/v0.14.0...v0.15.0
 [0.14.0]: https://github.com/TMHSDigital/subenum/compare/v0.13.0...v0.14.0
 [0.13.0]: https://github.com/TMHSDigital/subenum/compare/v0.12.0...v0.13.0
 [0.12.0]: https://github.com/TMHSDigital/subenum/compare/v0.11.0...v0.12.0
