@@ -100,7 +100,9 @@ func Transfer(ctx context.Context, server, zone string, timeout time.Duration) (
 		}
 	}
 	if soas < 2 {
-		return nil, fmt.Errorf("zone transfer from %s ended before the closing SOA", server)
+		// Only the message cap ends the loop without the closing SOA: a
+		// stream that stops early returns from the read above.
+		return nil, fmt.Errorf("zone transfer from %s sent more than %d messages without the closing SOA", server, axfrMaxMessages)
 	}
 	return sortedNames(names), nil
 }

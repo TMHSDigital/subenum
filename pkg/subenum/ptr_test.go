@@ -146,6 +146,79 @@ func TestPTRSharesMaxQueries(t *testing.T) {
 	}
 }
 
+// trioZone answers trio.example.test with three public addresses whose PTR
+// records each name a host, after ptrDelay.
+func trioZone(ptrDelay time.Duration) func(dnstest.Query) dnstest.Reply {
+	return func(q dnstest.Query) dnstest.Reply {
+		if q.Type == dnsmessage.TypePTR {
+			if rest, ok := strings.CutSuffix(q.Name, ".2.0.192.in-addr.arpa"); ok {
+				return dnstest.Reply{PTR: []string{"host-" + rest + ".example.test"}, Delay: ptrDelay}
+			}
+			return dnstest.NXDomain
+		}
+		switch q.Name {
+		case "example.test":
+			return dnstest.Reply{}
+		case "trio.example.test":
+			return dnstest.Reply{A: []string{"192.0.2.10", "192.0.2.11", "192.0.2.12"}}
+		}
+		return dnstest.NXDomain
+	}
+}
+
+// hasPTRNotice reports whether notices hold a NoticePTR containing every
+// one of parts.
+func hasPTRNotice(notices []subenum.Event, parts ...string) bool {
+	return slices.ContainsFunc(notices, func(ev subenum.Event) bool {
+		if ev.Notice != subenum.NoticePTR {
+			return false
+		}
+		for _, p := range parts {
+			if !strings.Contains(ev.Message, p) {
+				return false
+			}
+		}
+		return true
+	})
+}
+
+// TestPTRNoticeAddressCap covers #547: when MaxQueries is smaller than the
+// number of addresses found, the pass asks that many and says how many it
+// left unasked.
+func TestPTRNoticeAddressCap(t *testing.T) {
+	t.Parallel()
+	srv := dnstest.Start(t, trioZone(0))
+	cfg := subenum.Config{
+		Domain: "example.test", Words: []string{"trio"}, Resolver: srv.Addr, Types: []string{"A"},
+		Timeout: 10 * time.Second, Attempts: 2, PTR: true, MaxQueries: 2,
+	}
+	_, notices, stats, _ := collect(t, cfg)
+	if !hasPTRNotice(notices, "MaxQueries of 2 left 1 addresses unasked") {
+		t.Errorf("notices %+v lack the address-cap NoticePTR", notices)
+	}
+	if stats.PTRAddresses != 2 {
+		t.Errorf("PTRAddresses %d, want 2 (the cap)", stats.PTRAddresses)
+	}
+}
+
+// TestPTRNoticeMaxDuration covers #547: a pass whose PTR answers outlast
+// MaxDuration says how many addresses it asked before the time ran out.
+func TestPTRNoticeMaxDuration(t *testing.T) {
+	t.Parallel()
+	srv := dnstest.Start(t, trioZone(1500*time.Millisecond))
+	cfg := subenum.Config{
+		Domain: "example.test", Words: []string{"trio"}, Resolver: srv.Addr, Types: []string{"A"},
+		Timeout: 3 * time.Second, Attempts: 1, Concurrency: 1, PTR: true, MaxDuration: time.Second,
+	}
+	_, notices, stats, _ := collect(t, cfg)
+	if !hasPTRNotice(notices, "MaxDuration ran out after", "of 3 addresses") {
+		t.Errorf("notices %+v lack the MaxDuration NoticePTR", notices)
+	}
+	if stats.PTRAddresses >= 3 {
+		t.Errorf("PTRAddresses %d, want fewer than 3 asked", stats.PTRAddresses)
+	}
+}
+
 // TestServiceNames covers #476 for the library: Config.ServiceNames looks
 // up the command line's -srv names, reported with Sources "srv", and is
 // refused without SRV among Types, as PTR is without an address type.

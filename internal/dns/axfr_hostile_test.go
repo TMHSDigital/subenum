@@ -1,6 +1,7 @@
 package dns
 
 import (
+	"bufio"
 	"context"
 	"encoding/binary"
 	"errors"
@@ -125,7 +126,7 @@ func tcpServer(t *testing.T, serve func(id uint16, conn net.Conn)) string {
 	return ln.Addr().String()
 }
 
-func writeFramed(conn net.Conn, msg []byte) {
+func writeFramed(conn io.Writer, msg []byte) {
 	_, _ = conn.Write(append(binary.BigEndian.AppendUint16(nil, uint16(len(msg))), msg...)) //nolint:gosec // test messages are small
 }
 
@@ -138,6 +139,23 @@ func TestTransferFromHostileServers(t *testing.T) {
 		})
 		if _, err := Transfer(context.Background(), addr, "example.test", 5*time.Second); err == nil || errors.Is(err, ErrTransferRefused) {
 			t.Errorf("err = %v, want a failed transfer, not names or a refusal", err)
+		}
+	})
+	t.Run("message cap without the closing SOA", func(t *testing.T) {
+		// #547: after the opening SOA a server may send empty messages for
+		// ever; the transfer stops at axfrMaxMessages and says why.
+		addr := tcpServer(t, func(id uint16, conn net.Conn) {
+			w := bufio.NewWriter(conn)
+			writeFramed(w, msgWith(t, dnsmessage.Header{ID: id, Response: true}, []rr{soa}))
+			empty := msgWith(t, dnsmessage.Header{ID: id, Response: true}, nil)
+			for range axfrMaxMessages {
+				writeFramed(w, empty)
+			}
+			_ = w.Flush()
+		})
+		_, err := Transfer(context.Background(), addr, "example.test", 30*time.Second)
+		if err == nil || !strings.Contains(err.Error(), fmt.Sprintf("more than %d messages without the closing SOA", axfrMaxMessages)) {
+			t.Errorf("err = %v, want the message-cap error", err)
 		}
 	})
 	t.Run("partial length prefix", func(t *testing.T) {

@@ -266,6 +266,32 @@ func TestE2EOutputFileCommitFailure(t *testing.T) {
 	}
 }
 
+// TestE2EOutputFileFinishFailure covers #547: when the -o file's writes
+// fail at the end of the run, as on a full disk, Finish reports the error
+// once and the run exits 1; the deferred Close, whose flush fails the same
+// way, does not print it again. /dev/full fails every write with ENOSPC.
+func TestE2EOutputFileFinishFailure(t *testing.T) {
+	t.Parallel()
+	if _, err := os.Stat("/dev/full"); err != nil {
+		t.Skip("needs /dev/full")
+	}
+	wl := writeFile(t, "wl.txt", e2eWords)
+	var stdout, stderr lockedBuffer
+	code := runWith(runArgs{
+		args:  []string{"-simulate", "-hit-rate", "100", "-t", "1", "-progress=false", "-w", wl, "-o", "/dev/full", "example.com"},
+		stdin: strings.NewReader(""), stdout: &stdout, stderr: &stderr,
+	})
+	if code != exitFailure {
+		t.Errorf("exit %d, want %d", code, exitFailure)
+	}
+	if got := strings.Count(stderr.String(), "writing output file"); got != 1 {
+		t.Errorf("\"writing output file\" printed %d times, want once:\n%s", got, stderr.String())
+	}
+	if !strings.Contains(stderr.String(), "writing output file /dev/full") {
+		t.Errorf("the error does not come from Finish, which names the file:\n%s", stderr.String())
+	}
+}
+
 // TestE2ESeedsImplyPermute covers #304: -seeds alone turns the permutation
 // pass on, and its candidates come from the seed names, here one that is not
 // in the wordlist.

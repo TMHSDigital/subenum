@@ -66,6 +66,31 @@ func runTUIModel(t *testing.T, path string, format output.Format, types []string
 	return m
 }
 
+// TestTUIOutputFileCreateFails covers #547: an Output path that cannot be
+// created keeps the model on the form with the error shown, and starts no
+// scan and no writer.
+func TestTUIOutputFileCreateFails(t *testing.T) {
+	vals := formValues{
+		Options: scan.Options{Config: scan.Config{
+			Domain: "example.com", DNSServer: "8.8.8.8:53", Concurrency: 1, Timeout: time.Second, Attempts: 1,
+			HitRate: 100, Types: []string{"A"}, Depth: 1, Simulate: true,
+		}},
+		outputFile: filepath.Join(t.TempDir(), "missing", "out.txt"), format: output.FormatText,
+	}
+	m := New(Options{Version: "test"})
+	next, cmd := m.beginScan(wordlistLoadedMsg{cfg: vals, entries: []string{"www"}})
+	m = next.(Model)
+	if m.state != stateForm {
+		t.Errorf("state %v, want the form", m.state)
+	}
+	if !strings.HasPrefix(m.form.err, "cannot create output file") {
+		t.Errorf("form error %q, want it to name the output file", m.form.err)
+	}
+	if m.outFile != nil || m.out != nil || m.events != nil || cmd != nil {
+		t.Errorf("outFile %v, out %v, events %v, cmd %v; want no file, writer, scan or command", m.outFile, m.out, m.events, cmd)
+	}
+}
+
 // TestTUISavesResultsAfterTheScan covers #332: a scan run without an Output
 // file can still be saved from the finished screen, in the format the path's
 // extension names and limited to what the filter shows, and v shows each
