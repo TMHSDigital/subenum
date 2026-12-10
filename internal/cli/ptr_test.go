@@ -424,3 +424,25 @@ func TestE2EDiffBudgetCountsPTRNames(t *testing.T) {
 		t.Errorf("want the removed-name check limited to 1 of 2 names:\n%s", out)
 	}
 }
+
+// TestE2ESimulatePTRSendsNothing covers #509: -ptr in simulation mode returns
+// before the pass, sends no reverse lookup, and says so.
+func TestE2ESimulatePTRSendsNothing(t *testing.T) {
+	t.Parallel()
+	srv := dnstest.Start(t, func(dnstest.Query) dnstest.Reply { return dnstest.NXDomain })
+	wl := writeFile(t, "wl.txt", "www\napi\n")
+	code, out := runCLIMergedWith(t, runArgs{args: localArgs("-simulate", "-seed", "1", "-hit-rate", "100",
+		"-type", "A,AAAA", "-ptr", "-dns-server", srv.Addr, "-progress=false", "-w", wl, "example.com")})
+	if code != exitOK {
+		t.Fatalf("exit %d\n%s", code, out)
+	}
+	if n := srv.Queries(); n != 0 {
+		t.Errorf("simulation sent %d DNS queries", n)
+	}
+	if !strings.Contains(out, "-ptr sends no reverse lookups in simulation mode") {
+		t.Errorf("the simulation note is missing:\n%s", out)
+	}
+	if strings.Contains(out, "PTR pass for") {
+		t.Errorf("a PTR pass ran in simulation mode:\n%s", out)
+	}
+}
