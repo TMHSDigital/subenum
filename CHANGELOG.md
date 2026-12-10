@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Lab zones: `$DNSSEC nsec3` now answers from a full NSEC3 chain (SHA-1, no extra iterations, no salt) over the zone's names and their ancestors, with the closest encloser proof for a name that does not exist, in place of a single placeholder record (#477).
 
 ### Fixed
+- `-diff` with nested `-dL` targets (a domain and one of its subdomains) prints and counts a name both targets find once, instead of twice in the `+`/`~` lines, the summary's added or changed count, the `-stats` file and `subenum report` (#514).
 - When the finished results cannot replace the `-o` file at the end of a run (the file is open in a program that locks it, or is a single bind-mounted file), the temporary file that holds them is kept and the error names it, instead of the output being deleted. The same goes for the `-stats`, `-sarif` and `-inconclusive` files and the TUI's output file (#499).
 - A run that reads `-exclude-file`, `-r` or `-takeover-providers` from stdin no longer saves a resume state: the resumed run could not read them again, and with `-exclude-file -` it queried names the first run had ruled out of scope. The notice names the flag (#500).
 - `-resume` with text on stdout and a JSONL, JSON or CSV `-o` file: the names found before the stop keep their records in the file the resumed run writes. The state kept names only, so those lines had no records (#501).

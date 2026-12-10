@@ -216,6 +216,11 @@ func (d *differ) observe(name string, records []dns.Record, partial bool) (chang
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	name = strings.ToLower(name)
+	// Nested -dL targets can both report a name (#408); it is printed and
+	// counted once (#514).
+	if _, again := d.current[name]; again {
+		return "", nil
+	}
 	d.current[name] = struct{}{}
 	if _, seen := d.previous[name]; !seen {
 		d.added++
