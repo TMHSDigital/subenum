@@ -520,6 +520,11 @@ func TestE2EResumeRetriesEarlierInconclusive(t *testing.T) {
 	signals := make(chan os.Signal, 1)
 	var stopped atomic.Bool
 	var once sync.Once
+	// Closed when the interrupted run has returned. Until then a name asked
+	// after the interrupt was sent waits: on a loaded runner the scan could
+	// otherwise test the rest of the list, and run the retry pass, before
+	// the interrupt is handled.
+	firstDone := make(chan struct{})
 	srv := dnstest.Start(t, func(q dnstest.Query) dnstest.Reply {
 		switch {
 		case q.Name == "example.test" && q.Type == dnsmessage.TypeA:
@@ -537,6 +542,11 @@ func TestE2EResumeRetriesEarlierInconclusive(t *testing.T) {
 				stopped.Store(true)
 				signals <- os.Interrupt
 			})
+		case stopped.Load():
+			select {
+			case <-firstDone:
+			case <-time.After(10 * time.Second):
+			}
 		}
 		return dnstest.NXDomain
 	})
@@ -547,6 +557,7 @@ func TestE2EResumeRetriesEarlierInconclusive(t *testing.T) {
 	code, first := runCLIMergedWith(t, runArgs{signals: signals, args: []string{"-dns-server", srv.Addr, "-type", "A", "-progress=false",
 		"-t", "1", "-timeout", "1000", "-attempts", "1", "-retry-inconclusive", "-inconclusive", incon,
 		"-state", state, "-o", out, "-w", wl, "example.test"}})
+	close(firstDone)
 	if code != 130 {
 		t.Fatalf("interrupted run: exit %d, want 130\n%s", code, first)
 	}
