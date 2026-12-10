@@ -130,13 +130,16 @@ jobs:
     # The README and the site's Benchmark page claim the lab runs report no
     # name a zone lacks, and that a run whose lookups failed never calls
     # itself complete. tools/labbench checks both on this build; the table
-    # goes to the job summary. Lab mode stays on 127.0.0.1.
+    # goes to the job summary. -check also fails when a row of the table
+    # published in README.md or docs/benchmark.md is not this build's (#546).
+    # Lab mode stays on 127.0.0.1.
     - name: Score the lab zones
       if: matrix.go == 'stable'
       shell: bash
       run: |
         go build -buildvcs=false -ldflags "-X main.Version=$(git describe --tags --dirty)" -o subenum .
-        go run ./tools/labbench -bin ./subenum | tee -a "$GITHUB_STEP_SUMMARY"
+        set -o pipefail
+        go run ./tools/labbench -bin ./subenum -check | tee -a "$GITHUB_STEP_SUMMARY"
 
     # Lint on the stable leg: golangci-lint must be built with a Go at least as
     # new as the toolchain it analyses (v2.12 could not type-check Go 1.27).

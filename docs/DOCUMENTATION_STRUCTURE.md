@@ -49,6 +49,6 @@ Where each piece of subenum's documentation lives and who it is for. The files u
 
 ## Keeping docs current
 
-- Regenerate the benchmark tables in the README and `docs/benchmark.md` with `make lab-bench` when the engine or a lab changes.
+- Regenerate the benchmark tables in the README and `docs/benchmark.md` with `make lab-bench` when the engine or a lab changes, and before a release, so the stamp names it. CI fails when a row of either table is not what the build gives (`tools/labbench -check`; the two runs whose lookups are meant to fail are not compared, since their counts vary), and when a lab zone has no row in the tool's scenario table.
 - Regenerate the site's flag table with `make docs-flags`; `go test ./internal/cli` fails when it or the README flag table drifts from the CLI.
 - List anything on `main` but not yet released (a new value of an existing flag included) in [`_data/unreleased.yml`](_data/unreleased.yml) so the site tags it, and empty the lists in the release commit.
