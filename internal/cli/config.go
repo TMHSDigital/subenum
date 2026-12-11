@@ -313,8 +313,9 @@ func (d *defaultsLoader) settings(fs *flag.FlagSet) map[string]string {
 // configArg returns the file a -config (or --config) argument names, and
 // whether one did. The arguments are read before the flags are parsed: the
 // file's values are defaults the command line overrides, so they must be
-// applied first (#531). A "--" ends the flags.
-func configArg(args []string) (string, bool) {
+// applied first (#531). As with any flag, the last -config wins (#557). A
+// "--" ends the flags.
+func configArg(args []string) (path string, found bool) {
 	for i := 0; i < len(args); i++ {
 		a := args[i]
 		if a == "--" {
@@ -324,13 +325,16 @@ func configArg(args []string) (string, bool) {
 		if !strings.HasPrefix(a, "-") || name != "config" {
 			continue
 		}
-		if hasValue {
-			return value, true
+		found = true
+		switch {
+		case hasValue:
+			path = value
+		case i+1 < len(args):
+			i++
+			path = args[i]
+		default:
+			path = ""
 		}
-		if i+1 < len(args) {
-			return args[i+1], true
-		}
-		return "", true
 	}
-	return "", false
+	return path, found
 }

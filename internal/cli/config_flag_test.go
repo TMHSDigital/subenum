@@ -27,3 +27,20 @@ func TestConfigFlag(t *testing.T) {
 		t.Errorf("a -config after -- was read as the flag: %q", path)
 	}
 }
+
+// TestConfigFlagLastWinsAndNeedsAFile covers #557: of two -config flags the
+// last names the file, as with any flag, and an empty one is an error
+// rather than reading no defaults at all.
+func TestConfigFlagLastWinsAndNeedsAFile(t *testing.T) {
+	first := writeFile(t, "first.json", `{"rate": 11}`)
+	last := writeFile(t, "last.json", `{"rate": 22}`)
+	code, out := runCLIMerged(t, "-config", first, "--config="+last, "-print-config")
+	if code != exitOK || !strings.Contains(out, "# config file: "+last) || !strings.Contains(out, `rate           = "22"`) {
+		t.Errorf("two -config flags: exit %d, want the last file\n%s", code, out)
+	}
+	for _, args := range [][]string{{"-config="}, {"-config", ""}} {
+		if code, out := runCLIMerged(t, append(args, "-simulate", "example.com")...); code != exitUsage || !strings.Contains(out, "-config needs a file") {
+			t.Errorf("%q: exit %d, want a usage error\n%s", args, code, out)
+		}
+	}
+}

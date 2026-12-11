@@ -172,7 +172,12 @@ func (s *session) parse() (code int, done bool) {
 	defaults := newDefaultsLoader()
 	if path, ok := configArg(args); ok {
 		// -config names the file in place of $SUBENUM_CONFIG and the
-		// per-user one (#531).
+		// per-user one (#531). An empty one would silently read neither
+		// (#557).
+		if strings.TrimSpace(path) == "" {
+			_, _ = fmt.Fprintln(a.stderr, "Error: -config needs a file name")
+			return exitUsage, true
+		}
 		defaults.path, defaults.chosen = path, true
 	}
 	// The FlagSet's own messages are held back until -log-format is known:
