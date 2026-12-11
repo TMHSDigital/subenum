@@ -13,6 +13,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"golang.org/x/net/dns/dnsmessage"
 
@@ -242,6 +243,10 @@ func TestE2EResumeRecursiveRepeatedInconclusive(t *testing.T) {
 				stopped.Store(true)
 				signals <- os.Interrupt
 			})
+			// Hold the reply, well inside -timeout, so the stop lands
+			// before the few names left can finish the run on a loaded
+			// machine (exit 0 instead of 130).
+			time.Sleep(300 * time.Millisecond)
 		}
 		return dnstest.NXDomain
 	})
