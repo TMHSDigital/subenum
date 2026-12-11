@@ -248,7 +248,7 @@ func parseFlagsWith(args []string, applyDefaults func(*flag.FlagSet) error, stde
 	fs.StringVar(&f.domainList, "dL", "", "File of apex domains to scan, one per line (- for stdin); replaces the <domain> argument")
 	fs.IntVar(&f.concurrency, "t", scan.DefaultConcurrency, "Number of concurrent workers")
 	fs.IntVar(&f.timeoutMs, "timeout", scan.DefaultTimeoutMs, "DNS lookup timeout in milliseconds")
-	fs.StringVar(&f.dnsServer, "dns-server", DefaultDNSServer, "DNS server: ip[:port] (UDP, TCP fallback), tls://host[:853] (DNS over TLS), https://host/path (DNS over HTTPS), or system for the resolver the operating system uses (the first nameserver of /etc/resolv.conf; on Windows the network adapters' DNS servers)")
+	fs.StringVar(&f.dnsServer, "dns-server", DefaultDNSServer, "DNS server: ip[:port] (UDP, TCP fallback), tls://host[:853] (DNS over TLS), https://host/path (DNS over HTTPS), or system for the resolver the operating system uses (the first nameserver of /etc/resolv.conf; on Windows the network adapters' DNS servers); a comma-separated list of up to 3 servers of one transport takes the trusted lookups in turn, a failing one benched for a while")
 	fs.BoolVar(&f.verbose, "v", false, "Enable verbose output")
 	fs.BoolVar(&f.showVersion, "version", false, "Show version information")
 	fs.BoolVar(&f.showProgress, "progress", true, "Show progress during scanning")

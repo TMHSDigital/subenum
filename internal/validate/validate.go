@@ -38,12 +38,93 @@ var (
 	tldRegex   = regexp.MustCompile(`^([a-zA-Z]{2,}|xn--[a-zA-Z0-9-]{1,59})$`)
 )
 
+// MaxDNSServers is how many trusted resolvers one -dns-server list may name
+// (#531).
+const MaxDNSServers = 3
+
+// DNSServers splits a -dns-server value into its servers: one, or a
+// comma-separated list of up to MaxDNSServers (#531). A single DNS-over-HTTPS
+// URL whose query holds a comma stays one server.
+func DNSServers(server string) []string {
+	if !strings.Contains(server, ",") {
+		return []string{strings.TrimSpace(server)}
+	}
+	parts := strings.Split(server, ",")
+	single := strings.HasPrefix(strings.TrimSpace(server), "https://")
+	for i, p := range parts {
+		parts[i] = strings.TrimSpace(p)
+		if i > 0 && strings.Contains(p, "://") {
+			single = false // a second URL starts here
+		}
+	}
+	if single && validateOne(strings.TrimSpace(server)) == nil {
+		for _, p := range parts[1:] {
+			if validateOne(p) != nil {
+				return []string{strings.TrimSpace(server)}
+			}
+		}
+	}
+	return parts
+}
+
 // NormalizeDNSServer returns server with a default port of 53 appended when it
 // is a bare IPv4 or IPv6 literal, so `-dns-server 1.1.1.1` works the way it
 // does for `-r` files and for dig/dnsx. Bracketed IPv6 literals are handled
 // without double-bracketing. Already-complete addresses, tls:// and https://
-// values, and anything else are returned unchanged.
+// values, and anything else are returned unchanged. A list is normalized
+// server by server and joined with commas (#531).
 func NormalizeDNSServer(server string) (string, error) {
+	parts := DNSServers(server)
+	for i, p := range parts {
+		n, err := normalizeOne(p)
+		if err != nil {
+			return server, err
+		}
+		parts[i] = n
+	}
+	return strings.Join(parts, ","), nil
+}
+
+// DNSServer checks a -dns-server value: one server (see validateOne), or a
+// list of up to MaxDNSServers distinct servers of one transport (#531).
+func DNSServer(server string) error {
+	parts := DNSServers(server)
+	if len(parts) == 1 {
+		return validateOne(parts[0])
+	}
+	if len(parts) > MaxDNSServers {
+		return fmt.Errorf("at most %d trusted DNS servers, got %d", MaxDNSServers, len(parts))
+	}
+	seen := make(map[string]bool, len(parts))
+	for i, p := range parts {
+		if p == "" {
+			return fmt.Errorf("empty DNS server in the list (entry %d)", i+1)
+		}
+		if err := validateOne(p); err != nil {
+			return fmt.Errorf("DNS server %d: %w", i+1, err)
+		}
+		n, _ := normalizeOne(p)
+		if seen[n] {
+			return fmt.Errorf("DNS server %d repeats an earlier one", i+1)
+		}
+		seen[n] = true
+		if scheme(n) != scheme(parts[0]) {
+			return fmt.Errorf("the DNS servers in a list must use one transport (all ip:port, all tls:// or all https://)")
+		}
+	}
+	return nil
+}
+
+// scheme is the URL scheme of a server, or "" for ip:port.
+func scheme(server string) string {
+	if s, _, ok := strings.Cut(server, "://"); ok {
+		return s
+	}
+	return ""
+}
+
+// normalizeOne is NormalizeDNSServer for one server.
+func normalizeOne(server string) (string, error) {
 	s := strings.TrimSpace(server)
 	if s == "" {
 		return s, fmt.Errorf("empty DNS server")
@@ -64,15 +145,15 @@ func NormalizeDNSServer(server string) (string, error) {
 	return s, fmt.Errorf("expected ip[:port], got %q", s)
 }
 
-// DNSServer checks that server is a valid ip:port address with an IP host and a
+// validateOne checks that server is a valid ip:port address with an IP host and a
 // port in the range 1-65535. A bare IPv4 or IPv6 literal is accepted and
 // treated as port 53.
 //
 // Encrypted transports are written as URLs (#86): tls://host[:port] for DNS
 // over TLS (port 853 by default) and https://host/path for DNS over HTTPS.
 // Their host may be a name, which is resolved with the system resolver.
-func DNSServer(server string) error {
-	normalized, err := NormalizeDNSServer(server)
+func validateOne(server string) error {
+	normalized, err := normalizeOne(server)
 	if err == nil {
 		server = normalized
 	}

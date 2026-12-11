@@ -13,7 +13,7 @@ subenum has no telemetry, no update check and no account. Everything it sends is
 | `-simulate` | Nothing | Nobody |
 | `-simulate-zone` (labs) | DNS queries to a server subenum runs on `127.0.0.1` for the length of the scan | Nobody: no traffic leaves the machine |
 | `-dry-run` | One preflight query, to `-dns-server` and once to each `-r` resolver | Those resolvers |
-| A scan (default) | One DNS query per candidate name and record type, plus wildcard probes for random names under the target | `-dns-server` (`8.8.8.8:53` unless you set it), and whoever can watch that path when it is plain UDP/TCP |
+| A scan (default) | One DNS query per candidate name and record type, plus wildcard probes for random names under the target | `-dns-server` (`8.8.8.8:53` unless you set it; with a list, each server a share in turn), and whoever can watch that path when it is plain UDP/TCP |
 | `-dns-server system` | The same queries, to the resolver the operating system uses: the first `nameserver` of `/etc/resolv.conf`, or on Windows the first DNS server of the preferred network adapter, read once when the run starts and printed in its header | That resolver (often your router, your organization's resolver or a local stub such as `127.0.0.53`) and whoever it forwards to |
 | `-dns-server tls://...` or `https://...` | The same queries, encrypted | The resolver only. With `HTTPS_PROXY` set, `https://` requests go through that proxy (unless `NO_PROXY` names the resolver), as the passive sources' do: the proxy sees the resolver's host, not the queries, and the run says which proxy it used |
 | `-r resolvers.txt` | Queries spread over the pool; every hit re-checked on `-dns-server` | Every resolver in the pool sees a share of the names |

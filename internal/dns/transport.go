@@ -31,8 +31,10 @@ const (
 	TransportHTTPS = "https" // https://host/path; DNS over HTTPS (RFC 8484)
 )
 
-// Transport names the transport a -dns-server value selects.
+// Transport names the transport a -dns-server value selects. The servers of
+// a list share one transport (validate.DNSServer), so the first names it.
 func Transport(server string) string {
+	server = validate.DNSServers(server)[0]
 	switch {
 	case strings.HasPrefix(server, "tls://"):
 		return TransportTLS
@@ -48,6 +50,12 @@ func Transport(server string) string {
 // shows only its scheme and host, with "/…" standing for a path or query.
 // Only the transport sees the full value.
 func DisplayServer(server string) string {
+	if parts := validate.DNSServers(server); len(parts) > 1 {
+		for i, p := range parts {
+			parts[i] = DisplayServer(p)
+		}
+		return strings.Join(parts, ",")
+	}
 	if Transport(server) == TransportUDP {
 		return server
 	}
@@ -120,6 +128,9 @@ const dotIdleConns = 128
 // dialer keeps its idle sockets within budget, which a pool shares across
 // its members; nil gives it a budget of its own.
 func newDialer(timeout time.Duration, server string, budget *idleBudget) dialer {
+	if parts := validate.DNSServers(server); len(parts) > 1 {
+		return newMultiDialer(timeout, parts, budget)
+	}
 	switch Transport(server) {
 	case TransportTLS:
 		addr, name, err := validate.DoTAddress(server)
@@ -200,7 +211,8 @@ type udpDialer struct {
 	addr    string
 	timeout time.Duration
 	idle    chan *net.UDPConn
-	budget  *idleBudget // room for idle sockets, possibly shared
+	budget  *idleBudget   // room for idle sockets, possibly shared
+	health  *serverHealth // set in a -dns-server list (#531)
 }
 
 func newUDPDialer(addr string, timeout time.Duration) *udpDialer {
@@ -261,6 +273,9 @@ func (c *pooledUDPConn) note(err error) {
 func (c *pooledUDPConn) Read(p []byte) (int, error) {
 	n, err := c.UDPConn.Read(p)
 	c.note(err)
+	if h := c.pool.health; h != nil {
+		h.noteRead(p[:n], err)
+	}
 	return n, err
 }
 
@@ -541,6 +556,14 @@ func dohProxy() func(*http.Request) (*url.URL, error) {
 // by scheme and host only (a proxy URL can hold a credential), or "" when
 // the server is not DoH or no proxy applies (#531).
 func DoHProxy(server string) string {
+	if parts := validate.DNSServers(server); len(parts) > 1 {
+		for _, p := range parts {
+			if proxy := DoHProxy(p); proxy != "" {
+				return proxy
+			}
+		}
+		return ""
+	}
 	if Transport(server) != TransportHTTPS {
 		return ""
 	}

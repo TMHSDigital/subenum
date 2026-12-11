@@ -64,7 +64,9 @@ type Config struct {
 
 	// Resolver is the DNS server every lookup goes to: "ip:port",
 	// "tls://host[:853]" for DNS over TLS, or "https://host/path" for DNS
-	// over HTTPS. Empty means DefaultResolver.
+	// over HTTPS. Empty means DefaultResolver. A comma-separated list of up
+	// to three servers of one transport takes the lookups in turn, a failing
+	// one skipped for a while (#531).
 	Resolver string
 
 	// ResolverPool spreads candidate lookups over several resolvers ("ip",

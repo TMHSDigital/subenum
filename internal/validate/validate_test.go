@@ -183,3 +183,39 @@ func TestDoTAddress(t *testing.T) {
 		}
 	}
 }
+
+// TestDNSServerList covers #531: -dns-server takes up to three trusted
+// resolvers of one transport, normalized one by one.
+func TestDNSServerList(t *testing.T) {
+	for _, ok := range []string{
+		"8.8.8.8,1.1.1.1",
+		"8.8.8.8:53, 1.1.1.1:53, 9.9.9.9",
+		"tls://dns.google,tls://one.one.one.one",
+		"https://dns.google/dns-query,https://cloudflare-dns.com/dns-query",
+		"https://dns.example/dns-query?a=1,2", // one URL whose query holds a comma
+	} {
+		if err := DNSServer(ok); err != nil {
+			t.Errorf("DNSServer(%q) = %v, want nil", ok, err)
+		}
+	}
+	for in, want := range map[string]string{
+		"8.8.8.8,1.1.1.1,9.9.9.9,8.8.4.4":     "at most 3",
+		"8.8.8.8,8.8.8.8:53":                  "repeats",
+		"8.8.8.8,tls://dns.google":            "one transport",
+		"8.8.8.8,":                            "empty",
+		"8.8.8.8,system":                      "DNS server 2",
+		"https://a.example/q,https://:443/dq": "DNS server 2",
+	} {
+		err := DNSServer(in)
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("DNSServer(%q) = %v, want an error with %q", in, err, want)
+		}
+	}
+	got, err := NormalizeDNSServer(" 8.8.8.8 , [2001:db8::1] ")
+	if want := "8.8.8.8:53,[2001:db8::1]:53"; err != nil || got != want {
+		t.Errorf("NormalizeDNSServer = %q, %v; want %q", got, err, want)
+	}
+	if got := DNSServers("https://dns.example/dns-query?a=1,2"); len(got) != 1 {
+		t.Errorf("DNSServers split a single DoH URL into %q", got)
+	}
+}
