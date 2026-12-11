@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -163,5 +164,44 @@ func TestCollectNSEC3Retries(t *testing.T) {
 		dns.CollectOptions{Timeout: 300 * time.Millisecond, Attempts: 1, MaxQueries: 4})
 	if c.Stop == "" || strings.Contains(c.Stop, "limit") || c.Queries != 1 {
 		t.Errorf("Attempts 1: stop %q after %d queries; want the timeout after 1", c.Stop, c.Queries)
+	}
+}
+
+// TestCollectNSEC3KeepsADenialsRecords: an answer adds at most the three
+// NSEC3 records a denial of existence needs, and only records of the
+// zone's own chain (owners directly under it).
+func TestCollectNSEC3KeepsADenialsRecords(t *testing.T) {
+	var (
+		mu      sync.Mutex
+		outside [][dnssecwire.HashSize]byte
+	)
+	addr, _ := nsec3Server(t, func(dnsserver.Query, int64) dnsserver.Reply {
+		recs := make([]dnsserver.NSEC3, 10)
+		for i := range recs {
+			recs[i].Zone = "example.test"
+			if i < 2 {
+				recs[i].Zone = "other.test"
+			}
+			_, _ = rand.Read(recs[i].Hash[:])
+			recs[i].Next = recs[i].Hash
+			recs[i].Next[dnssecwire.HashSize-1]++
+			if i < 2 {
+				mu.Lock()
+				outside = append(outside, recs[i].Hash)
+				mu.Unlock()
+			}
+		}
+		return dnsserver.Reply{RCode: dnsmessage.RCodeNameError, NSEC3: recs}
+	})
+	chain := dns.CollectNSEC3(context.Background(), addr, "example.test", dnssecwire.Recommended, dns.CollectOptions{Timeout: 2 * time.Second, MaxQueries: 5})
+	if chain.Queries != 5 || len(chain.Hashes) != 15 {
+		t.Fatalf("%d queries kept %d hashes, want 5 keeping 3 each", chain.Queries, len(chain.Hashes))
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	for _, h := range outside {
+		if chain.Has(h) {
+			t.Fatal("kept a record whose owner is not under the zone")
+		}
 	}
 }

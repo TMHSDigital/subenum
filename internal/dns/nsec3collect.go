@@ -126,6 +126,16 @@ func (r *ring) closed() bool {
 	}
 }
 
+// maxNSEC3PerAnswer is the most NSEC3 records one answer contributes: a
+// denial of existence needs at most three (the closest encloser, the next
+// closer name and the wildcard, RFC 5155 section 7.2.1), so more are not
+// read.
+const maxNSEC3PerAnswer = 3
+
+// MaxNSEC3Hashes is the most hashes one collection keeps, the bound
+// -axfr puts on the names of one transfer.
+const MaxNSEC3Hashes = MaxTransferNames
+
 // gapTries bounds the random names tried in search of one whose hash no
 // collected record covers; a small gap in a large ring needs many.
 const gapTries = 200_000
@@ -166,6 +176,9 @@ func CollectNSEC3(ctx context.Context, server, zone string, p dnssecwire.NSEC3Pa
 		case !o.Deadline.IsZero() && !time.Now().Before(o.Deadline):
 			res.Stop = "the time budget ran out"
 			return res
+		case len(r.owners) >= MaxNSEC3Hashes:
+			res.Stop = fmt.Sprintf("it holds %d hashes, the most one collection keeps", MaxNSEC3Hashes)
+			return res
 		case useless >= uselessLimit:
 			res.Stop = fmt.Sprintf("%d answers in a row added no NSEC3 record", uselessLimit)
 			return res
@@ -183,7 +196,7 @@ func CollectNSEC3(ctx context.Context, server, zone string, p dnssecwire.NSEC3Pa
 				return res
 			}
 			res.Queries++
-			records, err = nsec3Step(ctx, server, name, o.Timeout, func() error {
+			records, err = nsec3Step(ctx, server, zone, name, o.Timeout, func() error {
 				if res.Queries >= int64(limit) {
 					return errWalkLimit
 				}
@@ -260,7 +273,7 @@ type nsec3Record struct {
 // nsec3Step asks server about name with the DNSSEC OK bit set and returns
 // the NSEC3 records of the answer's authority section. overTCP is called
 // before the second query a truncated answer needs.
-func nsec3Step(ctx context.Context, server, name string, timeout time.Duration, overTCP func() error) ([]nsec3Record, error) {
+func nsec3Step(ctx context.Context, server, zone, name string, timeout time.Duration, overTCP func() error) ([]nsec3Record, error) {
 	id := uint16(rand.UintN(1 << 16)) //nolint:gosec // a DNS message ID, not a secret
 	query, err := denialQuery(id, name+".")
 	if err != nil {
@@ -277,12 +290,13 @@ func nsec3Step(ctx context.Context, server, name string, timeout time.Duration, 
 	if err != nil {
 		return nil, err
 	}
-	return readNSEC3Records(resp, id)
+	return readNSEC3Records(resp, id, zone)
 }
 
 // readNSEC3Records returns the well-formed NSEC3 records of msg's authority
-// section.
-func readNSEC3Records(msg []byte, id uint16) ([]nsec3Record, error) {
+// section whose owner is a hash directly under zone, the first
+// maxNSEC3PerAnswer of them.
+func readNSEC3Records(msg []byte, id uint16, zone string) ([]nsec3Record, error) {
 	p, h, err := startReply(msg, id, "")
 	if err != nil {
 		return nil, err
@@ -299,13 +313,13 @@ func readNSEC3Records(msg []byte, id uint16) ([]nsec3Record, error) {
 	var out []nsec3Record
 	for {
 		rh, err := p.AuthorityHeader()
-		if errors.Is(err, dnsmessage.ErrSectionDone) {
+		if errors.Is(err, dnsmessage.ErrSectionDone) || len(out) == maxNSEC3PerAnswer {
 			return out, nil
 		}
 		if err != nil {
 			return nil, err
 		}
-		if rh.Type != typeNSEC3 {
+		if rh.Type != typeNSEC3 || !hashOwnerIn(rh.Name.String(), zone) {
 			if err := p.SkipAuthority(); err != nil {
 				return nil, err
 			}
@@ -325,4 +339,11 @@ func readNSEC3Records(msg []byte, id uint16) ([]nsec3Record, error) {
 		}
 		out = append(out, nsec3Record{owner: owner, next: next, params: params})
 	}
+}
+
+// hashOwnerIn reports whether owner is one label directly under zone, as
+// the owner of an NSEC3 record of zone's chain is.
+func hashOwnerIn(owner, zone string) bool {
+	_, rest, ok := strings.Cut(lowerASCII(strings.TrimSuffix(owner, ".")), ".")
+	return ok && rest == zone
 }

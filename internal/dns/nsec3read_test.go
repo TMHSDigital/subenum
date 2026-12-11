@@ -39,7 +39,7 @@ func TestReadNSEC3RecordsSkipsMalformed(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	recs, err := readNSEC3Records(msg, 7)
+	recs, err := readNSEC3Records(msg, 7, "example.test")
 	if err != nil || len(recs) != 1 || recs[0].owner != owner || recs[0].next != next {
 		t.Fatalf("readNSEC3Records = %+v, %v; want the one good record", recs, err)
 	}
