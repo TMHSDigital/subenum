@@ -526,29 +526,39 @@ func (st *resumeState) target(domain string) *resumeTarget {
 }
 
 // withSeed pins a simulation's seed in the replayed arguments, so the
-// resumed part simulates the same answers. Any -seed given is replaced by
-// the seed the run used: -seed 0 asks for a random one, which only the run
-// knows (#558).
+// resumed part simulates the same answers. A -seed given keeps its place
+// with the seed the run used as its value: -seed 0 asks for a random one,
+// which only the run knows (#558). Without one, -seed goes first, where the
+// Action expects it.
 func withSeed(args []string, f cliFlags) []string {
 	if !f.testMode {
 		return args
 	}
-	out := []string{"-seed", strconv.FormatUint(f.seed, 10)}
-	for i := 0; i < len(args); i++ {
-		a := args[i]
+	seed := strconv.FormatUint(f.seed, 10)
+	out := slices.Clone(args)
+	found := false
+	for i := 0; i < len(out); i++ {
+		a := out[i]
 		if a == "--" {
-			return append(out, args[i:]...)
+			break
 		}
 		name, _, hasValue := strings.Cut(strings.TrimPrefix(strings.TrimPrefix(a, "-"), "-"), "=")
-		if strings.HasPrefix(a, "-") && name == "seed" {
-			if !hasValue {
-				i++ // its value
-			}
+		if !strings.HasPrefix(a, "-") || name != "seed" {
 			continue
 		}
-		out = append(out, a)
+		found = true
+		switch {
+		case hasValue:
+			out[i] = "-seed=" + seed
+		case i+1 < len(out):
+			i++
+			out[i] = seed
+		}
 	}
-	return out
+	if found {
+		return out
+	}
+	return append([]string{"-seed", seed}, args...)
 }
 
 // mergeStats adds a resumed run's counters to those saved before the

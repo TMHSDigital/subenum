@@ -526,18 +526,19 @@ func TestE2EResumeAttemptsAfterRetries(t *testing.T) {
 }
 
 // TestWithSeedPinsTheSeedUsed covers #558: the replayed arguments carry the
-// seed the run used, whatever -seed form (or 0, for a random one) was given,
-// and a "-seed" after "--" is left alone.
+// seed the run used, in the place of any -seed given (0 asks for a random
+// one), and a "-seed" after "--" is left alone. A seed given as it was used
+// leaves the arguments as they were, which the Action compares.
 func TestWithSeedPinsTheSeedUsed(t *testing.T) {
 	f := cliFlags{testMode: true, seed: 42}
-	for _, args := range [][]string{
-		{"-simulate", "example.com"},
-		{"-simulate", "-seed", "0", "example.com"},
-		{"-simulate", "--seed=0", "example.com"},
-		{"-seed=7", "-simulate", "example.com"},
+	for _, tc := range []struct{ args, want []string }{
+		{[]string{"-simulate", "example.com"}, []string{"-seed", "42", "-simulate", "example.com"}},
+		{[]string{"-simulate", "-seed", "0", "example.com"}, []string{"-simulate", "-seed", "42", "example.com"}},
+		{[]string{"-simulate", "--seed=0", "example.com"}, []string{"-simulate", "-seed=42", "example.com"}},
+		{[]string{"-seed", "42", "-simulate", "example.com"}, []string{"-seed", "42", "-simulate", "example.com"}},
 	} {
-		if got, want := withSeed(args, f), []string{"-seed", "42", "-simulate", "example.com"}; !slices.Equal(got, want) {
-			t.Errorf("withSeed(%q) = %q, want %q", args, got, want)
+		if got := withSeed(tc.args, f); !slices.Equal(got, tc.want) {
+			t.Errorf("withSeed(%q) = %q, want %q", tc.args, got, tc.want)
 		}
 	}
 	if got := withSeed([]string{"-simulate", "--", "-seed"}, f); !slices.Equal(got, []string{"-seed", "42", "-simulate", "--", "-seed"}) {
