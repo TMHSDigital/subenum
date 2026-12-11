@@ -1,7 +1,7 @@
 // Package passive names the keyless passive sources whose names seed a scan
 // (#193): Certificate Transparency through crt.sh, the Wayback Machine's
-// URL index, and Certificate Transparency through SSLMate Cert Spotter
-// (#416). A source only proposes candidates; the scan still resolves each
+// URL index, Certificate Transparency through SSLMate Cert Spotter
+// (#416), and AlienVault OTX's passive DNS (#489). A source only proposes candidates; the scan still resolves each
 // one, so a stale name costs a query, never a false result.
 package passive
 
@@ -56,6 +56,9 @@ var builtins = []builtin{
 	}},
 	{"certspotter", "Cert Spotter", func(o Options) Source {
 		return CertSpotter{BaseURL: o.BaseURLs["certspotter"], UserAgent: o.UserAgent, APIKey: os.Getenv(CertSpotterKeyEnv)}
+	}},
+	{"otx", "AlienVault OTX", func(o Options) Source {
+		return OTX{BaseURL: o.BaseURLs["otx"], UserAgent: o.UserAgent, APIKey: os.Getenv(OTXKeyEnv)}
 	}},
 }
 

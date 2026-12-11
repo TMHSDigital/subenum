@@ -9,8 +9,10 @@ flags:
   - nsec3-collect
   - config
 # new values of a flag that is itself released, as flag=VALUE (#306)
-values: []
+values:
+  - sources=otx
 # action.yml inputs and outputs
 action: []
 # pkg/subenum identifiers
-library: []
+library:
+  - OTX

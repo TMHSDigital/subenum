@@ -391,7 +391,7 @@ func TestFormViewRows(t *testing.T) {
 		"  Wordlist:           > empty = bundled top-5000 list",
 		"  No Wordlist:        OFF",
 		"  Hosts File:         > optional, full host names instead of a wordlist",
-		"  Sources:            > optional, ct,wayback,certspotter",
+		"  Sources:            > optional, ct,wayback,certspotter,otx",
 		"  Simulate:           OFF",
 		"  Hit Rate (%):         (enable Simulate)",
 		"  DNS Server:         > 8.8.8.8:53",

@@ -16,7 +16,7 @@ func UserAgent(product string) string {
 // Lookup is one source's answer for a domain (#130, #193). The CLI, the TUI
 // and pkg/subenum all sort answers this way (#355).
 type Lookup struct {
-	Source  string   // -sources name: ct, wayback, certspotter
+	Source  string   // -sources name: ct, wayback, certspotter, otx
 	Names   []string // relative to the domain
 	Fetched bool     // the lookup succeeded (Names may still be empty)
 	Err     string

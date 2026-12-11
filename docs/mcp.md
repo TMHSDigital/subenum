@@ -131,12 +131,12 @@ subenum mcp -allow example.com,example.org    # adds scan, for these domains
 | `-max-queries` | 1000 | Most candidate names one call may test |
 | `-max-duration` | 2m | Longest one call may scan |
 | `-timeout` | 1000 | Live-scan lookup timeout in milliseconds |
-| `-sources` | none | Passive sources (`ct`, `wayback`, `certspotter`) a `scan` call may ask for |
+| `-sources` | none | Passive sources (`ct`, `wayback`, `certspotter`, `otx`) a `scan` call may ask for |
 | `-axfr` | off | Let a `scan` call ask the domain's name servers for a zone transfer (`zone_transfer`), walk its NSEC chain (`nsec_walk`), or check a SERVFAIL name for a dangling delegation (`NS` in `types`) |
 | `-max-calls` | 100 | Most `scan` calls one session may make; with `-max-queries` it caps the session's live lookups. A call refused for its arguments (`not_run` before any query) does not count |
 
 Passive sources are off unless you enable them, because they send the domain
-to third parties (crt.sh, the Wayback Machine, Cert Spotter). With `-sources ct,wayback`,
+to third parties (crt.sh, the Wayback Machine, Cert Spotter, AlienVault OTX). With `-sources ct,wayback`,
 `scan` gains a `sources` argument: the names a source proposes join the words
 after dedupe, count against `max_queries`, and are each verified by a lookup.
 The report lists each source with the number of names it proposed, or the

@@ -43,6 +43,14 @@ func CertSpotter() Source {
 	return builtinSource("certspotter")
 }
 
+// OTX returns the source behind the CLI's -sources otx: host names in
+// AlienVault OTX's passive DNS, which can hold names no certificate lists
+// (#489). One HTTPS request per scan. A key in OTX_API_KEY is sent when
+// set; without one OTX may refuse the lookup, which is the source failing.
+func OTX() Source {
+	return builtinSource("otx")
+}
+
 // builtinSource builds a source from the same registry as the CLI's
 // -sources (#265).
 func builtinSource(name string) Source {

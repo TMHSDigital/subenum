@@ -28,7 +28,7 @@ A test fails when a field is added to the code but not to these files, so they s
 | `change` | string | with `-diff` | `added`, `removed`, or with `-diff-records` `changed`. `subenum diff` writes `missing` instead of `removed`, because it looks nothing up. |
 | `previous_records` | array of `{type, value}` | when `change` is `changed` | The baseline's records of the name. |
 | `permutation` | boolean | when set | `true` for a name the `-permute` pass found. |
-| `sources` | array of strings | scan results | What proposed the name, in this order: `wordlist`, `ct`, `wayback`, `certspotter`, `axfr`, `nsec`, `srv`; or `permute` alone for a `-permute` hit, `records` alone for a `-follow-records` hit, `ptr` alone for a `-ptr` hit. Not on removed names or in `subenum diff` output. |
+| `sources` | array of strings | scan results | What proposed the name, in this order: `wordlist`, `ct`, `wayback`, `certspotter`, `otx`, `axfr`, `nsec`, `srv`; or `permute` alone for a `-permute` hit, `records` alone for a `-follow-records` hit, `ptr` alone for a `-ptr` hit. Not on removed names or in `subenum diff` output. |
 | `target` | string | scan results | The scanned domain that found the name, which tells `-dL` results with nested targets apart. Not on removed names or in `subenum diff` output. |
 | `first_seen` | string | real runs | When the name was first seen, as an RFC 3339 time in UTC: the earliest `first_seen` the `-diff` baseline gave it (JSON, JSONL or CSV), else this run's time. Never on `-simulate` or `-simulate-zone` runs, so seeded output stays reproducible. On a removed name, and in `subenum diff` output, it is copied from the file the name came from. |
 | `last_seen` | string | real runs | When a run last found the name: this run's time, in RFC 3339 UTC. Copied as `first_seen` is on removed names and in `subenum diff` output. |
@@ -102,7 +102,7 @@ Text output is one name per line. `-show-records` appends the records as ` TYPE=
 | `retried`, `recovered` | integer | when set | `-retry-inconclusive`: names looked up again, and those that then answered. |
 | `rate_backoffs`, `final_rate` | integer | when set | `-auto-rate`: times it halved the rate, and the rate it ended at. |
 | `permutation` | object | `-permute` ran | `seeds`, `candidates`, `found`, and when set `processed`, `queries_sent`, `verdict`. |
-| `sources` | array | `-ct`, `-sources` | Per source: `name` (`ct`, `wayback`, `certspotter`), `names` added, `found`, and when set `error`, `truncated`. |
+| `sources` | array | `-ct`, `-sources` | Per source: `name` (`ct`, `wayback`, `certspotter`, `otx`), `names` added, `found`, and when set `error`, `truncated`. |
 | `ct_names`, `ct_error` | integer, string | when set | Repeat the `ct` entry of `sources`. |
 | `axfr_allowed`, `axfr_names`, `axfr_error`, `axfr_found` | array, integer, string, integer | when set | `-axfr`: servers that allowed a transfer, names it added, why none could be tried, results it proposed. |
 | `nsec_names`, `nsec_found`, `nsec_stop` | integer, integer, string | when set | `-nsec-walk`: names the walk listed, results it proposed, and why it stopped before the end of the chain or did not run. |

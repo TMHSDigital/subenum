@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- `-sources otx` reads AlienVault OTX's passive DNS, host names OTX saw resolve, in one request per target; `OTX_API_KEY` is sent when set, and a refusal is the source's error with a hint to set it. The library has `OTX()`, and `subenum mcp -sources` takes it (#489).
 - The TUI scans several targets: its Domain field takes a comma-separated list or `@file` (and `-tui -dL` fills it in), scanned in turn into one results file and report; a new Hosts File field is `-hosts` (#531).
 - `-config <file>` reads flag defaults from that file for one run, instead of `$SUBENUM_CONFIG` or the per-user config file; the file must exist, the command line still overrides it, and `-print-config` names it (#531).
 - A DNS-over-HTTPS resolver is reached through `HTTPS_PROXY` (unless `NO_PROXY` names it), as the passive sources already were, and the run names the proxy by scheme and host (#531).

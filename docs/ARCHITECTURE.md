@@ -128,8 +128,9 @@ internal/passive/passive.go    - Source, Known, ParseList, New: the -sources reg
 internal/passive/fetch.go      - Gather, FetchAll, Lookup: the source fan-out the CLI, TUI and pkg/subenum share
 internal/passive/wayback.go    - Wayback.Names: hostnames from the Wayback Machine's CDX index
 internal/passive/certspotter.go - CertSpotter.Names: CT names from SSLMate Cert Spotter, paged
+internal/passive/otx.go         - OTX.Names: host names from AlienVault OTX passive DNS
 internal/mcp/mcp.go            - Server.Serve: MCP over stdio (initialize, ping, tools/list, tools/call, cancellation)
-pkg/subenum/sources.go         - Source, CertificateTransparency, WaybackMachine, CertSpotter: Config.Sources
+pkg/subenum/sources.go         - Source, CertificateTransparency, WaybackMachine, CertSpotter, OTX: Config.Sources
 pkg/subenum/zone.go            - ProbeZone, ZoneTransfer: zone transfers and the denial probe
 pkg/subenum/ptr.go             - ptrPass: Config.PTR's pass, with the command line's code
 internal/labzone/labzone.go    - Load, Parse: lab scenario files

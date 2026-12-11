@@ -152,7 +152,7 @@ type TargetSummary struct {
 
 // SourceSummary is one passive source's contribution to a target (#193).
 type SourceSummary struct {
-	Name  string `json:"name"`            // -sources name: ct, wayback, certspotter
+	Name  string `json:"name"`            // -sources name: ct, wayback, certspotter, otx
 	Names int    `json:"names"`           // names it added as candidates and seeds
 	Found int    `json:"found"`           // results it had proposed, whoever else did too (#273)
 	Error string `json:"error,omitempty"` // why the lookup failed; the scan went on without it

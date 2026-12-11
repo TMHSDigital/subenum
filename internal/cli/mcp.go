@@ -79,6 +79,7 @@ var mcpSources = map[string]func() subenum.Source{
 	"ct":          subenum.CertificateTransparency,
 	"wayback":     subenum.WaybackMachine,
 	"certspotter": subenum.CertSpotter,
+	"otx":         subenum.OTX,
 }
 
 // mcpSourceNames lists mcpSources' keys in a fixed order.

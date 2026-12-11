@@ -12,6 +12,7 @@ A wordlist only finds names someone thought to put in it. These passes add candi
 | :--- | :--- | :--- | :--- |
 | Certificate Transparency | `-ct`, `-sources ct,certspotter` | Certificates issued for the target | One HTTPS request per source and target |
 | Archived URLs | `-sources wayback` | Hostnames in the Wayback Machine's index | One HTTPS request per target |
+| Passive DNS | `-sources otx` | Host names AlienVault OTX's sensors saw resolve | One HTTPS request per target |
 | Zone transfer | `-axfr` | The target's name servers, when one allows a transfer | Straight to the name servers |
 | NSEC walk | `-nsec-walk` | The DNSSEC NSEC chain of a zone signed with plain NSEC | One query per name, to a name server |
 | NSEC3 chain | `-nsec3-collect` | The hashed names of a zone signed with NSEC3, matched against the candidates | A few queries per hashed name, to a name server |
@@ -39,11 +40,17 @@ subenum -sources ct,certspotter example.com
 
 Cert Spotter needs no API key, but its unauthenticated tier is a small hourly quota meant for personal and evaluation use, and every page of results is one request against it. subenum reads at most 10 pages per target; past that, or when the quota runs out (429) after the first page, the names read so far are used and the source is marked `truncated`, and a 429 on the first page is that source's `error`. A 429 is not retried, since the quota resets by the hour. For more, create a Cert Spotter account and set `CERTSPOTTER_API_KEY`: it is sent as a Bearer token and never printed or saved.
 
+`otx` reads AlienVault OTX's passive DNS: host names OTX's sensors saw resolve, which can include hosts no certificate names, such as internal names that leaked into public lookups. It is one request per target. OTX may refuse lookups without an API key; a refusal (401, 403 or 429) is that source's `error`, saying to set `OTX_API_KEY` to a free OTX key, and the scan goes on with the other candidates. With `OTX_API_KEY` set, the key is sent as the `X-OTX-API-KEY` header and never printed or saved. An answer that lists fewer records than its count marks the source `truncated`.
+
+```bash
+OTX_API_KEY=... subenum -sources ct,otx example.com
+```
+
 ### Retries, limits, and which source proposed each result
 
 The sources of a target are asked at the same time, and a busy answer (429, 502, 503, 504) or a dropped connection is retried twice with a short backoff, honouring `Retry-After`, within the source's 60-second limit. The report has one `sources` entry per source, with the names it added or the `error` it hit; a failed source is a warning, and the scan goes on with the others. The Wayback Machine is asked for at most 200,000 URLs and 64 MiB, crt.sh's answer is read up to 64 MiB, and each Cert Spotter page up to 16 MiB; when a source reaches a limit its names are still used, a note says some hosts may be missing, and its entry is marked `truncated`. Simulation ignores `-sources`, lab mode refuses it, and a resumed scan reuses what each source returned.
 
-Each result says what proposed it: a `sources` list in JSON and JSONL, and a `sources` column in CSV (joined with `;`). The values are `wordlist`, `ct`, `wayback`, `certspotter`, `axfr`, `nsec` and `srv`, every one that had the name, in that order, or `permute` alone for a `-permute` hit, `records` alone for a `-follow-records` hit and `ptr` alone for a `-ptr` hit; text output is unchanged. The report counts the results each source had proposed as `found` in its `sources` entry, and `axfr_found` for a zone transfer, so you can see whether a source earns its request:
+Each result says what proposed it: a `sources` list in JSON and JSONL, and a `sources` column in CSV (joined with `;`). The values are `wordlist`, `ct`, `wayback`, `certspotter`, `otx`, `axfr`, `nsec` and `srv`, every one that had the name, in that order, or `permute` alone for a `-permute` hit, `records` alone for a `-follow-records` hit and `ptr` alone for a `-ptr` hit; text output is unchanged. The report counts the results each source had proposed as `found` in its `sources` entry, and `axfr_found` for a zone transfer, so you can see whether a source earns its request:
 
 ```bash
 subenum -sources ct,wayback -format jsonl example.com | jq -r 'select(.sources == ["wayback"]) | .subdomain'

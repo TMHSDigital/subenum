@@ -22,6 +22,7 @@ subenum has no telemetry, no update check and no account. Everything it sends is
 | `-ct`, `-sources ct` | One HTTPS request naming the target | crt.sh |
 | `-sources wayback` | One HTTPS request naming the target | The Internet Archive (`web.archive.org`) |
 | `-sources certspotter` | Up to 10 HTTPS requests naming the target, with `CERTSPOTTER_API_KEY` as a Bearer token when set | SSLMate Cert Spotter |
+| `-sources otx` | One HTTPS request naming the target, with `OTX_API_KEY` as the `X-OTX-API-KEY` header when set | AlienVault OTX |
 | `subenum mcp` | The same as the scans the agent runs, within `-allow`; `lab_scan` stays on loopback | As above. The model sees the results it asks for, as with any tool output |
 
 `-exclude` names are never queried, probed or expanded, so an out-of-scope name never reaches any resolver or source. `-rate` caps everything sent through the resolvers, retries and probes included.
@@ -37,7 +38,7 @@ subenum has no telemetry, no update check and no account. Everything it sends is
 | `config.json` in your user config directory | When you create it | Your defaults |
 | `last.json` in the same directory | After a TUI session | The form's last values |
 
-The `CERTSPOTTER_API_KEY` value is never printed or saved.
+The `CERTSPOTTER_API_KEY` and `OTX_API_KEY` values are never printed or saved.
 
 ## The other side of the query
 

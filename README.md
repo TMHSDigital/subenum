@@ -153,7 +153,7 @@ Tool by tool: [Comparison and limits](https://tmhsdigital.github.io/subenum/comp
 
 | Area | Flags and formats |
 | :--- | :--- |
-| **Candidates** | Bundled top-5000 wordlist or your own (`-w`, repeatable) · keyless passive sources: Certificate Transparency (crt.sh, Cert Spotter) and the Wayback Machine (`-sources`, `-ct`) · zone transfers (`-axfr`) and NSEC walking (`-nsec-walk`) · service names (`-srv`) · names that found records point at (`-follow-records`) · reverse DNS of the addresses found (`-ptr`) · a host list instead of a wordlist (`-hosts`) · permutations (`-permute`) · recursion (`-recursive`, `-depth`) |
+| **Candidates** | Bundled top-5000 wordlist or your own (`-w`, repeatable) · keyless passive sources: Certificate Transparency (crt.sh, Cert Spotter), the Wayback Machine and AlienVault OTX passive DNS (`-sources`, `-ct`) · zone transfers (`-axfr`) and NSEC walking (`-nsec-walk`) · service names (`-srv`) · names that found records point at (`-follow-records`) · reverse DNS of the addresses found (`-ptr`) · a host list instead of a wordlist (`-hosts`) · permutations (`-permute`) · recursion (`-recursive`, `-depth`) |
 | **Resolution** | Worker pool (`-t`) · UDP with TCP fallback, DNS over TLS, DNS over HTTPS · resolver pools with benching, canaries and re-validation (`-r`) · `A`, `AAAA`, `CNAME`, `NS`, `MX`, `TXT`, `SRV` and `HTTPS` records (`-type`) |
 | **Pacing and scope** | Wire-level rate limit (`-rate`, `-rate-per-resolver`) that backs off under load (`-auto-rate`) · query and time budgets (`-max-queries`, `-max-duration`) · exclusions (`-exclude`) · `-dry-run` to see the plan first |
 | **Accounting** | Multi-probe wildcard fingerprinting · per-outcome counts and a verdict (`-stats`) · the 20% reliability guard · retry of names that failed (`-retry-inconclusive`) · resumable runs (`-resume`) |
@@ -346,7 +346,7 @@ Flags may appear before or after the domain. This table describes `main`, which 
 | `-exclude <list>` | n/a | Out-of-scope names (`vpn.example.com`, `*.parent`); never queried |
 | `-exclude-file <file>` | n/a | The same patterns, one per line |
 | **Finding more names** | | |
-| `-sources <list>` | n/a | Keyless passive sources: `ct`, `wayback`, `certspotter` |
+| `-sources <list>` | n/a | Passive sources: `ct`, `wayback`, `certspotter`, `otx` |
 | `-ct` | `false` | Add names from Certificate Transparency (crt.sh) |
 | `-axfr` | `false` | Try a zone transfer from each name server; report NSEC walkability |
 | `-nsec-walk` | `false` | List a plain-NSEC signed zone by walking its chain |
@@ -470,7 +470,7 @@ No telemetry, no update check, no account. Everything subenum sends is a query y
 | `-simulate-zone` (labs) | A DNS server on `127.0.0.1`; nothing leaves the machine |
 | A scan | `-dns-server` (`8.8.8.8:53` unless set), encrypted with `tls://` or `https://`; with `-r`, a share to each pool resolver |
 | `-axfr`, `-nsec-walk`, `NS` parent checks | The target's own name servers, directly |
-| `-ct`, `-sources` | crt.sh, the Internet Archive, Cert Spotter: one HTTPS request naming the target (Cert Spotter up to 10) |
+| `-ct`, `-sources` | crt.sh, the Internet Archive, Cert Spotter, AlienVault OTX: one HTTPS request naming the target (Cert Spotter up to 10) |
 
 `-exclude` names are never queried anywhere. The resume state file holds the full command line, so a credential in a `-dns-server` URL is in it. [Privacy](https://tmhsdigital.github.io/subenum/privacy.html) has the full account, including what is kept on disk.
 
@@ -639,7 +639,7 @@ subenum/
 │   ├── libhook/                # Library scans with engine settings Config does not expose
 │   ├── mcp/                    # Minimal Model Context Protocol server (stdio) behind subenum mcp
 │   ├── output/                 # Thread-safe Writer, results file, SARIF and summary writers
-│   ├── passive/                # -sources: keyless passive name sources (Wayback Machine, Cert Spotter; crt.sh is in ct/)
+│   ├── passive/                # -sources: keyless passive name sources (Wayback Machine, Cert Spotter, OTX; crt.sh is in ct/)
 │   ├── permute/                # -permute candidate generation
 │   ├── ptrpass/                # -ptr: reverse lookups of found addresses, shared with pkg/subenum
 │   ├── report/                 # Run-quality report built from finished scans

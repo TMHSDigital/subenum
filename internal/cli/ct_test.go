@@ -237,6 +237,56 @@ func TestE2ECertSpotter(t *testing.T) {
 	}
 }
 
+// TestE2EOTX covers #489: -sources otx reads OTX's passive DNS, its names
+// are candidates whose results name it, and a refusal is the source's error
+// with the key hint while the scan goes on.
+func TestE2EOTX(t *testing.T) {
+	t.Parallel()
+	srv := dnstest.Start(t, func(q dnstest.Query) dnstest.Reply {
+		switch q.Name {
+		case "www.example.com", "intranet.example.com":
+			if q.Type == dnsmessage.TypeA {
+				return dnstest.Reply{A: []string{"192.0.2.10"}}
+			}
+			return dnstest.Reply{}
+		}
+		return dnstest.NXDomain
+	})
+	otx := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"passive_dns":[{"hostname":"intranet.example.com"},{"hostname":"gone.example.com"}],"count":2}`))
+	}))
+	defer otx.Close()
+	refused := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusForbidden)
+	}))
+	defer refused.Close()
+
+	wl := writeFile(t, "wl.txt", "www\n")
+	stats := filepath.Join(t.TempDir(), "run.json")
+	code, out := runCLIWith(t, runArgs{sourceURLs: map[string]string{"otx": otx.URL + "/"},
+		args: append(localArgs("-sources", "otx", "-format", "jsonl", "-dns-server", srv.Addr, "-type", "A", "-progress=false", "-stats", stats, "-w", wl), "example.com")})
+	if code != 0 || !strings.Contains(out, `"subdomain":"intranet.example.com"`) || !strings.Contains(out, `"sources":["otx"]`) {
+		t.Fatalf("exit %d, results %q: want intranet.example.com proposed by otx", code, out)
+	}
+	var s output.Summary
+	data, err := os.ReadFile(stats)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(data, &s); err != nil {
+		t.Fatal(err)
+	}
+	if src := s.Targets[0].Sources; len(src) != 1 || src[0] != (output.SourceSummary{Name: "otx", Names: 2, Found: 1}) {
+		t.Errorf("report sources = %+v, want otx 2 (1 found)", src)
+	}
+
+	code, out = runCLIMergedWith(t, runArgs{sourceURLs: map[string]string{"otx": refused.URL + "/"},
+		args: append(localArgs("-sources", "otx", "-dns-server", srv.Addr, "-type", "A", "-progress=false", "-w", wl), "example.com")})
+	if code != 0 || !strings.Contains(out, "www.example.com") || !strings.Contains(out, "OTX_API_KEY") {
+		t.Errorf("OTX refusing: exit %d\n%s\nwant the scan to go on and the key hint", code, out)
+	}
+}
+
 // TestE2ELabRefusesSources: passive sources reach external services, so lab
 // mode refuses them, and simulation ignores them with a note.
 func TestE2ELabRefusesSources(t *testing.T) {

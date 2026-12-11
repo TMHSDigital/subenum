@@ -161,7 +161,7 @@
       "required": ["name", "names", "found"],
       "additionalProperties": true,
       "properties": {
-        "name": { "type": "string", "enum": ["ct", "wayback", "certspotter"] },
+        "name": { "type": "string", "enum": ["ct", "wayback", "certspotter", "otx"] },
         "names": { "type": "integer", "minimum": 0, "description": "Names it added as candidates and -permute seeds." },
         "found": { "type": "integer", "minimum": 0, "description": "Results it had proposed, whoever else did too." },
         "error": { "type": "string", "description": "Why its lookup failed; the scan went on without it. Absent otherwise." },

@@ -171,8 +171,8 @@ type Config struct {
 	RetryInconclusive bool
 
 	// Sources propose extra candidates before the scan, such as
-	// CertificateTransparency(), WaybackMachine(), CertSpotter() and
-	// ZoneTransfer(): their
+	// CertificateTransparency(), WaybackMachine(), CertSpotter(), OTX()
+	// and ZoneTransfer(): their
 	// names are added after Words and looked up like any other, so a stale
 	// name is never reported. Each is asked once; one that fails sends a KindNotice event
 	// with NoticeSource and the scan goes on without it. Ignored when
@@ -278,7 +278,7 @@ type Result struct {
 	// otherwise "wordlist" for Words
 	// (and, with Recursive, an entry below a found name), and each of
 	// Config.Sources that returned it. A source is named by its Name()
-	// string method when it has one ("ct", "wayback" and "certspotter" for
+	// string method when it has one ("ct", "wayback", "certspotter" and "otx" for
 	// the built-in ones), else as "Sources[i]", its index in Config.Sources. Several
 	// sources are listed in the order of Config.Sources, after "wordlist".
 	Sources []string
