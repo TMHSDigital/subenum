@@ -272,8 +272,10 @@ runs:
         # -d '' reads past newlines, so every line of an "args: |" block counts;
         # read then returns 1 at the end of input.
         read -r -d '' -a extra <<< "$ARGS" || true
-        if [ -n "$DOMAINS_FILE" ]; then target=(-dL "$DOMAINS_FILE"); else target=("$DOMAIN"); fi
+        if [ -n "$DOMAINS_FILE" ]; then target=(-dL "$DOMAINS_FILE"); else target=(-- "$DOMAIN"); fi
         if [ -z "$DOMAIN" ] && [ -z "$DOMAINS_FILE" ]; then echo "::error::set domain or domains-file"; exit 2; fi
+        # The domain is a name, never a flag: -- ends the flags before it.
+        case "$DOMAIN" in -*) echo "::error::domain must be a domain name; got a value starting with -"; exit 2;; esac
         # A misspelled or empty fail-on would turn the gate off without a word.
         case "$FAIL_ON" in
           unreliable | degraded | never) ;;
