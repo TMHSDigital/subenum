@@ -442,6 +442,15 @@ func TestTUIOptionsFromFlags(t *testing.T) {
 		}
 	}
 
+	// -dL fills Domain in its @file form, and -hosts fills Hosts File
+	// (#531).
+	f, pos, fs, _ = parseFlagsWith([]string{"-tui", "-dL", "scope.txt", "-hosts", "hosts.txt"}, d.apply, nil)
+	stderr.Reset()
+	opts = tuiOptions(f, fs, pos, d, diag)
+	if opts.Domain != "@scope.txt" || opts.Settings["hosts"] != "hosts.txt" || stderr.Len() != 0 {
+		t.Errorf("-dL and -hosts: Domain %q, Settings %v, stderr %q", opts.Domain, opts.Settings, stderr.String())
+	}
+
 	// A built-in scenario fills the Lab Scenario field by its full name, and
 	// the TUI can serve it (#528).
 	f, pos, fs, _ = parseFlagsWith([]string{"-tui", "-simulate-zone", "lab1"}, d.apply, nil)

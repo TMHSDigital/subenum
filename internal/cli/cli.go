@@ -423,9 +423,6 @@ func validateArgs(f cliFlags, positionals []string, fs *flag.FlagSet, out *outpu
 		case f.recursive:
 			out.Error("-recursive cannot be used with -hosts: it scans a wordlist under each name found, and -hosts has none")
 			return false
-		case f.tui:
-			out.Error("-hosts is not available in the TUI")
-			return false
 		}
 	}
 	return true

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"math/rand/v2"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -77,6 +78,12 @@ type Model struct {
 	// labStop shuts down the running lab's local server once its scan is
 	// left; nil outside a lab (#528).
 	labStop func()
+
+	// Several targets (#531): ti is the one scanning, doneTargets the
+	// summaries of those before it, anyFailed whether one of them failed.
+	ti          int
+	doneTargets []output.TargetSummary
+	anyFailed   bool
 }
 
 // Options configure the TUI.
@@ -158,7 +165,7 @@ func (m *Model) stopLab() {
 
 // exitCode maps the final model to the process exit code.
 func exitCode(final tea.Model) int {
-	if m, ok := final.(Model); ok && (m.scanView.failed() || m.scanView.outputErr) {
+	if m, ok := final.(Model); ok && (m.scanView.failed() || m.scanView.outputErr || m.anyFailed) {
 		return 1
 	}
 	return 0
@@ -371,6 +378,16 @@ func loadWordlist(vals formValues, o Options) (entries []string, skipped int, er
 	switch {
 	case vals.noWordlist:
 		return nil, 0, nil // only the names the other fields add (#527)
+	case vals.hosts != "":
+		// Full host names, each looked up under the target it is under,
+		// as -hosts does (#531).
+		if err := wordlist.EachLineOf(vals.hosts, pr.Add); err != nil {
+			return nil, 0, err
+		}
+		p := pr.Prepared()
+		p.LimitTo(vals.targets)
+		entries, _, skipped = p.For(vals.Domain)
+		return entries, skipped, nil
 	case vals.wordlist != "":
 		err = wordlist.EachLineOf(vals.wordlist, pr.Add)
 	case vals.lab != "":
@@ -408,7 +425,7 @@ func loadPool(vals formValues) (*dns.Pool, error) {
 }
 
 func (m Model) beginScan(loaded wordlistLoadedMsg) (tea.Model, tea.Cmd) {
-	vals, entries, skipped, pool := loaded.cfg, loaded.entries, loaded.skipped, loaded.pool
+	vals := loaded.cfg
 	// Create the context up front so cancel is always assigned to the model
 	// before any early return. This satisfies static analysis tools that
 	// require the cancellation function to be demonstrably reachable.
@@ -430,14 +447,34 @@ func (m Model) beginScan(loaded wordlistLoadedMsg) (tea.Model, tea.Cmd) {
 		m.outFile = f
 		m.out = newFileWriter(f, vals, vals.format, seed, started)
 	}
-	m.vals, m.seed, m.started, m.final = vals, seed, started, scan.Event{}
+	m.seed, m.started = seed, started
+	m.doneTargets, m.ti, m.anyFailed = nil, 0, false
+	return m.startTarget(ctx, loaded)
+}
+
+// startTarget scans one target of the run (#531): the first from
+// beginScan, each later one when the one before it has ended. The results
+// file, the seed and the start time are the run's.
+func (m Model) startTarget(ctx context.Context, loaded wordlistLoadedMsg) (tea.Model, tea.Cmd) {
+	vals, entries, skipped, pool := loaded.cfg, loaded.entries, loaded.skipped, loaded.pool
+	seed := m.seed
+	m.vals, m.final = vals, scan.Event{}
 	m.lookups, m.cands, m.foundBy = loaded.lookups, loaded.cands, map[string]int{}
 	m.entries, m.extra, m.names, m.pool, m.deadline, m.zone = entries, loaded.extra, nil, pool, time.Time{}, loaded.zone
 
 	m.state = stateScan
 	m.labStop = loaded.labStop
+	prev := m.scanView
 	m.scanView = newScanViewModel(m.width, m.height, vals.Simulate)
 	m.scanView.lab = vals.lab
+	if len(vals.targets) > 1 {
+		// Several targets (#531): the results so far stay on screen, and
+		// the header names the one scanning.
+		m.scanView.target = fmt.Sprintf("%s (%d of %d)", vals.Domain, m.ti+1, len(vals.targets))
+		if m.ti > 0 {
+			m.scanView.carryResults(prev)
+		}
+	}
 	if vals.lab != "" {
 		m.scanView.addMessage(labBanner(vals.lab))
 	}
@@ -543,6 +580,7 @@ func newFileWriter(f *output.File, vals formValues, format output.Format, seed u
 	// The CLI's options, seen dates and sources column included (#520).
 	w.Configure(output.ScanResultOptions(output.ScanFile{
 		Types: vals.Types, Seed: seed, Live: !vals.Simulate && vals.lab == "", At: started,
+		MultiTarget: len(vals.targets) > 1,
 	}))
 	return w
 }
@@ -576,6 +614,15 @@ func (m Model) updateScan(msg tea.Msg) (tea.Model, tea.Cmd) {
 			// instead of relabelling a completed scan as "Aborted" (#43).
 			if m.scanView.done {
 				return m, tea.Quit
+			}
+			if m.loadCancel != nil {
+				// The next target is still loading (#531): stop there, and
+				// finish the run with the targets already scanned.
+				m.loadCancel()
+				m.loadCancel = nil
+				m.scanView.aborted = true
+				m.finishRun()
+				return m, nil
 			}
 			if m.cancel != nil {
 				m.cancel()
@@ -617,6 +664,9 @@ func (m Model) updateScan(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.width = msg.Width
 		m.height = msg.Height
 
+	case wordlistLoadedMsg:
+		return m.targetLoaded(msg)
+
 	case permutationReadyMsg:
 		return m.beginPermutation(msg)
 
@@ -648,7 +698,17 @@ func (m Model) updateScan(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// The scan stopped before testing candidates (an early error such as a
 		// wildcard zone without Force, #99): close the file without finalizing,
 		// mirroring the CLI, which skips Finish so no empty JSON array is written.
+		if m.moreTargets() {
+			// The run goes on with the next target, as -dL does (#531).
+			next, cmd := m.nextTarget(ev.Event)
+			return next, tea.Batch(svCmd, cmd)
+		}
 		m.final = ev.Event
+		if len(m.doneTargets) > 0 {
+			// Earlier targets wrote results: the file is finished with them.
+			m.finishOutput(ev.Event)
+			return m, svCmd
+		}
 		m.reportOutputErr(m.finalizeOutput(false))
 		// The CLI writes its -stats file for a run that stopped early too.
 		m.writeStats(m.summary(ev.Event))
@@ -659,6 +719,10 @@ func (m Model) updateScan(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// array and flush CSV and partial results. A JSONL file ends with the
 		// run-quality summary, as the CLI's does (#118). A permutation pass
 		// that stopped early still leaves the main pass's results to write.
+		if m.moreTargets() {
+			next, cmd := m.nextTarget(ev.Event)
+			return next, tea.Batch(svCmd, cmd)
+		}
 		m.finishOutput(ev.Event)
 		return m, svCmd
 	case ev.Kind == scan.EventResult:
@@ -674,6 +738,7 @@ func (m Model) updateScan(msg tea.Msg) (tea.Model, tea.Cmd) {
 // permutation pass (#274).
 func (m *Model) record(r scan.Result, followed bool) {
 	res := output.Result{Result: r}
+	res.Target = m.vals.Domain // the target column, as the CLI's results carry (#531)
 	switch stage := m.scanView.stage; {
 	case followed:
 		res.Sources = candidates.FromRecords // a found name's record named it (#432, #494)
@@ -769,6 +834,9 @@ func (m Model) afterPermutation() (tea.Model, tea.Cmd) {
 		sv.stage = stagePTR
 		return m, m.startPTR()
 	}
+	if m.moreTargets() {
+		return m.nextTarget(*sv.main)
+	}
 	sv.done = true
 	m.finishOutput(*sv.main)
 	return m, nil
@@ -824,6 +892,9 @@ func (m Model) beginPTR(msg ptrReadyMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	end := func() (tea.Model, tea.Cmd) {
+		if m.moreTargets() {
+			return m.nextTarget(*sv.main)
+		}
 		sv.done = true
 		m.finishOutput(*sv.main)
 		return m, nil
@@ -1010,6 +1081,20 @@ func (m *Model) finalizeOutput(finish bool) error {
 
 // summary builds the run-quality report for the finished scan.
 func (m *Model) summary(final scan.Event) output.Summary {
+	targets := append(slices.Clone(m.doneTargets), m.summaryTarget(final))
+	// As the CLI's, with the resolver pool's accounting (#367).
+	return report.Build(report.Run{
+		Version:   m.opts.Version,
+		Started:   m.started,
+		Simulated: m.vals.Simulate,
+		Seed:      m.seed,
+		Resolver:  dns.DisplayServer(m.vals.DNSServer),
+		RateLimit: m.vals.Rate,
+	}, targets, m.pool, time.Since(m.started))
+}
+
+// summaryTarget is the scanning target's part of the run-quality report.
+func (m *Model) summaryTarget(final scan.Event) output.TargetSummary {
 	status := report.StatusOK
 	switch {
 	case m.scanView.failed():
@@ -1030,15 +1115,89 @@ func (m *Model) summary(final scan.Event) output.Summary {
 	m.scanView.ptrp.summarize(&t, m.scanView.aborted, m.scanView.errText)
 	t.PTRFound = m.foundBy[candidates.PTR]
 	t.RecordsFound = m.foundBy[candidates.Records]
-	// As the CLI's, with the resolver pool's accounting (#367).
-	return report.Build(report.Run{
+	return t
+}
+
+// moreTargets reports whether the run goes on to another target after the
+// one scanning: there is one, and the user did not stop the scan (#531).
+func (m *Model) moreTargets() bool {
+	return m.ti+1 < len(m.vals.targets) && !m.scanView.aborted
+}
+
+// nextTarget records the target that ended, with final as its last event,
+// and loads the next one; startTarget runs when it is loaded (#531).
+func (m Model) nextTarget(final scan.Event) (tea.Model, tea.Cmd) {
+	m.doneTargets = append(m.doneTargets, m.summaryTarget(final))
+	m.anyFailed = m.anyFailed || m.scanView.failed()
+	m.ti++
+	vals := m.vals
+	vals.Domain = vals.targets[m.ti]
+	m.vals = vals
+	m.scanView.addMessage(dimStyle.Render(fmt.Sprintf("Next target: %s (%d of %d)", vals.Domain, m.ti+1, len(vals.targets))))
+	ctx, cancel := context.WithCancel(context.Background())
+	m.loadCancel = cancel
+	return m, loadWordlistCmd(ctx, vals, m.opts)
+}
+
+// targetLoaded starts the next target once its wordlist, sources and zone
+// are in. One that cannot start is recorded as failed, and the run goes on
+// to the one after it, as -dL does (#531).
+func (m Model) targetLoaded(msg wordlistLoadedMsg) (tea.Model, tea.Cmd) {
+	if m.loadCancel == nil || msg.ctx != nil && msg.ctx.Err() != nil {
+		return m, nil // no target is loading: a stale load
+	}
+	m.loadCancel()
+	m.loadCancel = nil
+	reason := ""
+	switch {
+	case msg.err != nil:
+		reason = "cannot read the wordlist or hosts file: " + msg.err.Error()
+	case msg.poolErr != nil:
+		reason = msg.poolErr.Error()
+	case len(msg.entries)+len(msg.extra) == 0:
+		reason = "no names to test under this target"
+	}
+	if reason == "" {
+		ctx, cancel := context.WithCancel(context.Background())
+		if m.cancel != nil {
+			m.cancel()
+		}
+		m.cancel = cancel
+		return m.startTarget(ctx, msg)
+	}
+	m.scanView.addMessage(errorStyle.Render(fmt.Sprintf("✗ %s: %s", msg.cfg.Domain, reason)))
+	m.doneTargets = append(m.doneTargets, report.Target(msg.cfg.Domain, report.StatusFailed, reason, false, scan.Event{}, settingLabel))
+	m.anyFailed = true
+	if m.ti+1 < len(m.vals.targets) {
+		m.ti++
+		vals := m.vals
+		vals.Domain = vals.targets[m.ti]
+		m.vals = vals
+		ctx, cancel := context.WithCancel(context.Background())
+		m.loadCancel = cancel
+		return m, loadWordlistCmd(ctx, vals, m.opts)
+	}
+	m.finishRun()
+	return m, nil
+}
+
+// finishRun ends a run whose last target never started its scan: the
+// results file and the report hold the targets before it (#531).
+func (m *Model) finishRun() {
+	m.scanView.done = true
+	summary := report.Build(report.Run{
 		Version:   m.opts.Version,
 		Started:   m.started,
 		Simulated: m.vals.Simulate,
 		Seed:      m.seed,
 		Resolver:  dns.DisplayServer(m.vals.DNSServer),
 		RateLimit: m.vals.Rate,
-	}, []output.TargetSummary{t}, m.pool, time.Since(m.started))
+	}, m.doneTargets, m.pool, time.Since(m.started))
+	if m.out != nil {
+		m.out.Summary(summary)
+	}
+	m.reportOutputErr(m.finalizeOutput(true))
+	m.writeStats(summary)
 }
 
 // reportOutputErr surfaces an output-file failure in the scan view.

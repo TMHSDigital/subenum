@@ -82,6 +82,7 @@ type scanViewModel struct {
 	height       int
 	simMode      bool
 	lab          string // the lab scenario scanned, "" outside a lab (#528)
+	target       string // with several targets, the one scanning and where in the list (#531)
 	seed         uint64 // simulation seed, shown so a TUI run can be reproduced
 
 	// v shows each result's records under its line; on the finished screen
@@ -517,6 +518,9 @@ func (m scanViewModel) View() string {
 			stage = " - PTR pass"
 		}
 	}
+	if m.target != "" {
+		stage = " - " + m.target + stage
+	}
 	b.WriteString(headerStyle.Render(fmt.Sprintf("Scanning [%s mode]%s", mode, stage)) + "\n\n")
 
 	// Extra messages (wildcard, errors), capped so the layout cannot overflow.
@@ -684,4 +688,13 @@ type wordlistLoadedMsg struct {
 	// (#528). labErr says why it could not start.
 	labStop func()
 	labErr  error
+}
+
+// carryResults keeps an earlier target's results on screen and in what s
+// saves, when the run goes on to the next target (#531).
+func (m *scanViewModel) carryResults(prev scanViewModel) {
+	m.results, m.dropped = prev.results, prev.dropped
+	m.records = prev.records
+	m.dirty = true
+	m.refresh()
 }

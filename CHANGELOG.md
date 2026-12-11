@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- The TUI scans several targets: its Domain field takes a comma-separated list or `@file` (and `-tui -dL` fills it in), scanned in turn into one results file and report; a new Hosts File field is `-hosts` (#531).
 - `-config <file>` reads flag defaults from that file for one run, instead of `$SUBENUM_CONFIG` or the per-user config file; the file must exist, the command line still overrides it, and `-print-config` names it (#531).
 - A DNS-over-HTTPS resolver is reached through `HTTPS_PROXY` (unless `NO_PROXY` names it), as the passive sources already were, and the run names the proxy by scheme and host (#531).
 - `-nsec3-collect` gathers the NSEC3 chain of a zone signed with NSEC3 without asking for a real name, hashes every candidate with the zone's parameters, and tests the ones the chain holds first, with `nsec3` among their sources. With a complete chain and no opt-out, `-permute` tests only the variants the chain holds. Its queries are paced by `-rate`, capped at the `-max-queries` number on their own and stopped by `-max-duration`; a zone with more than 100 extra iterations is not collected. A zone hashed with no iterations and no salt is reported, and `-stats` gives each target's `nsec3` (#477).

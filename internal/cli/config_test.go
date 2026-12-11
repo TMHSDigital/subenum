@@ -422,7 +422,7 @@ var tuiOmittedFlags = map[string]bool{
 	"sarif": true, "exclude-file": true, "ct": true, "seeds": true, "state": true,
 	"diff": true, "diff-records": true, "dL": true, "seed": true, "resume": true, "log-format": true,
 	"inconclusive": true, "takeover-providers": true, "takeover-providers-only": true,
-	"hosts": true, "recursive-w": true,
+	"recursive-w":  true,
 	"permute-only": true, "permute-w": true,
 }
 

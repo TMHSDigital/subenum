@@ -43,7 +43,9 @@ func filledForm(t *testing.T) formModel {
 			m.toggles[f] = f != fieldNoWordlist
 			continue
 		}
-		if spec.kind == choiceField {
+		if spec.kind == choiceField || f == fieldHosts {
+			// Hosts File cannot be used with a Wordlist file;
+			// TestHostsAndTargetsFields covers it (#531).
 			continue
 		}
 		v, ok := texts[f]

@@ -386,10 +386,11 @@ func TestFormViewRows(t *testing.T) {
 		}
 	}
 	want := []string{
-		"▸ Domain*:            > e.g. example.com",
+		"▸ Domain*:            > e.g. example.com, a,b list or @domains.txt",
 		"  Lab Scenario:       none",
 		"  Wordlist:           > empty = bundled top-5000 list",
 		"  No Wordlist:        OFF",
+		"  Hosts File:         > optional, full host names instead of a wordlist",
 		"  Sources:            > optional, ct,wayback,certspotter",
 		"  Simulate:           OFF",
 		"  Hit Rate (%):         (enable Simulate)",

@@ -259,6 +259,7 @@ func tuiOptions(f cliFlags, fs *flag.FlagSet, positionals []string, defaults *de
 		switch {
 		case fl.Name == "tui", fl.Name == "ct": // -ct goes to Sources, below
 		case fl.Name == "exclude-file": // read into Exclude, below
+		case fl.Name == "dL": // the Domain field's @file form, below (#531)
 		case wired[fl.Name]:
 			settings[fl.Name] = fl.Value.String()
 		default:
@@ -306,6 +307,14 @@ func tuiOptions(f cliFlags, fs *flag.FlagSet, positionals []string, defaults *de
 		}
 		if len(f.outputs.specs) > 1 {
 			warn("the TUI takes one output file; using %s", path)
+		}
+	}
+	if f.domainList != "" {
+		// -dL is the Domain field's @file form (#531).
+		if f.domainList == wordlist.Stdin {
+			warn("the TUI cannot read -dL from standard input; ignored")
+		} else {
+			opts.Domain = "@" + f.domainList
 		}
 	}
 	if len(positionals) > 0 {

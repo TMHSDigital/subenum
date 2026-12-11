@@ -29,6 +29,7 @@ const (
 	fieldLab    // -simulate-zone: a built-in lab scenario, or none (#528)
 	fieldWordlist
 	fieldNoWordlist // -no-wordlist: test only the names the other fields add (#527)
+	fieldHosts      // -hosts: full host names to resolve instead of a wordlist (#531)
 	fieldSources    // -sources passive sources (#274)
 	fieldSimulate
 	fieldHitRate // only reachable when Simulate is ON
@@ -103,12 +104,14 @@ type formField struct {
 
 // formFields is indexed by the field constants.
 var formFields = [fieldCount]formField{
-	fieldDomain: {label: "Domain*", kind: textField, placeholder: "e.g. example.com",
+	fieldDomain: {label: "Domain*", kind: textField, placeholder: "e.g. example.com, a,b list or @domains.txt",
 		saved: func(c *savedConfig) any { return &c.Domain }},
 	fieldLab: {label: "Lab Scenario", flag: "simulate-zone", kind: choiceField,
 		saved: func(c *savedConfig) any { return &c.Lab }},
 	fieldWordlist: {label: "Wordlist", flag: "w", kind: textField, placeholder: "empty = bundled top-5000 list",
 		saved: func(c *savedConfig) any { return &c.Wordlist }},
+	fieldHosts: {label: "Hosts File", flag: "hosts", kind: textField, placeholder: "optional, full host names instead of a wordlist",
+		saved: func(c *savedConfig) any { return &c.Hosts }},
 	fieldNoWordlist: {label: "No Wordlist", flag: "no-wordlist", kind: toggleField,
 		saved: func(c *savedConfig) any { return &c.NoWordlist }},
 	fieldSources: {label: "Sources", flag: "sources", kind: textField, placeholder: "optional, " + strings.Join(passive.Known, ","),
@@ -646,18 +649,25 @@ func (m *formModel) validate() (formValues, string) {
 		return formValues{}, fmt.Sprintf("%s: %q is not a built-in scenario; choose one with space", formFields[fieldLab].name(), lab)
 	}
 	domain := labDomain
+	targets := []string{labDomain}
 	if lab == "" {
 		rawDomain := strings.TrimSpace(text(fieldDomain))
 		if rawDomain == "" {
 			return formValues{}, "Domain is required"
 		}
-		// Same normalization as the CLI, so a pasted URL or Example.COM.
-		// scans (and saves) the same canonical domain (#54).
-		var err error
-		if domain, _, err = validate.NormalizeDomain(rawDomain); err != nil {
-			return formValues{}, err.Error()
+		// One domain, a comma-separated list, or @file with one per line,
+		// as -dL (#531). Same normalization as the CLI, so a pasted URL or
+		// Example.COM. scans (and saves) the same canonical domain (#54).
+		var errStr string
+		if targets, errStr = formTargets(rawDomain); errStr != "" {
+			return formValues{}, errStr
 		}
-		keep(fieldDomain, domain)
+		domain = targets[0]
+		if strings.HasPrefix(rawDomain, "@") {
+			keep(fieldDomain, "@"+expandHome(strings.TrimSpace(rawDomain[1:])))
+		} else {
+			keep(fieldDomain, strings.Join(targets, ","))
+		}
 	}
 	// An empty Wordlist field scans with the bundled list, the way a missing
 	// -w does on the command line (#288).
@@ -775,6 +785,23 @@ func (m *formModel) validate() (formValues, string) {
 	// As -no-wordlist: the names the other fields add are the only
 	// candidates, so one of them is needed, and a wordlist file or a
 	// recursion over the wordlist contradicts it (#527).
+	// As -hosts: the file's names are the candidates, each looked up under
+	// the target it is under (#531).
+	hosts := path(fieldHosts)
+	if hosts != "" {
+		switch {
+		case hosts == wordlist.Stdin:
+			return formValues{}, "Hosts File from standard input (-) is not supported in the TUI; enter a file path"
+		case wl != "":
+			return formValues{}, "use either a Wordlist or a Hosts File, not both"
+		case m.toggles[fieldNoWordlist]:
+			return formValues{}, "No Wordlist cannot be used with a Hosts File: the file names the hosts to look up"
+		case m.toggles[fieldRecursive]:
+			return formValues{}, "Recursive cannot be used with a Hosts File: it scans a wordlist under each name found"
+		case lab != "":
+			return formValues{}, "a Hosts File cannot be used with a Lab Scenario, which brings its own names"
+		}
+	}
 	if m.toggles[fieldNoWordlist] {
 		switch {
 		case wl != "":
@@ -830,6 +857,8 @@ func (m *formModel) validate() (formValues, string) {
 		wordlist:   wl,
 		lab:        lab,
 		noWordlist: m.toggles[fieldNoWordlist],
+		hosts:      hosts,
+		targets:    targets,
 		sources:    sources,
 		resolvers:  resolvers,
 		permute:    m.toggles[fieldPermute],
@@ -868,6 +897,8 @@ type formValues struct {
 	scan.Options
 	wordlist   string
 	lab        string   // the built-in lab scenario to serve and scan, or "" (#528)
+	hosts      string   // -hosts file: full host names instead of a wordlist (#531)
+	targets    []string // the domains to scan, in order; Domain is the one scanning (#531)
 	noWordlist bool     // test only the names sources, zone queries and service names add (#527)
 	sources    []string // passive sources asked before the scan, in passive.Known order
 	resolvers  string   // resolver pool file; "" means the single DNS server
@@ -885,3 +916,42 @@ type formValues struct {
 // zoneLookup reports whether the scan starts by asking the domain's name
 // servers: for a zone transfer, an NSEC walk or both (#418).
 func (v formValues) zoneLookup() bool { return v.axfr || v.nsecWalk }
+
+// formTargets reads the Domain field: one domain, a comma-separated list,
+// or "@file" naming a file of domains, one per line (# comments allowed),
+// as -dL (#531). Each is normalized as the command line does; duplicates
+// are dropped, the order kept. errStr says what is wrong, naming the entry.
+func formTargets(raw string) (targets []string, errStr string) {
+	var items []string
+	if file, ok := strings.CutPrefix(raw, "@"); ok {
+		file = expandHome(strings.TrimSpace(file))
+		if file == "" || file == wordlist.Stdin {
+			return nil, "@file needs a file path: the TUI cannot read domains from standard input"
+		}
+		if err := wordlist.EachLineOf(file, func(line string) {
+			if line = strings.TrimSpace(line); line != "" && !strings.HasPrefix(line, "#") {
+				items = append(items, line)
+			}
+		}); err != nil {
+			return nil, "reading the domains file: " + err.Error()
+		}
+	} else {
+		items = strings.Split(raw, ",")
+	}
+	for _, item := range items {
+		if item = strings.TrimSpace(item); item == "" {
+			continue
+		}
+		d, _, err := validate.NormalizeDomain(item)
+		if err != nil {
+			return nil, fmt.Sprintf("Domain %q: %v", item, err)
+		}
+		if !slices.Contains(targets, d) {
+			targets = append(targets, d)
+		}
+	}
+	if len(targets) == 0 {
+		return nil, "Domain is required"
+	}
+	return targets, ""
+}
