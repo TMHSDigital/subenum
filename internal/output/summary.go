@@ -141,10 +141,13 @@ type TargetSummary struct {
 	Wildcard    bool   `json:"wildcard"`
 	// Lab scores a -simulate-zone run against the names the scenario
 	// defines (#529); absent outside a lab and with -lab-score=false.
-	Lab         *labzone.Score `json:"lab,omitempty"`
-	Fingerprint []dns.Record   `json:"wildcard_fingerprint,omitempty"`
-	Verdict     string         `json:"verdict"`
-	Reason      string         `json:"reason"`
+	Lab *labzone.Score `json:"lab,omitempty"`
+	// NSEC3 is what -nsec3-collect gathered of the zone's NSEC3 chain
+	// (#477); absent without it.
+	NSEC3       *NSEC3Summary `json:"nsec3,omitempty"`
+	Fingerprint []dns.Record  `json:"wildcard_fingerprint,omitempty"`
+	Verdict     string        `json:"verdict"`
+	Reason      string        `json:"reason"`
 }
 
 // SourceSummary is one passive source's contribution to a target (#193).
@@ -222,4 +225,17 @@ func WriteSummaryFile(path string, s Summary) error {
 		return err
 	}
 	return WriteFile(path, append(data, '\n'))
+}
+
+// NSEC3Summary is a target's -nsec3-collect outcome (#477).
+type NSEC3Summary struct {
+	Hashes     int    `json:"hashes"`            // hashed names gathered from the chain
+	Complete   bool   `json:"complete"`          // the chain closed: Hashes is every name of the zone
+	Matched    int    `json:"matched"`           // candidates whose hash the chain holds, tested first
+	Found      int    `json:"found"`             // of the results, those the chain held
+	Iterations int    `json:"iterations"`        // the zone's extra hash iterations
+	Salt       string `json:"salt,omitempty"`    // the zone's salt, hex; absent for none
+	OptOut     bool   `json:"opt_out,omitempty"` // the zone uses opt-out: unsigned delegations are not in the chain
+	Queries    int64  `json:"queries"`           // queries the collection sent
+	Stop       string `json:"stop,omitempty"`    // why it stopped before the chain closed, or did not run
 }

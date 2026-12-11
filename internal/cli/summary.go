@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"encoding/hex"
 	"time"
 
 	"github.com/TMHSDigital/subenum/internal/candidates"
@@ -52,6 +53,14 @@ func targetSummary(domain string, status report.Status, res targetResult) output
 		ptrSummary(&t, p, status == report.StatusInterrupted)
 	}
 	t.Lab = res.lab
+	if a := res.axfr; a.chain != nil || a.collectStop != "" {
+		n := &output.NSEC3Summary{Matched: a.matched, Found: res.foundBy[candidates.NSEC3], Stop: a.collectStop}
+		if c := a.chain; c != nil {
+			n.Hashes, n.Complete, n.Queries = len(c.Hashes), c.Complete, c.Queries
+			n.Iterations, n.Salt, n.OptOut = int(c.Params.Iterations), hex.EncodeToString(c.Params.Salt), c.Params.OptOut
+		}
+		t.NSEC3 = n
+	}
 	return t
 }
 

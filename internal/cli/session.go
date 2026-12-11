@@ -451,6 +451,10 @@ func (s *session) announceSimulation() {
 		out.Info("%s", report.SimulationNote("-nsec-walk is", false))
 		f.nsecWalk = false
 	}
+	if f.nsec3Collect {
+		out.Info("%s", report.SimulationNote("-nsec3-collect is", false))
+		f.nsec3Collect = false
+	}
 }
 
 // loadInputs checks a -resume run against its inputs and reads the wordlist
@@ -797,7 +801,7 @@ func (s *session) scanOneTarget(ctx context.Context, i int, target string, la *l
 	// main pass's names only, so a resumed pass rebuilds the same
 	// candidate list, and it resumes from its own position (#107).
 	if s.f.permute && s.passMayFollow(res) {
-		in := permuteInput{target: target, entries: p.entries, extra: p.extra, found: s.cur.log.mainPassNames(), seeds: p.seeds, words: s.permWords, restoredHits: restoredHits,
+		in := permuteInput{target: target, entries: p.entries, extra: p.extra, nsec3: p.axfr.chain, found: s.cur.log.mainPassNames(), seeds: p.seeds, words: s.permWords, restoredHits: restoredHits,
 			wildcard: res.final.WildcardCheck, spent: res.final.Processed}
 		if p.saved != nil {
 			in.prev = p.saved.Permute
@@ -951,11 +955,23 @@ func (s *session) prepareTarget(ctx context.Context, i int, target string, la *l
 	if plan.ServiceNames {
 		out.Info("%s", passive.AddedLine("-srv", len(srvNames()), target, added.ServiceNames))
 	}
+	// -nsec3-collect: the candidates whose hash the zone's chain holds are
+	// tested first, and their results name nsec3 among their sources; no
+	// name is added or skipped (#477).
+	var first []int
+	if s.f.nsec3Collect && p.inScope && p.axfr.chain != nil {
+		entries, extra := cands.Lists()
+		var matched []string
+		first, matched = nsec3Matches(target, entries, extra, p.axfr.chain, scan.Excluder(s.in.excludes))
+		cands.AddUnseeded(candidates.NSEC3, matched)
+		p.axfr.matched = len(first)
+		out.Info("NSEC3 collection: %d of the candidates under %s are in the chain; testing them first", len(first), target)
+	}
 	// The source names stay apart from the wordlist's entries, which every
 	// -dL target shares: joining them would copy the whole list (#365).
 	p.entries, p.extra = cands.Lists()
 	p.seeds = cands.Seeds()
-	p.pass = scanPass{domain: target, entries: p.entries, extra: p.extra, maxQueries: s.f.maxQueries}
+	p.pass = scanPass{domain: target, entries: p.entries, extra: p.extra, maxQueries: s.f.maxQueries, first: first}
 	if s.deepWords != nil {
 		// The name-length limit is the target's, as for -w; a label too
 		// long under a deeper parent fails its lookup like any other.
@@ -976,7 +992,7 @@ func (s *session) restoredTarget(i int, p *targetPlan) (mainSaved *resumePass, r
 		// The report keeps what the finished run found (#315).
 		res := targetResult{done: true, final: mainSaved.event(), sources: p.sources, axfr: p.axfr, foundBy: s.cur.foundBy, permuteOnly: s.f.permuteOnly}
 		if s.f.permute {
-			res.permutation = finishedPermutation(permuteInput{target: target, entries: p.entries, extra: p.extra, found: s.cur.log.mainPassNames(),
+			res.permutation = finishedPermutation(permuteInput{target: target, entries: p.entries, extra: p.extra, nsec3: p.axfr.chain, found: s.cur.log.mainPassNames(),
 				seeds: p.seeds, words: s.permWords, prev: saved.Permute, restoredHits: restoredHits})
 		}
 		s.results[i] = res

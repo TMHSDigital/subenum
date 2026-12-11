@@ -235,6 +235,9 @@ func dryRunNotes(f cliFlags, sources []string, deep *wordlist.Prepared, permWord
 	if f.nsecWalk {
 		notes = append(notes, "-nsec-walk names (a walk of a plain-NSEC zone at scan time, one query per name)")
 	}
+	if f.nsec3Collect {
+		notes = append(notes, "-nsec3-collect queries (an NSEC3 chain gathered at scan time; it adds no names, and orders and narrows the ones tested)")
+	}
 	if (f.permute || f.seedsFile != "") && !f.permuteOnly {
 		notes = append(notes, fmt.Sprintf("the -permute pass (built from what the scan finds: up to %d candidates per name, at most %d per target)", permute.PerSeedFor(permWords), candidates.MaxPermutations))
 	}

@@ -7,7 +7,9 @@
 package dnssecwire
 
 import (
+	"bytes"
 	"crypto/sha1" //nolint:gosec // NSEC3 defines SHA-1 as its only hash (RFC 5155)
+	"encoding/base32"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -177,4 +179,45 @@ func Hash(name string, p NSEC3Params) [sha1.Size]byte {
 		h = sha1.Sum(append(h[:], p.Salt...)) //nolint:gosec // as above
 	}
 	return h
+}
+
+// HashSize is the length of an NSEC3 hash: SHA-1's, the only algorithm
+// defined.
+const HashSize = sha1.Size
+
+// ParseNSEC3 reads an NSEC3 record's data: its parameters and the next
+// hashed owner name. ok is false when the data is malformed or the hash is
+// not HashSize bytes long.
+func ParseNSEC3(data []byte) (p NSEC3Params, next [HashSize]byte, ok bool) {
+	p, ok = ParseNSEC3Params(data)
+	if !ok {
+		return p, next, false
+	}
+	off := 5 + len(p.Salt)
+	if off >= len(data) || int(data[off]) != HashSize || off+1+HashSize > len(data) {
+		return p, next, false
+	}
+	copy(next[:], data[off+1:off+1+HashSize])
+	return p, next, true
+}
+
+// base32Hex is how an NSEC3 owner name spells its hash: the first label,
+// base32hex without padding (RFC 5155 section 3), in either case.
+var base32Hex = base32.HexEncoding.WithPadding(base32.NoPadding)
+
+// OwnerHash reads the hash an NSEC3 owner name's first label spells.
+func OwnerHash(owner string) (h [HashSize]byte, ok bool) {
+	label, _, _ := strings.Cut(owner, ".")
+	b, err := base32Hex.DecodeString(strings.ToUpper(label))
+	if err != nil || len(b) != HashSize {
+		return h, false
+	}
+	copy(h[:], b)
+	return h, true
+}
+
+// EqualParams reports whether p and q hash the same way: algorithm,
+// iterations and salt (the opt-out flag does not change a hash).
+func EqualParams(p, q NSEC3Params) bool {
+	return p.Algorithm == q.Algorithm && p.Iterations == q.Iterations && bytes.Equal(p.Salt, q.Salt)
 }

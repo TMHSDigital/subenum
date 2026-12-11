@@ -179,6 +179,7 @@ type cliFlags struct {
 	permute       bool          // -permute: second pass over permutations of found names
 	seedsFile     string        // -seeds: extra permutation seeds (any results format)
 	permuteOnly   bool          // -permute-only: no main pass, only the -seeds permutations (#376)
+	nsec3Collect  bool          // -nsec3-collect: gather an NSEC3 chain and test the names it holds first (#477)
 	noWordlist    bool          // -no-wordlist: the main pass tests only the names the candidate flags add (#527)
 	permuteWords  wordlistPaths // -permute-w: the words -permute combines with each seed (#376)
 }
@@ -219,6 +220,7 @@ type scanPass struct {
 	flat         bool                // one level deep: -recursive does not apply (#111)
 	retryPrior   []scan.Pending      // names the stopped run left for its retry pass (#315)
 	wildcard     *scan.WildcardCheck // an earlier pass's wildcard check of domain, reused (#464)
+	first        []int               // root indexes to test first: names an NSEC3 chain holds (#477)
 }
 
 // parseFlags parses args (without the program name). Flags may appear before or
@@ -287,6 +289,7 @@ func parseFlagsWith(args []string, applyDefaults func(*flag.FlagSet) error, stde
 	fs.BoolVar(&f.providersOnly, "takeover-providers-only", false, "Use only the -takeover-providers file, not the built-in provider list")
 	fs.BoolVar(&f.permute, "permute", false, "After each scan, scan permutations of the names found (api -> api-dev, dev-api, dev.api, api2, ...)")
 	fs.BoolVar(&f.axfr, "axfr", false, "Try a zone transfer (AXFR) from each of the target's name servers first, and add the names it gives as candidates and -permute seeds; also report a zone that DNSSEC NSEC lets anyone walk")
+	fs.BoolVar(&f.nsec3Collect, "nsec3-collect", false, "When the target's zone is signed with NSEC3, gather its chain of hashed names at its name server first (paced by -rate, at most the -max-queries number of queries, bounded by -max-duration), and test the candidates whose hash it holds before the rest; with a complete chain, -permute tests only the variants it holds")
 	fs.BoolVar(&f.nsecWalk, "nsec-walk", false, "When the target's zone is signed with plain DNSSEC NSEC, list it by walking the NSEC chain at its name server first, and add the names as candidates and -permute seeds; one query per name, paced by -rate and bounded by -max-queries, -max-duration and -exclude")
 	fs.StringVar(&f.sources, "sources", "", "Comma-separated keyless passive sources whose names become candidates and -permute seeds: ct (Certificate Transparency, crt.sh), wayback (Wayback Machine), certspotter (Certificate Transparency, SSLMate Cert Spotter; up to 10 pages, set CERTSPOTTER_API_KEY for a higher quota); one HTTPS request per source and target")
 	fs.BoolVar(&f.ct, "ct", false, "Add names from Certificate Transparency logs (crt.sh, one HTTPS request per target, no API key) as candidates and -permute seeds")
@@ -1105,6 +1108,7 @@ func scanOptions(f cliFlags, in *runtimeInputs, p scanPass, logf dns.Logf) scan.
 			ResumeParents: p.resumeNames,
 			Pool:          in.pool,
 			ZoneServer:    labZoneServer(f),
+			First:         p.first,
 			NoAbort:       f.noAbort,
 			Verbose:       f.verbose,
 			Logf:          logf,
@@ -1260,3 +1264,7 @@ func effectiveAttempts(attempts, retries int, attemptsSrc, retriesSrc string) (n
 func suggestSystemDNS(f cliFlags) bool {
 	return !f.systemDNS && f.dnsServer == DefaultDNSServer
 }
+
+// asksZone reports whether the run asks each target's name servers before
+// its scan: for a zone transfer, an NSEC walk or an NSEC3 collection.
+func (f cliFlags) asksZone() bool { return f.axfr || f.nsecWalk || f.nsec3Collect }

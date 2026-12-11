@@ -85,6 +85,13 @@ type dispatcher struct {
 	// followQueued counts the targets queued in all; past MaxFollowed the
 	// rest are dropped and counted in followDropped.
 	followQueued, followDropped int
+
+	// First (#477): firsts are the root indexes to test before the rest,
+	// fpos the next to admit, and firstDone those already admitted, which
+	// the root expansion passes over when it reaches them.
+	firsts    []int
+	fpos      int
+	firstDone map[int]struct{}
 }
 
 // MaxFollowed bounds the FollowRecords targets one scan queues: a zone
@@ -207,6 +214,14 @@ func newDispatcher(cfg Config, maxDepth int) *dispatcher {
 	}
 	if d.multi != nil {
 		d.visited = make(map[string]struct{})
+	}
+	for _, i := range cfg.First {
+		if i >= start && i < n {
+			d.firsts = append(d.firsts, i)
+		}
+	}
+	if len(d.firsts) > 0 {
+		d.firstDone = make(map[int]struct{}, len(d.firsts))
 	}
 	// Resumed recursive scans re-expand the names found before the
 	// interrupt, whose children may not all have been tested (#73). Run
@@ -380,15 +395,18 @@ func (d *dispatcher) stopAdmitting() {
 		d.skipped += d.remaining - d.followedAhead(nil)
 	case !d.multiLabel:
 		d.countUnbuilt()
-		d.skipped -= d.followedAhead(nil)
+		d.skipped -= d.followedAhead(nil) + d.firstsAhead()
 	case d.cfg.scope.empty():
 		d.countUnbuiltRepeats()
 		// The entries that can begin a repeat were checked one by one.
-		d.skipped -= d.followedAhead(d.repeatPrefixes)
+		d.skipped -= d.followedAhead(d.repeatPrefixes) + d.firstsAhead()
 	default:
 		for _, e := range d.frontier[d.head:] {
 			entries := d.cfg.entriesAt(e.depth)
 			for i := e.next; i < entries.len(); i++ {
+				if _, done := d.firstDone[i]; done && e.depth == 1 {
+					continue // tested first (#477)
+				}
 				entry := entries.at(i)
 				name := entry + "." + e.parent
 				if !d.firstVisit(entry, name, e.depth) || d.followed(name, e.depth) {
@@ -405,6 +423,29 @@ func (d *dispatcher) stopAdmitting() {
 	d.remaining = 0
 	d.capped = true
 	d.frontier, d.head = nil, 0
+}
+
+// firstsAhead counts the First candidates admitted already that the root
+// expansion has yet to reach: a count of the entries left would take them
+// as untested (#477). The CLI leaves names -exclude rules out of First, so
+// each was in scope.
+func (d *dispatcher) firstsAhead() int {
+	if len(d.firstDone) == 0 {
+		return 0
+	}
+	for _, e := range d.frontier[d.head:] {
+		if e.depth != 1 {
+			continue
+		}
+		n := 0
+		for i := range d.firstDone {
+			if i >= e.next {
+				n++
+			}
+		}
+		return n
+	}
+	return 0
 }
 
 // followed reports whether name, a candidate at depth, was already taken as
@@ -608,6 +649,32 @@ func (d *dispatcher) next() (job, bool) {
 		d.admitted++
 		return job{domain: name, depth: d.followedDepth(name), root: -1, followed: true}, true
 	}
+	for d.fpos < len(d.firsts) {
+		if d.cfg.pastDeadline() {
+			d.expired = true
+			d.stopAdmitting()
+			return job{}, false
+		}
+		if d.cfg.MaxQueries > 0 && d.admitted >= d.cfg.MaxQueries {
+			d.stopAdmitting()
+			return job{}, false
+		}
+		i := d.firsts[d.fpos]
+		d.fpos++
+		if _, dup := d.firstDone[i]; dup {
+			continue
+		}
+		d.firstDone[i] = struct{}{}
+		d.remaining--
+		entry := d.cfg.roots().at(i)
+		name := entry + "." + d.cfg.Domain
+		if !d.firstVisit(entry, name, 1) {
+			d.settle(i)
+			continue
+		}
+		d.admitted++
+		return job{domain: name, depth: 1, root: i}, true
+	}
 	for d.head < len(d.frontier) {
 		e := &d.frontier[d.head]
 		entries := d.cfg.entriesAt(e.depth)
@@ -633,6 +700,11 @@ func (d *dispatcher) next() (job, bool) {
 		}
 		entry := entries.at(e.next)
 		e.next++
+		if e.depth == 1 && d.firstDone != nil {
+			if _, done := d.firstDone[e.next-1]; done {
+				continue // tested first (#477)
+			}
+		}
 		d.remaining--
 		name := entry + "." + e.parent
 		root := -1

@@ -30,6 +30,7 @@ type permuteInput struct {
 	spent        int64               // names the target's main pass tested, out of -max-queries (#478)
 	restoredHits int                 // permutation results that run already found
 	wildcard     *scan.WildcardCheck // the main pass's wildcard check, reused (#464)
+	nsec3        *dns.NSEC3Chain     // -nsec3-collect's chain: a complete one narrows the candidates (#477)
 }
 
 // mainPassNames returns the names of a target's results that the main pass
@@ -74,6 +75,7 @@ func finishedPermutation(p permuteInput) *permutationResult {
 	if len(rel) == 0 {
 		return nil
 	}
+	perms, _ = nsec3Narrow(p.target, perms, p.nsec3)
 	res := &permutationResult{seeds: len(rel), candidates: len(perms), found: p.restoredHits}
 	if p.prev != nil {
 		res.pass = targetResult{done: true, final: p.prev.event()}
@@ -94,6 +96,13 @@ func runPermutationPass(ctx context.Context, s *session, p permuteInput) *permut
 	rel, perms, tooLong, capped := passes.Permutations(target, p.found, p.seeds, p.words, p.entries, p.extra)
 	if len(rel) == 0 {
 		return nil
+	}
+	// A complete NSEC3 chain without opt-out lists every name the zone
+	// holds: only the variants it holds can exist (#477).
+	all := len(perms)
+	perms, narrowed := nsec3Narrow(target, perms, p.nsec3)
+	if narrowed {
+		out.Info("Permutation pass for %s: the NSEC3 chain is complete; testing only the %d of %d candidates it holds", target, len(perms), all)
 	}
 	res := &permutationResult{seeds: len(rel), candidates: len(perms), found: p.restoredHits}
 	if len(perms) == 0 {

@@ -122,6 +122,10 @@ type Config struct {
 	// which a front end may not have been allowed to contact (subenum mcp
 	// without -axfr).
 	NoParentChecks bool
+	// First are root indexes (into Entries, then Extra) to test before the
+	// rest, in order: names an NSEC3 chain says exist (#477). Each is
+	// still tested once; out-of-range indexes are ignored.
+	First []int
 
 	// resolveHook, if set, replaces the simulation and live lookups (see resolve).
 	// Tests inject classified outcomes through this field without network I/O.

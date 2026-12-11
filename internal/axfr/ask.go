@@ -1,6 +1,7 @@
 package axfr
 
 import (
+	"strings"
 	"time"
 
 	"github.com/TMHSDigital/subenum/internal/dns"
@@ -14,6 +15,7 @@ import (
 type Ask struct {
 	Transfer bool // ask each name server for a full zone transfer
 	Walk     bool // walk a zone the probe finds signed with plain NSEC
+	Collect  bool // collect the NSEC3 chain of a zone the probe finds signed with NSEC3 (#477)
 
 	Resolver string        // finds the name servers and their addresses
 	Port     string        // the transfers' and the probe's port; "" is 53
@@ -54,6 +56,17 @@ func (a Ask) Options() Options {
 		Skip:       a.Skip,
 		NoTransfer: !a.Transfer,
 	}
+	if a.Collect {
+		// The collection has its own cap, the -max-queries number, as the
+		// walk does (#477).
+		o.Collect = &dns.CollectOptions{
+			Timeout:    a.Timeout,
+			MaxQueries: a.MaxQueries,
+			Limiter:    dns.NewRateLimiter(a.Rate),
+			Deadline:   a.Deadline,
+			Attempts:   a.Attempts,
+		}
+	}
 	if a.Walk {
 		o.Walk = &dns.WalkOptions{
 			Timeout:    a.Timeout,
@@ -72,11 +85,21 @@ func (a Ask) Options() Options {
 // fails: "a zone transfer", "an NSEC walk" or "a zone transfer or an NSEC
 // walk".
 func (a Ask) Without() string {
-	switch {
-	case !a.Transfer:
-		return "an NSEC walk"
-	case a.Walk:
-		return "a zone transfer or an NSEC walk"
+	var parts []string
+	if a.Transfer {
+		parts = append(parts, "a zone transfer")
 	}
-	return "a zone transfer"
+	if a.Walk {
+		parts = append(parts, "an NSEC walk")
+	}
+	if a.Collect {
+		parts = append(parts, "an NSEC3 collection")
+	}
+	switch len(parts) {
+	case 0:
+		return "a zone transfer"
+	case 1:
+		return parts[0]
+	}
+	return strings.Join(parts[:len(parts)-1], ", ") + " or " + parts[len(parts)-1]
 }

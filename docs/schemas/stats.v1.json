@@ -85,6 +85,7 @@
         "unconfirmed": { "type": "integer", "minimum": 0, "description": "-r: pool hits the trusted resolver denied. Absent when 0." },
         "wildcard": { "type": "boolean", "description": "true when the target answers names that do not exist." },
         "wildcard_fingerprint": { "type": "array", "items": { "$ref": "#/$defs/record" }, "description": "The wildcard's answers, which results matching them are filtered by. Absent without a wildcard." },
+        "nsec3": { "$ref": "#/$defs/nsec3", "description": "-nsec3-collect: what was gathered of the zone's NSEC3 chain, or why nothing was. Absent without it." },
         "lab": { "$ref": "#/$defs/lab", "description": "-simulate-zone: the results scored against the names the scenario defines. Absent outside a lab and with -lab-score=false." },
         "verdict": { "$ref": "#/$defs/verdict", "description": "The worse of the main and -permute passes' verdicts." },
         "reason": { "type": "string", "description": "Why the target got its verdict; starts with permutation pass: when that pass decided it." }
@@ -115,6 +116,22 @@
         "missed": { "type": "array", "items": { "$ref": "#/$defs/labName" }, "description": "Defined names the run did not report. Absent when none." },
         "failing": { "type": "array", "items": { "type": "string" }, "description": "Names the scenario makes time out, SERVFAIL or REFUSED, which no run can find. Absent when none." },
         "undefined": { "type": "array", "items": { "type": "string" }, "description": "Results the scenario does not define: false positives. Absent when none." }
+      }
+    },
+    "nsec3": {
+      "type": "object",
+      "required": ["hashes", "complete", "matched", "found", "iterations", "queries"],
+      "additionalProperties": true,
+      "properties": {
+        "hashes": { "type": "integer", "minimum": 0, "description": "Hashed names gathered from the chain." },
+        "complete": { "type": "boolean", "description": "The chain closed: hashes is every name of the zone, empty non-terminals included." },
+        "matched": { "type": "integer", "minimum": 0, "description": "Candidates whose hash the chain holds; they were tested first." },
+        "found": { "type": "integer", "minimum": 0, "description": "Results the chain held." },
+        "iterations": { "type": "integer", "minimum": 0, "description": "The zone's extra hash iterations." },
+        "salt": { "type": "string", "description": "The zone's salt, hex. Absent for none." },
+        "opt_out": { "type": "boolean", "description": "The zone uses opt-out: unsigned delegations are not in the chain. Absent otherwise." },
+        "queries": { "type": "integer", "minimum": 0, "description": "Queries the collection sent, to the zone's name server." },
+        "stop": { "type": "string", "description": "Why the collection stopped before the chain closed, or did not run. Absent otherwise." }
       }
     },
     "labName": {

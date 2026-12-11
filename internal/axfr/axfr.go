@@ -54,6 +54,10 @@ type Options struct {
 	// with plain NSEC, at the address that answered the probe, with these
 	// bounds (#437). Its names are in Result.Walked.
 	Walk *dns.WalkOptions
+	// Collect, when set, gathers the NSEC3 chain of a zone the probe finds
+	// signed with NSEC3, at the address that answered the probe, with these
+	// bounds (#477). Its hashes are in Result.Chain.
+	Collect *dns.CollectOptions
 }
 
 // endpoint is where a request meant for a name server address goes.
@@ -85,6 +89,12 @@ type Result struct {
 	// WalkResume is where a walk that a network failure ended can go on
 	// from, as Options.Walk.After of a later attempt (#482); "" otherwise.
 	WalkResume string
+
+	// Chain is what an NSEC3 collection gathered (#477); nil when it did
+	// not run, and CollectStop then says why. Both are empty unless
+	// Options.Collect is set.
+	Chain       *dns.NSEC3Chain
+	CollectStop string
 }
 
 func logf(f func(string, ...any), format string, args ...any) {
@@ -274,6 +284,14 @@ func Try(ctx context.Context, target string, o Options) Result {
 	if walking {
 		wg.Go(func() { walk = dns.WalkNSEC(ctx, o.endpoint(probed), target, *o.Walk) })
 	}
+	var chain dns.NSEC3Chain
+	collecting := false
+	if o.Collect != nil {
+		res.CollectStop = collectRefusal(res.Denial, res.NSEC3)
+		if collecting = res.CollectStop == ""; collecting {
+			wg.Go(func() { chain = dns.CollectNSEC3(ctx, o.endpoint(probed), target, *res.NSEC3, *o.Collect) })
+		}
+	}
 	wg.Wait()
 	// The names kept over all servers are bounded like one transfer's, so
 	// eight servers cannot add eight times as many candidates.
@@ -308,7 +326,53 @@ func Try(ctx context.Context, target string, o Options) Result {
 	if o.Walk != nil {
 		res.walkReport(o, walking, walk, probedHost, target)
 	}
+	if o.Collect != nil {
+		res.collectReport(o, collecting, chain, probedHost, target)
+	}
 	return res
+}
+
+// collectRefusal says why an NSEC3 collection cannot run on a zone that
+// proves names absent by denial with params, or "" when it can (#477).
+func collectRefusal(denial dns.Denial, params *dns.NSEC3Params) string {
+	switch {
+	case denial == dns.DenialNSEC:
+		return "the zone is signed with plain NSEC, which -nsec-walk lists"
+	case denial == dns.DenialNone:
+		return "the zone is not signed with DNSSEC, so it has no NSEC3 chain"
+	case denial == "":
+		return "no name server answered the DNSSEC probe"
+	case params == nil:
+		return "the probe's NSEC3 record could not be read"
+	case params.Algorithm != 1:
+		return fmt.Sprintf("the zone hashes with algorithm %d, not SHA-1", params.Algorithm)
+	case params.Iterations > dns.MaxNSEC3Iterations:
+		return fmt.Sprintf("the zone asks for %d extra hash iterations, more than %d", params.Iterations, dns.MaxNSEC3Iterations)
+	}
+	return ""
+}
+
+// collectReport records the NSEC3 collection's outcome in r and reports it:
+// what it gathered, or why it did not run (#477).
+func (r *Result) collectReport(o Options, collected bool, c dns.NSEC3Chain, host, target string) {
+	if !collected {
+		logf(o.Info, "-nsec3-collect: not collecting %s: %s", target, r.CollectStop)
+		return
+	}
+	r.Chain, r.CollectStop = &c, c.Stop
+	r.Queries += c.Queries
+	if c.Params.Iterations == 0 && len(c.Params.Salt) == 0 {
+		logf(o.Info, "Zone hashes guessable: %s signs %s with NSEC3 with no extra iterations and no salt, so its hashes can be matched offline against any word list.", host, target)
+	}
+	if !c.Complete {
+		logf(o.Info, "NSEC3 collection: %s's chain for %s stopped after %d queries (%s); matching against the %d hashes collected", host, target, c.Queries, c.Stop, len(c.Hashes))
+		return
+	}
+	note := ""
+	if c.Params.OptOut {
+		note = "; the zone uses opt-out, so unsigned delegations are not among them"
+	}
+	logf(o.Info, "NSEC3 collection: the chain of %s holds %d hashed names, collected from %s in %d queries%s", target, len(c.Hashes), host, c.Queries, note)
 }
 
 // walkReport records the NSEC walk's outcome in r and reports it: what it

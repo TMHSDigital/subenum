@@ -20,6 +20,7 @@ func TestScanOptionsSetsEveryField(t *testing.T) {
 	cliUnmapped := map[string]string{
 		"Resolver":       "scan.Run builds the resolver from DNSServer",
 		"ZoneServer":     "set only in a lab run (-simulate-zone), which cannot be combined with -simulate; TestE2ELabDanglingNS covers it",
+		"First":          "set only from a -nsec3-collect chain, which simulation does not gather; TestE2ENSEC3Collect covers it",
 		"NoParentChecks": "the command line always runs the delegation check -type NS asks for; only subenum mcp turns it off without -axfr (TestMCPScanNSChecksNeedAXFR)",
 	}
 

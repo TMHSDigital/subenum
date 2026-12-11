@@ -18,7 +18,7 @@ subenum has no telemetry, no update check and no account. Everything it sends is
 | `-dns-server tls://...` or `https://...` | The same queries, encrypted | The resolver only |
 | `-r resolvers.txt` | Queries spread over the pool; every hit re-checked on `-dns-server` | Every resolver in the pool sees a share of the names |
 | Takeover checks (`-type` with `CNAME`, `NS`, `SRV` or `HTTPS`) | Lookups of the CNAME, alias, name server and SRV targets, which can be names outside the target | `-dns-server` |
-| `-axfr`, `-nsec-walk`, `NS` parent checks | Transfer requests, NSEC queries and NS referrals | The target's own name servers, directly, not through `-dns-server` |
+| `-axfr`, `-nsec-walk`, `-nsec3-collect`, `NS` parent checks | Transfer requests, NSEC and NSEC3 queries (for random names, not candidates) and NS referrals | The target's own name servers, directly, not through `-dns-server` |
 | `-ct`, `-sources ct` | One HTTPS request naming the target | crt.sh |
 | `-sources wayback` | One HTTPS request naming the target | The Internet Archive (`web.archive.org`) |
 | `-sources certspotter` | Up to 10 HTTPS requests naming the target, with `CERTSPOTTER_API_KEY` as a Bearer token when set | SSLMate Cert Spotter |

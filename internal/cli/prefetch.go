@@ -28,7 +28,7 @@ type targetLookup struct {
 // deferDNS the transfer and walk are left for finishLookup, so a lookahead sends no
 // DNS beside the current target's scan (#461).
 func (s *session) startLookup(ctx context.Context, target string, saved *resumeTarget, deferDNS bool) *targetLookup {
-	l := &targetLookup{done: make(chan struct{}), deferred: deferDNS && (s.f.axfr || s.f.nsecWalk)}
+	l := &targetLookup{done: make(chan struct{}), deferred: deferDNS && s.f.asksZone()}
 	inScope := !scan.TargetOutOfScope(s.in.excludes, target)
 	go func() {
 		defer close(l.done)
@@ -36,7 +36,7 @@ func (s *session) startLookup(ctx context.Context, target string, saved *resumeT
 			return
 		}
 		var transfer sync.WaitGroup
-		if (s.f.axfr || s.f.nsecWalk) && !l.deferred {
+		if s.f.asksZone() && !l.deferred {
 			transfer.Go(func() {
 				l.axfr = zoneTransfer(ctx, s.f, s.in.maxAttempts, s.a.transferPort(), target, saved, l.axfrLines.Info, scan.Excluder(s.in.excludes), s.in.deadline)
 			})
@@ -100,7 +100,7 @@ func (s *session) fetchAhead(la *lookahead, i int) {
 		return
 	}
 	deferDNS := s.f.rate > 0
-	if len(s.in.sources) == 0 && (deferDNS || (!s.f.axfr && !s.f.nsecWalk)) {
+	if len(s.in.sources) == 0 && (deferDNS || !s.f.asksZone()) {
 		return
 	}
 	target := s.targets[i]

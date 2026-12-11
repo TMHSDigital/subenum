@@ -55,6 +55,12 @@ type targetAXFR struct {
 	// other one, so the positions an interrupted scan saved stay put.
 	walkResume string
 	walkedLate []string
+
+	// -nsec3-collect (#477): the chain gathered, why it stopped or did not
+	// run, and how many candidates it holds (filled in by prepareTarget).
+	chain       *dns.NSEC3Chain
+	collectStop string
+	matched     int
 }
 
 // result is a as the library's axfr.Result, for report.Zone (#474).
@@ -90,6 +96,15 @@ func zoneTransfer(ctx context.Context, f cliFlags, attempts int, port, target st
 		if f.nsecWalk && saved.NSECResume != "" && !saved.Done && !saved.MainDone {
 			resumeWalk(ctx, f, attempts, port, target, &res, info, skip, deadline)
 		}
+		if f.nsec3Collect && !saved.Done {
+			// The chain is not saved: a resumed run gathers it again, as
+			// -ptr looks its addresses up again (#477).
+			ask := zoneAsk(f, attempts, port, info, skip, deadline)
+			ask.Transfer, ask.Walk = false, false
+			r := axfr.Try(ctx, target, ask.Options())
+			res.chain, res.collectStop = r.Chain, r.CollectStop
+			res.queries += r.Queries
+		}
 		return res
 	}
 	if saved != nil && saved.Done {
@@ -98,11 +113,15 @@ func zoneTransfer(ctx context.Context, f cliFlags, attempts int, port, target st
 	ask := zoneAsk(f, attempts, port, info, skip, deadline)
 	r := axfr.Try(ctx, target, ask.Options())
 	res := targetAXFR{names: r.Names, allowed: r.Allowed, tried: r.Tried, denial: r.Denial, queries: r.Queries, done: true, err: r.Err,
-		walked: r.Walked, walkStop: r.WalkStop, walkResume: r.WalkResume}
+		walked: r.Walked, walkStop: r.WalkStop, walkResume: r.WalkResume, chain: r.Chain, collectStop: r.CollectStop}
 	if r.Err != "" {
 		flag := "-axfr"
-		if !f.axfr {
+		switch {
+		case f.axfr:
+		case f.nsecWalk:
 			flag = "-nsec-walk"
+		default:
+			flag = "-nsec3-collect"
 		}
 		info("Warning: %s: %s; scanning %s without %s", flag, r.Err, target, ask.Without())
 		return res
@@ -122,6 +141,7 @@ func zoneAsk(f cliFlags, attempts int, port string, info func(string, ...any), s
 	ask := axfr.Ask{
 		Transfer: f.axfr, // -nsec-walk alone asks for no transfer
 		Walk:     f.nsecWalk,
+		Collect:  f.nsec3Collect,
 		Resolver: f.dnsServer,
 		Port:     port,
 		Timeout:  time.Duration(f.timeoutMs) * time.Millisecond,

@@ -24,7 +24,7 @@ var flagTraits = map[string]trait{
 	"exclude-file": traitFile, "follow-records": 0, "force": 0, "format": 0,
 	"hit-rate": 0, "hosts": traitFile, "inconclusive": traitFile, "lab-score": 0,
 	"log-format": 0, "max-duration": traitUnsaved | traitPacing, "max-queries": 0,
-	"no-abort": traitPacing, "no-wordlist": 0, "nsec-walk": 0, "o": traitFile | traitRepeat,
+	"no-abort": traitPacing, "no-wordlist": 0, "nsec-walk": 0, "nsec3-collect": 0, "o": traitFile | traitRepeat,
 	"permute": 0, "permute-only": 0, "permute-w": traitFile | traitRepeat,
 	"print-config": traitNoDefault | traitEnvRefused, "progress": traitUnsaved, "ptr": 0,
 	"r": traitFile, "rate": traitPacing, "rate-per-resolver": traitPacing, "recursive": 0,

@@ -267,6 +267,8 @@ the walk goes to the lab server.
 2. How many queries did the walk take, and why that many?
 3. Copy `examples/labs/lab8-nsec-walk.zone`, change `$DNSSEC nsec` to
    `$DNSSEC nsec3` and run the copy with `-nsec-walk`. What changes?
+   Then run it with `-nsec3-collect` instead: how many names does the
+   chain say the zone has, and which of your words does it hold?
 
 <details markdown="1">
 <summary>Answers</summary>
@@ -281,6 +283,12 @@ the walk goes to the lab server.
    follow: subenum says it is not walking the zone and why, with the zone's
    NSEC3 parameters (the lab uses no extra iterations and no salt), and the
    scan is the wordlist's alone.
+   `-nsec3-collect` gathers the chain's 8 hashes in a few queries for random
+   names: 8 names in the zone, counting the apex and `build-farm`, the
+   empty name above `qa.build-farm`. With no extra iterations and no salt
+   every word can be hashed and matched offline, so `www` and `mail` are
+   tested first with `nsec3` among their sources, and `-permute` tests only
+   the variants the chain holds.
 
 </details>
 
