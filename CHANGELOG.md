@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 - `-config` given twice reads the last file, as with any flag, not the first; an empty `-config=` is an error instead of reading no defaults file at all (#557).
 - Resuming a `-simulate` run started with `-seed 0` (a random seed) or `--seed=` replays the seed it used, so the resumed part simulates the same answers (#558).
+- `-nsec3-collect` reports a chain as using opt-out when any record it collects has the flag, not only the first, so `-permute` is not narrowed to the chain's names when unsigned delegations may be missing from it (#559).
 
 ## [0.16.0] - 2026-12-11
 

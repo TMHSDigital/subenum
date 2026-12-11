@@ -207,7 +207,14 @@ func CollectNSEC3(ctx context.Context, server, zone string, p dnssecwire.NSEC3Pa
 		}
 		added := false
 		for _, rec := range records {
-			if dnssecwire.EqualParams(rec.params, p) && r.add(rec.owner, rec.next) {
+			if !dnssecwire.EqualParams(rec.params, p) {
+				continue
+			}
+			// Opt-out is set per record: one span that skips unsigned
+			// delegations is enough that a name outside the chain may
+			// exist (#559).
+			res.Params.OptOut = res.Params.OptOut || rec.params.OptOut
+			if r.add(rec.owner, rec.next) {
 				added = true
 			}
 		}
