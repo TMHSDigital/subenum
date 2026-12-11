@@ -1,16 +1,16 @@
 {
-    "version": "0.15.1",
+    "version": "0.16.0",
     "description": "Subdomain enumeration with wildcard filtering, rate limiting and a run-quality report",
     "homepage": "https://tmhsdigital.github.io/subenum/",
     "license": "GPL-3.0-only",
     "architecture": {
         "64bit": {
-            "url": "https://github.com/TMHSDigital/subenum/releases/download/v0.15.1/subenum_0.15.1_windows_amd64.zip",
-            "hash": "d5e00af1aa4936110eac854f8905183a8b30b415a973be855911b2a2acd4794b"
+            "url": "https://github.com/TMHSDigital/subenum/releases/download/v0.16.0/subenum_0.16.0_windows_amd64.zip",
+            "hash": "6da8a164cbe302441c9c935ed45ebde08167b1e2f0ea45cd16565052225e836b"
         },
         "arm64": {
-            "url": "https://github.com/TMHSDigital/subenum/releases/download/v0.15.1/subenum_0.15.1_windows_arm64.zip",
-            "hash": "c775bf231527c45da2ee0d1528cfe72dc03e449f49800aae3aeb95290b846948"
+            "url": "https://github.com/TMHSDigital/subenum/releases/download/v0.16.0/subenum_0.16.0_windows_arm64.zip",
+            "hash": "5853a2dc525b46fd186355024f26f54cd09579132964076dd44b454eb2a98e01"
         }
     },
     "bin": "subenum.exe",
