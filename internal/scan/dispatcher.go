@@ -82,7 +82,16 @@ type dispatcher struct {
 	followSeen        map[string]struct{}
 	entrySet, deepSet entrySet
 	maxDepth          int
+	// followQueued counts the targets queued in all; past MaxFollowed the
+	// rest are dropped and counted in followDropped.
+	followQueued, followDropped int
 }
+
+// MaxFollowed bounds the FollowRecords targets one scan queues: a zone
+// whose every name points at a new one would otherwise keep a scan without
+// -max-queries or -max-duration running without end, as MaxWalkSteps
+// bounds an NSEC walk.
+const MaxFollowed = 10_000
 
 // unbuiltTables are countUnbuilt's tables: the first labels of the exact
 // -exclude patterns below each parent, and each such label's index in the
@@ -753,6 +762,13 @@ func (d *dispatcher) finish(ctx context.Context, stats *counters, events chan<- 
 	stats.excluded.Store(int64(d.excluded))
 	d.expired = d.expired && d.skipped > 0
 	stats.expired.Store(d.expired)
+	if d.followDropped > 0 {
+		msg := fmt.Sprintf("stopped following record targets after %d names; %d more were not looked up", MaxFollowed, d.followDropped)
+		select {
+		case events <- Event{Kind: EventNotice, Notice: NoticeSkip, Message: msg}:
+		case <-ctx.Done():
+		}
+	}
 	if d.skipped == 0 {
 		return
 	}
@@ -798,6 +814,11 @@ func (d *dispatcher) follow(names []string) {
 			d.skipped++
 			continue
 		}
+		if d.followQueued >= MaxFollowed {
+			d.followDropped++
+			continue
+		}
+		d.followQueued++
 		d.follows = append(d.follows, name)
 		d.remaining++
 	}

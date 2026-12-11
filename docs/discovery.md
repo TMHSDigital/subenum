@@ -93,7 +93,7 @@ The pass is a normal scan with the same preflight, wildcard filtering, `-rate` a
 ## Service names, record targets and reverse DNS
 
 - `-srv` looks up about 50 built-in service names (`_sip._tcp`, `_autodiscover._tcp`, `_ldap._tcp`, ...) under each target, which host-name wordlists never hold; it needs `SRV` in `-type`. A service whose target host does not exist is a `dangling-srv` [takeover candidate](results.html#subdomain-takeover-hints). [Lab 11](labs.html) practises it.
-- `-follow-records` also tests the names under the target that found names' `CNAME`, `MX`, `NS` and `HTTPS` records point at (`lb-7.int` behind `app CNAME lb-7.int`), once each.
+- `-follow-records` also tests the names under the target that found names' `CNAME`, `MX`, `NS` and `HTTPS` records point at (`lb-7.int` behind `app CNAME lb-7.int`), once each. A scan follows at most 10,000 such names; past that, a notice says how many more it did not look up, so a zone whose every name points at a new one cannot keep a scan running.
 - `-ptr` looks up the PTR records of the public addresses found, after the scan and any `-permute` pass, and tests the names under the target they give, within what the scan left of `-max-queries`.
 
 All three are paced by `-rate` and count against `-max-queries` and `-max-duration`; the [CLI reference](cli.html#flags) has the details.

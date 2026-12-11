@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -79,6 +80,34 @@ func TestDispatcherFollow(t *testing.T) {
 	d.follow([]string{"c.example.com"})
 	if d.admitted != 1 || d.skipped != 3 || d.remaining != 0 {
 		t.Errorf("admitted %d skipped %d remaining %d, want 1, 3 and 0", d.admitted, d.skipped, d.remaining)
+	}
+}
+
+// TestDispatcherFollowBound checks that one scan queues at most
+// MaxFollowed record targets, however many the found names point at, and
+// says how many more it did not look up.
+func TestDispatcherFollowBound(t *testing.T) {
+	d := testDispatcher(Config{Entries: []string{"www"}, FollowRecords: true}, 1)
+	names := make([]string, MaxFollowed+5)
+	for i := range names {
+		names[i] = fmt.Sprintf("n%d.example.com", i)
+	}
+	d.follow(names[:MaxFollowed-1])
+	d.follow(names[MaxFollowed-1:])
+	if d.followQueued != MaxFollowed || d.followDropped != 5 || d.remaining != 1+MaxFollowed {
+		t.Fatalf("queued %d, dropped %d, remaining %d; want %d, 5 and %d", d.followQueued, d.followDropped, d.remaining, MaxFollowed, 1+MaxFollowed)
+	}
+	events := make(chan Event, 4)
+	d.finish(context.Background(), &counters{}, events)
+	close(events)
+	var notice *Event
+	for ev := range events {
+		if ev.Kind == EventNotice && ev.Notice == NoticeSkip {
+			notice = &ev
+		}
+	}
+	if notice == nil || !strings.Contains(notice.Message, "5 more were not looked up") {
+		t.Errorf("notice %+v, want the dropped targets counted", notice)
 	}
 }
 
