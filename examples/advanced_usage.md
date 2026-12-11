@@ -277,7 +277,7 @@ Emits a single JSON array of objects, each with the subdomain and its resolved r
 ]
 ```
 
-`sources` names what proposed the name: `wordlist`, `ct`, `wayback`, `certspotter`, `otx`, `axfr`, `nsec` and `srv`, every one that had it, or `permute` alone for a `-permute` hit, `records` for a `-follow-records` hit and `ptr` for a `-ptr` hit. Real runs also add `first_seen` and `last_seen`, and `-dL` runs `target`; [docs/output.md](../docs/output.md) lists every field.
+`sources` names what proposed the name: `wordlist`, `ct`, `wayback`, `certspotter`, `otx`, `axfr`, `nsec`, `srv` and `nsec3`, every one that had it, or `permute` alone for a `-permute` hit, `records` for a `-follow-records` hit and `ptr` for a `-ptr` hit. Real runs also add `first_seen` and `last_seen`, and `-dL` runs `target`; [docs/output.md](../docs/output.md) lists every field.
 
 JSON is streamed: each element is written as it is found, and the array is closed when the scan ends, so a run interrupted with Ctrl+C still leaves a valid document.
 
