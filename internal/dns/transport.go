@@ -477,9 +477,10 @@ func (c *dohConn) exchange(msg []byte) ([]byte, error) {
 	case http.StatusTooManyRequests, http.StatusServiceUnavailable:
 		// The HTTP form of REFUSED: the server is shedding load. Worded so
 		// Classify counts it as refused, the rate-limit signal (#114, #377).
-		return nil, fmt.Errorf("DNS-over-HTTPS server %s (HTTP %s)", refusedPhrase, resp.Status)
+		return nil, fmt.Errorf("DNS-over-HTTPS server %s (HTTP %d %s)", refusedPhrase, resp.StatusCode, http.StatusText(resp.StatusCode))
 	default:
-		return nil, fmt.Errorf("DNS-over-HTTPS server returned %s", resp.Status)
+		// The code and Go's text for it, not the server's own status line.
+		return nil, fmt.Errorf("DNS-over-HTTPS server returned HTTP %d %s", resp.StatusCode, http.StatusText(resp.StatusCode))
 	}
 	return io.ReadAll(io.LimitReader(resp.Body, 65535))
 }

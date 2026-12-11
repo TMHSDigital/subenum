@@ -471,10 +471,10 @@ func (m Model) beginScan(loaded wordlistLoadedMsg) (tea.Model, tea.Cmd) {
 		label := passive.Labels[l.Source]
 		switch {
 		case !l.Fetched:
-			m.scanView.addMessage(wildcardStyle.Render(fmt.Sprintf("⚠ %s; scanning without %s names", l.Err, label)))
+			m.scanView.addMessage(wildcardStyle.Render(fmt.Sprintf("⚠ %s; scanning without %s names", output.EscapeControl(l.Err), label)))
 			continue
 		case l.Truncated != "":
-			m.scanView.addMessage(wildcardStyle.Render("⚠ " + l.Truncated))
+			m.scanView.addMessage(wildcardStyle.Render("⚠ " + output.EscapeControl(l.Truncated)))
 		}
 		m.scanView.addMessage(dimStyle.Render(passive.AddedLine(label, len(l.Names), vals.Domain, l.added)))
 	}
@@ -488,7 +488,7 @@ func (m Model) beginScan(loaded wordlistLoadedMsg) (tea.Model, tea.Cmd) {
 			if strings.HasPrefix(note, "Warning: ") || strings.HasPrefix(note, "Zone ") {
 				style = wildcardStyle // a failure, or a zone anyone can list
 			}
-			m.scanView.addMessage(style.Render(note))
+			m.scanView.addMessage(style.Render(output.EscapeControl(note)))
 		}
 		if vals.axfr && len(z.Allowed) > 0 {
 			m.scanView.addMessage(dimStyle.Render(passive.AddedLine("Zone transfer", len(z.Names), vals.Domain, z.addedAXFR)))

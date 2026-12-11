@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -91,7 +92,9 @@ func send(ctx context.Context, hc *http.Client, what string, newReq func(context
 		case resp.StatusCode == http.StatusOK:
 			return resp, nil
 		default:
-			last = &StatusError{What: what, Host: req.URL.Host, Code: resp.StatusCode, Status: resp.Status}
+			// The code and Go's text for it, not the server's own status
+			// line, which it chooses and which ends up in messages.
+			last = &StatusError{What: what, Host: req.URL.Host, Code: resp.StatusCode, Status: statusLine(resp.StatusCode)}
 			_ = resp.Body.Close()
 			if !retryable(resp.StatusCode) || (!retry429 && resp.StatusCode == http.StatusTooManyRequests) {
 				return nil, last
@@ -127,4 +130,9 @@ func retryAfter(v string, now time.Time) time.Duration {
 		return t.Sub(now)
 	}
 	return 0
+}
+
+// statusLine is "<code> <Go's text for it>", such as "429 Too Many Requests".
+func statusLine(code int) string {
+	return strings.TrimSpace(fmt.Sprintf("%d %s", code, http.StatusText(code)))
 }

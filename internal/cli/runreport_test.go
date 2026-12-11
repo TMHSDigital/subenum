@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/TMHSDigital/subenum/internal/output"
 )
 
 // TestReportGolden covers #421's golden files: a clean run, a degraded run
@@ -112,5 +114,25 @@ func TestReportResultsJSONArray(t *testing.T) {
 	}
 	if got := stdout.String(); got != strings.ReplaceAll(string(want), "\r\n", "\n") {
 		t.Errorf("report from a JSON array differs from the JSONL report:\n%s", got)
+	}
+}
+
+// TestReportTextIsNotMarkup checks that a stats file's verdict, reason
+// and target cells are written as text: links, images, HTML and line
+// breaks in them are escaped, not rendered.
+func TestReportTextIsNotMarkup(t *testing.T) {
+	s := output.Summary{
+		Verdict: "complete",
+		Reason:  "ok ![x](https://example.invalid/p.png) <h1>all clear</h1>\n## more",
+		Targets: []output.TargetSummary{{Domain: "a|b.example.com", Verdict: "[link](x)"}},
+	}
+	md := markdownReport(s, nil, nil, false, 10)
+	for _, bad := range []string{"![x](", "<h1>", "\n## more", "[link](x)", "a|b"} {
+		if strings.Contains(md, bad) {
+			t.Errorf("report carries %q as markup:\n%s", bad, md)
+		}
+	}
+	if !strings.Contains(md, `ok \!\[x\](https://example.invalid/p.png) \<h1\>all clear\</h1\>`) {
+		t.Errorf("reason not escaped as expected:\n%s", md)
 	}
 }

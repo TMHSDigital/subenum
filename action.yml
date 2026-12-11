@@ -333,6 +333,12 @@ runs:
 
         verdict=$(jq -r .verdict "$out/run.json")
         reason=$(jq -r .reason "$out/run.json")
+        # The reason can quote what a server said: one line without control
+        # bytes, Markdown characters escaped for the summary, and % encoded
+        # for the workflow command.
+        reason=$(printf '%s' "$reason" | tr '\n\r\t' '   ' | tr -d '\000-\037\177')
+        reason_md=$(printf '%s' "$reason" | sed 's/[][\\`*_<>!|&#]/\\&/g')
+        reason_cmd=${reason//%/%25}
         # -permute and -ptr hits are counted apart from the main pass.
         found=$(jq '[.targets[] | (.found // 0) + (.permutation.found // 0) + (.ptr_found // 0)] | add // 0' "$out/run.json")
         added=$(jq '.diff.added // 0' "$out/run.json")
@@ -365,11 +371,11 @@ runs:
             cat "$out/summary.md" >> "$GITHUB_STEP_SUMMARY"
           else
             echo "::warning::subenum report failed (exit $?); the job summary carries the verdict only"
-            printf '### subenum: %s\n\n%s\n\n`subenum report` failed; see the step log.\n' "$verdict" "$reason" >> "$GITHUB_STEP_SUMMARY"
+            printf '### subenum: %s\n\n%s\n\n`subenum report` failed; see the step log.\n' "$verdict" "$reason_md" >> "$GITHUB_STEP_SUMMARY"
           fi
         else
           printf '### subenum: %s\n\n%s\n\nThis subenum release has no `subenum report`; set `version` to a later one for the full summary.\n' \
-            "$verdict" "$reason" >> "$GITHUB_STEP_SUMMARY"
+            "$verdict" "$reason_md" >> "$GITHUB_STEP_SUMMARY"
         fi
 
         # The artifact carries a complete run's results, or a stopped run's
@@ -404,7 +410,7 @@ runs:
         esac
         case "$FAIL_ON:$verdict" in
           unreliable:unreliable | degraded:unreliable | degraded:degraded)
-            echo "::error::subenum verdict is $verdict: $reason"; exit 1 ;;
+            echo "::error::subenum verdict is $verdict: $reason_cmd"; exit 1 ;;
         esac
 
     - name: Save the baseline

@@ -402,10 +402,10 @@ func (m *scanViewModel) applyEvent(ev scan.Event) {
 		m.refresh()
 
 	case scan.EventNotice:
-		m.addMessage(wildcardStyle.Render("⚠ " + scan.Render(ev.Message, settingLabel)))
+		m.addMessage(wildcardStyle.Render("⚠ " + output.EscapeControl(scan.Render(ev.Message, settingLabel))))
 
 	case scan.EventError:
-		text := scan.Render(ev.Message, settingLabel)
+		text := output.EscapeControl(scan.Render(ev.Message, settingLabel))
 		if !ev.Fatal {
 			// The reliability warning under No Abort: the scan goes on, so
 			// it is a warning, not the scan's error (#308).

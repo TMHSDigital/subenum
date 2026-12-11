@@ -130,9 +130,11 @@ func readReportEntries(path string) ([]reportEntry, error) {
 func markdownReport(s output.Summary, results, changes []reportEntry, withChanges bool, limit int) string {
 	var b strings.Builder
 	p := func(format string, a ...any) { _, _ = fmt.Fprintf(&b, format+"\n", a...) }
-	p("### subenum: %s", s.Verdict)
+	// The verdict and the reason come from the stats file, and the reason
+	// can quote what a server said: they are text, never markup.
+	p("### subenum: %s", mdText(s.Verdict))
 	p("")
-	p("%s", s.Reason)
+	p("%s", mdText(s.Reason))
 	p("")
 	p("| Target | Verdict | Found | Queries | Takeover candidates | Internal addresses |")
 	p("|---|---|---|---|---|---|")
@@ -217,5 +219,24 @@ func mdSpan(s string) string {
 // mdCell makes s safe in a table cell or list text: as mdSpan, and a pipe
 // would split the cell.
 func mdCell(s string) string {
-	return strings.ReplaceAll(mdSpan(s), "|", "\\|")
+	return mdText(s)
+}
+
+// mdText makes s plain text in Markdown: control characters (newlines
+// included) become a space, the characters that start markup, links,
+// images, emphasis or HTML are backslash-escaped, and a table's | is too.
+func mdText(s string) string {
+	var b strings.Builder
+	for _, r := range s {
+		switch {
+		case r < 0x20 || r == 0x7f:
+			b.WriteByte(' ')
+		case strings.ContainsRune("\\`*_[]<>!|&#", r):
+			b.WriteByte('\\')
+			b.WriteRune(r)
+		default:
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
 }

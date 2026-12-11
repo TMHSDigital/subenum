@@ -112,7 +112,9 @@ var textPrefixes = []struct{ prefix, level string }{
 func (w *Writer) diagLocked(level, kind, text string, settings []scan.Setting) {
 	w.clearProgressLocked()
 	if !w.logJSON {
-		_, _ = fmt.Fprintln(w.errOut(), text)
+		// Messages can quote what a server or a file chose (an HTTP status
+		// line, a saved argument): its control bytes are shown, not obeyed.
+		_, _ = fmt.Fprintln(w.errOut(), EscapeControl(text))
 		return
 	}
 	msg := text
@@ -210,4 +212,27 @@ func (w *Writer) ScanError(msg string) string {
 	defer w.mu.Unlock()
 	w.diagLocked(LevelError, KindScan, "Error: "+text, scan.SettingsIn(msg))
 	return text
+}
+
+// EscapeControl returns s with its control characters (C0 other than a
+// newline and a tab, DEL, and C1) written as \xNN, so text that came from
+// outside cannot move the cursor, clear the screen or rewrite earlier lines
+// of a terminal or a log viewer.
+func EscapeControl(s string) string {
+	if !strings.ContainsFunc(s, isControl) {
+		return s
+	}
+	var b strings.Builder
+	for _, r := range s {
+		if isControl(r) {
+			fmt.Fprintf(&b, "\\x%02x", r)
+			continue
+		}
+		b.WriteRune(r)
+	}
+	return b.String()
+}
+
+func isControl(r rune) bool {
+	return (r < 0x20 && r != '\n' && r != '\t') || r == 0x7f || (r >= 0x80 && r <= 0x9f)
 }

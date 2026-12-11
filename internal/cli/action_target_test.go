@@ -28,7 +28,8 @@ func TestActionDomainIsAName(t *testing.T) {
 	}
 	script := strings.Join(lines, "\n") + "\nprintf '%s|' \"${target[@]}\"\n"
 	run := func(domain string) (string, int) {
-		cmd := exec.CommandContext(t.Context(), bash, "-c", script)
+		cmd := exec.CommandContext(t.Context(), bash, "-s")
+		cmd.Stdin = strings.NewReader(script)
 		cmd.Env = append(os.Environ(), "DOMAIN="+domain, "DOMAINS_FILE=")
 		out, err := cmd.CombinedOutput()
 		if ee, ok := errors.AsType[*exec.ExitError](err); ok {
@@ -41,5 +42,45 @@ func TestActionDomainIsAName(t *testing.T) {
 	}
 	if out, code := run("-o=/tmp/x"); code != 2 || !strings.Contains(out, "domain must be a domain name") {
 		t.Errorf("a value starting with -: exit %d, %q; want a usage error", code, out)
+	}
+}
+
+// TestActionReasonIsText checks the scan step's handling of the verdict
+// reason, which can quote what a server said: one line without control
+// bytes, Markdown characters escaped for the job summary, and % encoded
+// for the ::error:: workflow command, so it cannot start a command of its
+// own.
+func TestActionReasonIsText(t *testing.T) {
+	bash, err := exec.LookPath("bash")
+	if err != nil {
+		t.Skip("no bash")
+	}
+	data, err := os.ReadFile("action.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	re := regexp.MustCompile(`(?m)^\s*(reason=\$\(printf .*|reason_md=.*|reason_cmd=.*)$`)
+	lines := re.FindAllString(string(data), -1)
+	if len(lines) != 3 {
+		t.Fatalf("found %d of the step's 3 reason lines in action.yml", len(lines))
+	}
+	script := strings.Join(lines, "\n") + "\nprintf '%s\\n%s\\n' \"$reason_md\" \"$reason_cmd\"\n"
+	// On stdin: Windows re-parses a -c argument and drops backslashes.
+	cmd := exec.CommandContext(t.Context(), bash, "-s")
+	cmd.Stdin = strings.NewReader(script)
+	cmd.Env = append(os.Environ(), "reason=ok ![x](https://example.invalid/p.png) <b>\x1b[2J%0A\n::warning::x")
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := strings.Split(strings.TrimSuffix(string(out), "\n"), "\n")
+	if len(got) != 2 {
+		t.Fatalf("output %q: want the two forms on one line each", out)
+	}
+	if !strings.Contains(got[0], `\!\[x\]`) || strings.Contains(got[0], "<b>") || strings.ContainsRune(got[0], 0x1b) {
+		t.Errorf("summary form %q", got[0])
+	}
+	if !strings.Contains(got[1], "%250A") || strings.ContainsRune(got[1], 0x1b) {
+		t.Errorf("command form %q", got[1])
 	}
 }
