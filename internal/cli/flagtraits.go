@@ -35,7 +35,7 @@ var flagTraits = map[string]trait{
 	"state": traitFile | traitUnsaved, "stats": traitFile, "t": traitPacing,
 	"takeover-providers": traitFile, "takeover-providers-only": 0, "timeout": traitPacing,
 	"tui": traitNoDefault | traitEnvRefused, "type": traitList, "v": traitUnsaved,
-	"version": traitNoDefault, "w": traitFile | traitRepeat,
+	"version": traitNoDefault, "config": traitFile | traitNoDefault, "w": traitFile | traitRepeat,
 	"h": traitNoDefault, "help": traitNoDefault,
 }
 

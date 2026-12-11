@@ -170,6 +170,11 @@ func (s *session) parse() (code int, done bool) {
 		return exitUsage, true
 	}
 	defaults := newDefaultsLoader()
+	if path, ok := configArg(args); ok {
+		// -config names the file in place of $SUBENUM_CONFIG and the
+		// per-user one (#531).
+		defaults.path, defaults.chosen = path, true
+	}
 	// The FlagSet's own messages are held back until -log-format is known:
 	// under json a parse error becomes one JSON line instead (#198).
 	var flagOut bytes.Buffer

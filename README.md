@@ -406,6 +406,7 @@ Flags may appear before or after the domain. This table describes `main`, which 
 | **Modes** | | |
 | `-tui` | `false` | Interactive terminal UI |
 | `-dry-run` | `false` | Print the plan, query and time estimates, and the preflight, then exit |
+| `-config <file>` | n/a | Read flag defaults from this file instead of the per-user one |
 | `-print-config` | `false` | Print every setting's value and source, then exit |
 | `-version` | n/a | Print version and exit |
 
@@ -421,7 +422,7 @@ Settings you repeat on every run can live in a config file or the environment. P
 { "dns-server": "1.1.1.1:53", "rate": 200, "t": 50, "r": "/home/me/resolvers.txt" }
 ```
 
-The config file is `config.json` in your user config directory (`~/.config/subenum/` on Linux, `~/Library/Application Support/subenum/` on macOS, `%AppData%\subenum\` on Windows), or the path in `SUBENUM_CONFIG`. Each flag also reads `SUBENUM_<FLAG>` (`SUBENUM_DNS_SERVER`, `SUBENUM_RATE`). `subenum -print-config` shows every effective setting and where it came from. The [CLI reference](https://tmhsdigital.github.io/subenum/cli.html#defaults-from-the-environment-or-a-file) has the details.
+The config file is `config.json` in your user config directory (`~/.config/subenum/` on Linux, `~/Library/Application Support/subenum/` on macOS, `%AppData%\subenum\` on Windows), or the path in `SUBENUM_CONFIG`; `-config <file>` names another for one run, such as one kept beside an engagement's scope file. Each flag also reads `SUBENUM_<FLAG>` (`SUBENUM_DNS_SERVER`, `SUBENUM_RATE`). `subenum -print-config` shows every effective setting and where it came from. The [CLI reference](https://tmhsdigital.github.io/subenum/cli.html#defaults-from-the-environment-or-a-file) has the details.
 
 ```bash
 subenum completion bash > /etc/bash_completion.d/subenum      # or zsh, fish, powershell

@@ -391,7 +391,7 @@ With `-ct`, `ct.Client.Names` makes one HTTPS request per target to crt.sh (no A
 
 ### 5.8. Configuration Precedence
 
-`internal/cli/config.go` fills flag defaults from a JSON config file (`$SUBENUM_CONFIG`, else `<user config dir>/subenum/config.json`) and from `SUBENUM_*` environment variables named after the flag (`-dns-server` is `SUBENUM_DNS_SERVER`). Precedence, highest first: command-line flag > environment > config file > built-in default. Mode and action flags (`-tui`, `-version`, `-print-config`, `-dry-run`, `-resume`, `-h`) are never taken from defaults. `-print-config` prints every setting's effective value and its source. An invalid config value is a usage error, except under `-version`, `-print-config` and `-tui`, which only warn so the value can be found and fixed. The TUI pre-fills its form from the same environment and config values.
+`internal/cli/config.go` fills flag defaults from a JSON config file (`-config <file>`, else `$SUBENUM_CONFIG`, else `<user config dir>/subenum/config.json`) and from `SUBENUM_*` environment variables named after the flag (`-dns-server` is `SUBENUM_DNS_SERVER`). Precedence, highest first: command-line flag > environment > config file > built-in default. Mode and action flags (`-tui`, `-version`, `-print-config`, `-dry-run`, `-resume`, `-h`) are never taken from defaults. `-print-config` prints every setting's effective value and its source. An invalid config value is a usage error, except under `-version`, `-print-config` and `-tui`, which only warn so the value can be found and fixed. The TUI pre-fills its form from the same environment and config values.
 
 ### 5.9. Go API (`pkg/subenum`)
 

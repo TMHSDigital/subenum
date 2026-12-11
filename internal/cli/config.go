@@ -108,6 +108,7 @@ func configValues(name string, v any) ([]string, error) {
 // and remembers where each value came from.
 type defaultsLoader struct {
 	path    string              // config file; "" means none
+	chosen  bool                // path was named by -config: it must exist (#531)
 	getenv  func(string) string // os.Getenv, or a fake in tests
 	sources map[string]string   // flag name -> source
 	values  map[string]string   // flag name -> raw value applied
@@ -155,7 +156,7 @@ func (d *defaultsLoader) apply(fs *flag.FlagSet) error {
 	if d.path != "" {
 		data, err := os.ReadFile(d.path)
 		switch {
-		case errors.Is(err, os.ErrNotExist):
+		case errors.Is(err, os.ErrNotExist) && !d.chosen:
 		case err != nil:
 			errs = append(errs, fmt.Errorf("%w: reading %s: %w", errConfig, d.path, err))
 		default:
@@ -307,4 +308,29 @@ func (d *defaultsLoader) settings(fs *flag.FlagSet) map[string]string {
 		}
 	}
 	return out
+}
+
+// configArg returns the file a -config (or --config) argument names, and
+// whether one did. The arguments are read before the flags are parsed: the
+// file's values are defaults the command line overrides, so they must be
+// applied first (#531). A "--" ends the flags.
+func configArg(args []string) (string, bool) {
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		if a == "--" {
+			break
+		}
+		name, value, hasValue := strings.Cut(strings.TrimPrefix(strings.TrimPrefix(a, "-"), "-"), "=")
+		if !strings.HasPrefix(a, "-") || name != "config" {
+			continue
+		}
+		if hasValue {
+			return value, true
+		}
+		if i+1 < len(args) {
+			return args[i+1], true
+		}
+		return "", true
+	}
+	return "", false
 }

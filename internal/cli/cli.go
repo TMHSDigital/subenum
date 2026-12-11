@@ -240,6 +240,7 @@ func parseFlagsWith(args []string, applyDefaults func(*flag.FlagSet) error, stde
 		fs.SetOutput(stderr)
 	}
 	fs.BoolVar(&f.tui, "tui", false, "Launch the interactive terminal UI, its form pre-filled from the other flags and the domain argument")
+	fs.String("config", "", "Read flag defaults from this JSON `file` instead of $SUBENUM_CONFIG or the per-user config file; the command line still overrides it")
 	fs.BoolVar(&f.printConfig, "print-config", false, "Print every setting's effective value and its source (flag, env, config or default), then exit")
 	fs.BoolVar(&f.dryRun, "dry-run", false, "Print the plan without scanning: candidates after dedupe and -exclude, query and duration estimates, and the resolver preflight (its only DNS query, also sent to each -r pool resolver); then exit")
 	fs.Var(&f.wordlists, "w", "Path to a wordlist `file` (- for stdin); repeat to combine several, deduplicated; omitted: the bundled top-5000 list")

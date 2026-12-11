@@ -7,6 +7,7 @@
 commands: []
 flags:
   - nsec3-collect
+  - config
 # new values of a flag that is itself released, as flag=VALUE (#306)
 values: []
 # action.yml inputs and outputs
