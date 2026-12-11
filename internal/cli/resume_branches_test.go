@@ -524,3 +524,26 @@ func TestE2EResumeAttemptsAfterRetries(t *testing.T) {
 		t.Fatalf("resume with -attempts: exit %d\n%s", code, out)
 	}
 }
+
+// TestWithSeedPinsTheSeedUsed covers #558: the replayed arguments carry the
+// seed the run used, whatever -seed form (or 0, for a random one) was given,
+// and a "-seed" after "--" is left alone.
+func TestWithSeedPinsTheSeedUsed(t *testing.T) {
+	f := cliFlags{testMode: true, seed: 42}
+	for _, args := range [][]string{
+		{"-simulate", "example.com"},
+		{"-simulate", "-seed", "0", "example.com"},
+		{"-simulate", "--seed=0", "example.com"},
+		{"-seed=7", "-simulate", "example.com"},
+	} {
+		if got, want := withSeed(args, f), []string{"-seed", "42", "-simulate", "example.com"}; !slices.Equal(got, want) {
+			t.Errorf("withSeed(%q) = %q, want %q", args, got, want)
+		}
+	}
+	if got := withSeed([]string{"-simulate", "--", "-seed"}, f); !slices.Equal(got, []string{"-seed", "42", "-simulate", "--", "-seed"}) {
+		t.Errorf("after --: %q", got)
+	}
+	if got := withSeed([]string{"-seed", "0", "example.com"}, cliFlags{}); !slices.Equal(got, []string{"-seed", "0", "example.com"}) {
+		t.Errorf("a live scan's arguments changed: %q", got)
+	}
+}
