@@ -135,7 +135,7 @@ func parseMCPFlags(args []string, stderr io.Writer) (cfg mcpConfig, code int, ok
 	fs.IntVar(&timeoutMs, "timeout", int(subenum.DefaultTimeout/time.Millisecond), "Live-scan DNS lookup timeout in milliseconds")
 	fs.IntVar(&cfg.maxCalls, "max-calls", defaultMCPMaxCalls, "Most scan calls one session may make; with -max-queries it caps the session's live lookups")
 	fs.StringVar(&sources, "sources", "", "Comma-separated passive sources ("+strings.Join(mcpSourceNames(), ", ")+") a scan call may ask for. Off by default: they send the domain to third parties")
-	fs.BoolVar(&cfg.axfr, "axfr", false, "Let a scan call ask the domain's name servers for a zone transfer (zone_transfer) or walk its NSEC chain (nsec_walk). Off by default: those queries go to the target's own name servers; transfers are not paced by -rate")
+	fs.BoolVar(&cfg.axfr, "axfr", false, "Let a scan call ask the domain's name servers for a zone transfer (zone_transfer), walk its NSEC chain (nsec_walk), or check a name that fails with SERVFAIL for a dangling delegation (NS in types). Off by default: those queries go to the target's own name servers; transfers are not paced by -rate")
 	fs.Usage = func() {
 		_, _ = fmt.Fprintf(stderr, "Usage: %s mcp [flags]\n\n", ProgramName)
 		_, _ = fmt.Fprintln(stderr, "Serves subenum to AI agents over the Model Context Protocol (stdio).")

@@ -139,7 +139,7 @@ func (r remediation) apply(cfg *subenum.Config) error {
 var recordTypeSchema = map[string]any{
 	"type":        "array",
 	"items":       map[string]any{"enum": dns.Types()},
-	"description": "Record types to look up; default A and AAAA. CNAME, NS, SRV and HTTPS add takeover hints.",
+	"description": "Record types to look up; default A and AAAA. CNAME, NS, SRV and HTTPS add takeover hints. With NS, a name that fails with SERVFAIL is checked for a dangling delegation by asking the domain's own name servers; scan does that only when the operator started the server with -axfr.",
 }
 
 // labScanArgs are lab_scan's arguments. TestMCPInputSchemasMatchArgs keeps
@@ -230,7 +230,7 @@ func labScanTool(cfg mcpConfig) mcp.Tool {
 				zone = mcpAskZone(ctx, labDomain, &scanCfg, mcpZoneAsk{transfer: args.ZoneTransfer, walk: args.NSECWalk,
 					resolver: srv.Addr, server: srv.Addr, timeout: labTimeout, rate: args.Rate})
 			}
-			report := runMCPCall(ctx, scanCfg, args.Offset, args.Permute, srv.Addr)
+			report := runMCPCall(ctx, scanCfg, args.Offset, args.Permute, mcpZoneAccess{server: srv.Addr})
 			report.Scenario = args.Scenario
 			report.ZoneTransfer, report.NSECWalk = zone.transfer, zone.walk
 			// What the call found against the names the scenario defines,
@@ -369,7 +369,7 @@ func scanTool(cfg mcpConfig) mcp.Tool {
 				zone = mcpAskZone(ctx, domain, &scanCfg, mcpZoneAsk{transfer: args.ZoneTransfer, walk: args.NSECWalk,
 					resolver: cfg.dnsServer, port: cfg.transferPort, timeout: cfg.timeout, rate: cfg.rate})
 			}
-			report := runMCPCall(ctx, scanCfg, args.Offset, args.Permute, "")
+			report := runMCPCall(ctx, scanCfg, args.Offset, args.Permute, mcpZoneAccess{allowed: cfg.axfr})
 			report.ZoneTransfer, report.NSECWalk = zone.transfer, zone.walk
 			for _, c := range counted {
 				s := mcpSource{Name: c.name, Names: c.names}

@@ -133,12 +133,15 @@ func noInconclusiveList(o *scan.Options) { o.ListInconclusive = false }
 // name servers (the delegation checks NS in types asks for), as the command
 // line's lab mode sends them, so a lab call sends nothing off the machine
 // (#515). "" sends them to the name servers' addresses.
-func runMCPScan(ctx context.Context, cfg subenum.Config, offset int, zoneServer string, perm *libhook.Permutation) *mcpReport {
+func runMCPScan(ctx context.Context, cfg subenum.Config, offset int, zone mcpZoneAccess, perm *libhook.Permutation) *mcpReport {
 	cfg.Logf = func(string, ...any) {} // standard output carries the protocol
 	// The report never lists inconclusive names, so the scan keeps none (#349).
 	events, err := libhook.Run[subenum.Config, subenum.Event](ctx, cfg, libhook.Hooks{Tweak: func(o *scan.Options) {
 		noInconclusiveList(o)
-		o.ZoneServer = zoneServer
+		o.ZoneServer = zone.server
+		// The delegation check of NS names asks the zone's own name
+		// servers: only a lab's server, or with the operator's -axfr.
+		o.NoParentChecks = zone.server == "" && !zone.allowed
 	}, Permute: perm})
 	if err != nil {
 		return notRunReport(cfg, err)
@@ -192,12 +195,12 @@ func runMCPScan(ctx context.Context, cfg subenum.Config, offset int, zoneServer 
 // runMCPCall runs a call's scan and, when it asked for permute, the
 // permutation pass the library runs after the scan and before the PTR
 // pass, as the command line does (#405, #506).
-func runMCPCall(ctx context.Context, cfg subenum.Config, offset int, permute bool, zoneServer string) *mcpReport {
+func runMCPCall(ctx context.Context, cfg subenum.Config, offset int, permute bool, zone mcpZoneAccess) *mcpReport {
 	var perm *libhook.Permutation
 	if permute {
 		perm = &libhook.Permutation{}
 	}
-	report := runMCPScan(ctx, cfg, offset, zoneServer, perm)
+	report := runMCPScan(ctx, cfg, offset, zone, perm)
 	if permute {
 		report.Permutation = permutationReport(ctx, report, perm)
 	}
@@ -431,3 +434,12 @@ var mcpReportSchema = json.RawMessage(`{
   },
   "required": ["domain", "verdict", "reason", "found", "results", "outcomes", "max_queries"]
 }`)
+
+// mcpZoneAccess says where a call's queries for the zone's own name servers
+// may go: to a lab's server, which answers for the zone, or, with allowed
+// (the operator's -axfr), to the name servers themselves. Neither, and the
+// scan sends them none.
+type mcpZoneAccess struct {
+	server  string
+	allowed bool
+}

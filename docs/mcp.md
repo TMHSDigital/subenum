@@ -132,7 +132,7 @@ subenum mcp -allow example.com,example.org    # adds scan, for these domains
 | `-max-duration` | 2m | Longest one call may scan |
 | `-timeout` | 1000 | Live-scan lookup timeout in milliseconds |
 | `-sources` | none | Passive sources (`ct`, `wayback`, `certspotter`) a `scan` call may ask for |
-| `-axfr` | off | Let a `scan` call ask the domain's name servers for a zone transfer (`zone_transfer`) or walk its NSEC chain (`nsec_walk`) |
+| `-axfr` | off | Let a `scan` call ask the domain's name servers for a zone transfer (`zone_transfer`), walk its NSEC chain (`nsec_walk`), or check a SERVFAIL name for a dangling delegation (`NS` in `types`) |
 | `-max-calls` | 100 | Most `scan` calls one session may make; with `-max-queries` it caps the session's live lookups. A call refused for its arguments (`not_run` before any query) does not count |
 
 Passive sources are off unless you enable them, because they send the domain
@@ -158,6 +158,12 @@ the chain, and the names are verified like a transfer's. The walk is paced by
 gives the `names` it listed, the `queries` sent, and a `stop` reason when it
 ended early or could not run (an NSEC3 or unsigned zone). Without `-axfr`, a
 call that sets `zone_transfer` or `nsec_walk` is refused.
+
+`NS` in a `scan` call's `types` also checks a name that fails with SERVFAIL
+for a dangling delegation by asking the domain's own name servers, as the
+command line does. That check runs only with `-axfr`: without it, every
+query of a `scan` call goes to the operator's resolver. `lab_scan` always
+runs it, against the lab's own server.
 
 The caps cannot be turned off: `-rate`, `-max-queries`, `-max-duration`,
 `-timeout` and `-max-calls` must be positive. A session is one run of the

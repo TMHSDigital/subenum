@@ -117,6 +117,11 @@ type Config struct {
 	// up: a lab run sends them to its local server, which answers for the
 	// zone, so nothing leaves the machine (#406).
 	ZoneServer string
+	// NoParentChecks turns off the delegation check of names that end
+	// SERVFAIL with NS among Types: it queries the zone's own name servers,
+	// which a front end may not have been allowed to contact (subenum mcp
+	// without -axfr).
+	NoParentChecks bool
 
 	// resolveHook, if set, replaces the simulation and live lookups (see resolve).
 	// Tests inject classified outcomes through this field without network I/O.

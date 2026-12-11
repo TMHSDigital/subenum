@@ -34,15 +34,16 @@ func TestDefaultsMatchTheCLI(t *testing.T) {
 // listed in pkgUnmapped, each with the reason.
 func TestOptionsSetsEveryField(t *testing.T) {
 	pkgUnmapped := map[string]string{
-		"Simulate":      "mapped, but zero here: ResolverPool needs a live scan",
-		"ResumeFrom":    "the library does not resume interrupted scans",
-		"ResumeParents": "the library does not resume interrupted scans",
-		"RetryPrior":    "the library does not resume interrupted scans",
-		"WildcardCheck": "each Run makes its own wildcard check",
-		"ResumeFollow":  "the library does not resume interrupted scans",
-		"Resolver":      "scan.Run builds the resolver from DNSServer",
-		"ZoneServer":    "the library does not run labs; delegation queries go to the zone's name servers",
-		"Extra":         "run sets it from the Sources' names, apart from Words (#365)",
+		"Simulate":       "mapped, but zero here: ResolverPool needs a live scan",
+		"ResumeFrom":     "the library does not resume interrupted scans",
+		"ResumeParents":  "the library does not resume interrupted scans",
+		"RetryPrior":     "the library does not resume interrupted scans",
+		"WildcardCheck":  "each Run makes its own wildcard check",
+		"ResumeFollow":   "the library does not resume interrupted scans",
+		"Resolver":       "scan.Run builds the resolver from DNSServer",
+		"ZoneServer":     "the library does not run labs; delegation queries go to the zone's name servers",
+		"NoParentChecks": "set through libhook by subenum mcp without -axfr; the library always runs the check NS in Types asks for",
+		"Extra":          "run sets it from the Sources' names, apart from Words (#365)",
 	}
 	c := Config{
 		Domain: "example.com", Words: []string{"www"}, Concurrency: 7, Timeout: 700 * time.Millisecond,

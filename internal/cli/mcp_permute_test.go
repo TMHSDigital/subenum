@@ -383,3 +383,39 @@ func TestMCPPassOrder(t *testing.T) {
 		t.Errorf("permutation %+v, ptr %+v", r.Permutation, r.PTR)
 	}
 }
+
+// TestMCPScanNSChecksNeedAXFR checks that a scan call with NS in types
+// asks the domain's own name servers about a failing name only when the
+// operator started the server with -axfr, as zone transfers do.
+func TestMCPScanNSChecksNeedAXFR(t *testing.T) {
+	t.Parallel()
+	srv := dnstest.Start(t, func(q dnstest.Query) dnstest.Reply {
+		switch {
+		case q.Name == "example.test" && q.Type == dnsmessage.TypeNS:
+			return dnstest.Reply{NS: []string{"ns1.example.test"}}
+		case q.Name == "ns1.example.test" && q.Type == dnsmessage.TypeA:
+			return dnstest.Reply{A: []string{"127.0.0.1"}}
+		case q.Name == "example.test" || q.Name == "ns1.example.test":
+			return dnstest.Reply{}
+		case q.Name == "broken.example.test":
+			return dnstest.Reply{RCode: dnsmessage.RCodeServerFailure}
+		}
+		return dnstest.NXDomain
+	})
+	call := func(axfr bool) {
+		tool := scanTool(mcpConfig{allow: []string{"example.test"}, dnsServer: srv.Addr, maxQueries: 100, rate: 1000,
+			maxDuration: time.Minute, timeout: 2 * time.Second, maxCalls: 10, axfr: axfr})
+		callReport(t, func() (string, bool) {
+			r := tool.Call(t.Context(), json.RawMessage(`{"domain": "example.test", "words": ["broken"], "types": ["A", "NS"]}`))
+			return r.Text, r.IsError
+		})
+	}
+	call(false)
+	if n := srv.QueriesFor("ns1.example.test", dnsmessage.TypeA); n != 0 {
+		t.Errorf("without -axfr the scan resolved the name server host %d times", n)
+	}
+	call(true)
+	if n := srv.QueriesFor("ns1.example.test", dnsmessage.TypeA); n == 0 {
+		t.Error("with -axfr the delegation check did not run")
+	}
+}

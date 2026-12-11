@@ -554,6 +554,7 @@ func TestOptionsSetsEveryField(t *testing.T) {
 		"Logf":              "the scan screen shows events itself; there is no debug log",
 		"Resolver":          "scan.Run builds the resolver from DNSServer",
 		"ZoneServer":        "the TUI does not run labs (-simulate-zone)",
+		"NoParentChecks":    "only subenum mcp turns the delegation check off, without -axfr",
 		"RecursiveEntries":  "the form has no -recursive-w field; every level uses the wordlist",
 		"ResumeFollow":      "the TUI does not resume interrupted scans",
 		"Extra":             "the scan takes the source names joined to the wordlist (Set.Entries): one scan, no list shared across targets",

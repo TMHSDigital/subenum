@@ -77,9 +77,10 @@ func (p *parentZone) record(ep string, failed bool) {
 }
 
 // newParentZone returns the checker for cfg's scan, or nil when the scan
-// cannot use one: simulated or hooked lookups, or NS not among the types.
+// cannot use one: simulated or hooked lookups, NS not among the types, or
+// checks turned off.
 func newParentZone(cfg Config) *parentZone {
-	if !cfg.live() || !slices.Contains(cfg.Types, "NS") {
+	if !cfg.live() || !slices.Contains(cfg.Types, "NS") || cfg.NoParentChecks {
 		return nil
 	}
 	return &parentZone{cfg: cfg}
