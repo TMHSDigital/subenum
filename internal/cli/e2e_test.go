@@ -236,6 +236,34 @@ func TestE2EDoHCredentialsStayOutOfReports(t *testing.T) {
 	}
 }
 
+// TestE2EDoHPathStaysOutOfMessages checks that a DoH resolver's path and
+// query appear in no message: the -axfr warning a failed name server lookup
+// gives, the resumed run's banner, and the message for a resolver that
+// changed since the stopped run.
+func TestE2EDoHPathStaysOutOfMessages(t *testing.T) {
+	t.Parallel()
+	wl := writeFile(t, "wl.txt", "www\napi\nmail\nvpn\n")
+	const doh = "https://127.0.0.1:1/q/t0ken?key=k3y"
+	_, out := runCLIMerged(t, "-axfr", "-force", "-timeout", "300", "-attempts", "1", "-w", wl, "-dns-server", doh, "example.com")
+	state := filepath.Join(t.TempDir(), "st.json")
+	runCLIMerged(t, "-simulate", "-seed", "1", "-rate", "1", "-max-duration", "1s", "-state", state, "-w", wl, "-dns-server", doh, "example.com")
+	_, resumed := runCLIMerged(t, "-resume", state)
+	if !strings.Contains(resumed, "-dns-server https://127.0.0.1:1/…") {
+		t.Errorf("resume banner does not show the resolver by scheme and host:\n%s", resumed)
+	}
+	for name, text := range map[string]string{"-axfr": out, "-resume": resumed} {
+		if strings.Contains(text, "t0ken") || strings.Contains(text, "k3y") {
+			t.Errorf("%s output carries the DoH path or query:\n%s", name, text)
+		}
+	}
+	if got := displaySetting("dns-server", doh) + " " + displaySetting("r", "192.0.2.1,"+doh); got != "https://127.0.0.1:1/… 192.0.2.1:53,https://127.0.0.1:1/…" && got != "https://127.0.0.1:1/… 192.0.2.1,https://127.0.0.1:1/…" {
+		t.Errorf("displaySetting = %q", got)
+	}
+	if got := displayArgs([]string{"-w", "x", "--dns-server=" + doh, "-r", doh, "--", "-dns-server"}); strings.Contains(strings.Join(got, " "), "t0ken") || got[6] != "-dns-server" {
+		t.Errorf("displayArgs = %q", got)
+	}
+}
+
 func TestE2EStdinWordlistPlainOutput(t *testing.T) {
 	t.Parallel()
 	code, out := runCLI(t, "WWW\nmail\n# comment\n", "-simulate", "-hit-rate", "100", "-progress=false", "-w", "-", "example.com")

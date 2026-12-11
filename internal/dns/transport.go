@@ -144,7 +144,7 @@ func newDialer(timeout time.Duration, server string, budget *idleBudget) dialer 
 				// cleartext over http://; a DoH server has no reason to
 				// redirect, so none is followed (#114).
 				CheckRedirect: func(req *http.Request, _ []*http.Request) error {
-					return fmt.Errorf("DNS-over-HTTPS server redirected to %s; refusing to follow", req.URL.Redacted())
+					return fmt.Errorf("DNS-over-HTTPS server redirected to %s; refusing to follow", DisplayServer(req.URL.String()))
 				},
 			},
 		}
@@ -459,7 +459,7 @@ func (c *dohConn) exchange(msg []byte) ([]byte, error) {
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.d.url, bytes.NewReader(msg))
 	if err != nil {
-		return nil, err
+		return nil, dohError(c.d.url, err)
 	}
 	req.Header.Set("Content-Type", "application/dns-message")
 	req.Header.Set("Accept", "application/dns-message")
@@ -469,7 +469,7 @@ func (c *dohConn) exchange(msg []byte) ([]byte, error) {
 		if errors.As(err, &ue) && ue.Timeout() {
 			return nil, &net.DNSError{Err: "i/o timeout", IsTimeout: true}
 		}
-		return nil, err
+		return nil, dohError(c.d.url, err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 	switch resp.StatusCode {
@@ -509,3 +509,14 @@ type dohAddr struct{}
 
 func (dohAddr) Network() string { return "https" }
 func (dohAddr) String() string  { return "doh" }
+
+// dohError is a DoH request's error without the request URL: net/http's
+// *url.Error text holds it in full (only a password is masked), and the
+// text travels on into resolver errors, warnings and logs. The server is
+// named in its display form, as everywhere else (#410).
+func dohError(server string, err error) error {
+	if ue, ok := errors.AsType[*url.Error](err); ok {
+		return fmt.Errorf("DNS-over-HTTPS %s: %w", DisplayServer(server), ue.Err)
+	}
+	return err
+}

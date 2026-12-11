@@ -476,7 +476,7 @@ func (s *session) loadInputs() bool {
 		if n := s.resume.sanitize(s.in.excludes); n > 0 {
 			out.Info("Warning: dropped %d entries of the resume state that are not names under their target, are excluded, or hold values subenum does not write", n)
 		}
-		out.Info("Resuming the stopped run of: subenum %s", strings.Join(s.args, " "))
+		out.Info("Resuming the stopped run of: subenum %s", strings.Join(displayArgs(s.args), " "))
 	}
 	// Normalized once, while it is read, for every target; per target only
 	// the name-length limit differs (#182, #248).

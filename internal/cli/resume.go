@@ -300,7 +300,7 @@ func (st *resumeState) checkSettings(fs *flag.FlagSet, d *defaultsLoader) error 
 	sort.Strings(names)
 	for _, name := range names {
 		if v, ok := now[name]; ok && v != st.Settings[name] {
-			return fmt.Errorf("-%s is %q now but was %q in the stopped run (now set by %s); start a new scan instead of resuming", name, v, st.Settings[name], d.describe(fs, name))
+			return fmt.Errorf("-%s is %q now but was %q in the stopped run (now set by %s); start a new scan instead of resuming", name, displaySetting(name, v), displaySetting(name, st.Settings[name]), d.describe(fs, name))
 		}
 	}
 	return nil
@@ -686,4 +686,52 @@ func writeResumeState(path string, st resumeState) error {
 		return output.WriteFileNoFollow(path, append(data, '\n'))
 	}
 	return output.WriteFile(path, append(data, '\n'))
+}
+
+// displaySetting is a setting's value as messages show it: a resolver,
+// whether -dns-server or a member of an inline -r list, in its display
+// form, so a DNS-over-HTTPS URL's path and query (which can hold a
+// credential) stay out of the terminal and logs (#410). Other settings,
+// and an -r file name, are shown as they are.
+func displaySetting(name, v string) string {
+	switch name {
+	case "dns-server":
+		return dns.DisplayServer(v)
+	case "r":
+		if parts, inline := inlineResolvers(v); inline {
+			for i, p := range parts {
+				parts[i] = dns.DisplayServer(strings.TrimSpace(p))
+			}
+			return strings.Join(parts, ",")
+		}
+	}
+	return v
+}
+
+// displayArgs is a command line as messages show it, each -dns-server and
+// -r value through displaySetting, in both the "-flag value" and
+// "-flag=value" forms. Arguments after a "--" are names, left as they are.
+func displayArgs(args []string) []string {
+	out := slices.Clone(args)
+	for i := 0; i < len(out); i++ {
+		a := out[i]
+		if a == "--" {
+			break
+		}
+		name := strings.TrimLeft(a, "-")
+		if name == a || name == "" {
+			continue
+		}
+		if flagName, value, ok := strings.Cut(name, "="); ok {
+			if flagName == "dns-server" || flagName == "r" {
+				out[i] = a[:len(a)-len(name)] + flagName + "=" + displaySetting(flagName, value)
+			}
+			continue
+		}
+		if (name == "dns-server" || name == "r") && i+1 < len(out) {
+			out[i+1] = displaySetting(name, out[i+1])
+			i++
+		}
+	}
+	return out
 }
