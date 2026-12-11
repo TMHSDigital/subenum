@@ -63,7 +63,7 @@ inputs:
   version:
     description: >-
       subenum release to install. Empty (the default) installs the release that
-      matches the action: the tag it is pinned to (uses: ...@v0.15.1), else the
+      matches the action: the tag it is pinned to (uses: ...@v0.16.0), else the
       release this action.yml shipped with, so a commit-SHA pin also gets the
       binary it was tested with. "latest" installs the newest release, a tag
       such as v0.9.0 that release, and "source" builds the action's own
@@ -126,7 +126,7 @@ runs:
         # installs when the action is pinned to a commit SHA or a branch
         # (#462). A test keeps it on CITATION.cff's version, which the release
         # job checks against the tag.
-        ACTION_RELEASE: v0.15.1
+        ACTION_RELEASE: v0.16.0
       run: |
         set -euo pipefail
         bin="$RUNNER_TEMP/subenum-bin"

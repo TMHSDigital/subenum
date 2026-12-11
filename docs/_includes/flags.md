@@ -5,7 +5,7 @@
 | `-attempts <int>` | 1 | Total DNS resolution attempts per subdomain, 1 = no retry (default 1) |
 | `-auto-rate` | - | When over 20% of the last 200 lookups fail, halve the query rate and keep going (up to 6 times, down to 5 queries/s) instead of aborting; speed back up once lookups succeed |
 | `-axfr` | - | Try a zone transfer (AXFR) from each of the target's name servers first, and add the names it gives as candidates and -permute seeds; also report a zone that DNSSEC NSEC lets anyone walk |
-| `-config <file>` {% include unreleased.html flag="config" %} | - | Read flag defaults from this JSON file instead of $SUBENUM\_CONFIG or the per-user config file; the command line still overrides it |
+| `-config <file>` | - | Read flag defaults from this JSON file instead of $SUBENUM\_CONFIG or the per-user config file; the command line still overrides it |
 | `-ct` | - | Add names from Certificate Transparency logs (crt.sh, one HTTPS request per target, no API key) as candidates and -permute seeds |
 | `-dL <string>` | - | File of apex domains to scan, one per line (- for stdin); replaces the &lt;domain&gt; argument |
 | `-depth <int>` | 1 | Max recursion depth when -recursive is set (1 = no recursion) |
@@ -28,7 +28,7 @@
 | `-no-abort` | - | Do not abort when the resolver failure rate exceeds 20% (warning is still emitted) |
 | `-no-wordlist` | - | Test no wordlist: look up only the names -ct, -sources, -axfr, -nsec-walk and -srv add (one of them is needed); cannot be used with -w, -hosts or -permute-only, and -recursive needs -recursive-w |
 | `-nsec-walk` | - | When the target's zone is signed with plain DNSSEC NSEC, list it by walking the NSEC chain at its name server first, and add the names as candidates and -permute seeds; one query per name, paced by -rate and bounded by -max-queries, -max-duration and -exclude |
-| `-nsec3-collect` {% include unreleased.html flag="nsec3-collect" %} | - | When the target's zone is signed with NSEC3, gather its chain of hashed names at its name server first (paced by -rate, at most the -max-queries number of queries, bounded by -max-duration), and test the candidates whose hash it holds before the rest; with a complete chain, -permute tests only the variants it holds |
+| `-nsec3-collect` | - | When the target's zone is signed with NSEC3, gather its chain of hashed names at its name server first (paced by -rate, at most the -max-queries number of queries, bounded by -max-duration), and test the candidates whose hash it holds before the rest; with a complete chain, -permute tests only the variants it holds |
 | `-o <file>` | - | Write results to file (in addition to stdout); repeat for several files, each in the format named as a prefix, format:path (jsonl:results.jsonl), else in the one its .json, .jsonl, .ndjson, .csv or .txt extension names unless -format is set, else in -format |
 | `-permute` | - | After each scan, scan permutations of the names found (api -&gt; api-dev, dev-api, dev.api, api2, ...) |
 | `-permute-only` | - | Skip the wordlist scan and run only the -permute pass over the -seeds names; needs -seeds, and cannot be used with -w, -hosts, -recursive, -recursive-w or the flags that add candidates (-ct, -sources, -axfr, -nsec-walk, -srv, -follow-records) |
@@ -51,7 +51,7 @@
 | `-silent` | - | Pipeline mode: bare result names on stdout, and only errors (and a simulation warning) on stderr |
 | `-simulate` | - | Run in simulation mode without actual DNS queries (for testing) |
 | `-simulate-zone <string>` | - | Lab mode: answer every query from this scenario file, or a built-in scenario such as lab1 (lab1 to lab11), via a local DNS server, so no traffic leaves the machine (see the Labs page) |
-| `-sources <string>` | - | Comma-separated keyless passive sources whose names become candidates and -permute seeds: ct (Certificate Transparency, crt.sh), wayback (Wayback Machine), certspotter (Certificate Transparency, SSLMate Cert Spotter; up to 10 pages, set CERTSPOTTER\_API\_KEY for a higher quota), otx (AlienVault OTX passive DNS; set OTX\_API\_KEY if OTX refuses keyless lookups); one HTTPS request per source and target otx: {% include unreleased.html value="sources=otx" %} |
+| `-sources <string>` | - | Comma-separated keyless passive sources whose names become candidates and -permute seeds: ct (Certificate Transparency, crt.sh), wayback (Wayback Machine), certspotter (Certificate Transparency, SSLMate Cert Spotter; up to 10 pages, set CERTSPOTTER\_API\_KEY for a higher quota), otx (AlienVault OTX passive DNS; set OTX\_API\_KEY if OTX refuses keyless lookups); one HTTPS request per source and target |
 | `-srv` | - | Also look up a built-in list of about 50 service names (\_sip.\_tcp, \_autodiscover.\_tcp, \_ldap.\_tcp, ...) under each target; needs SRV in -type |
 | `-state <string>` | subenum-resume.json | Where a run that was interrupted, ran out of -max-duration or was aborted saves its state for -resume |
 | `-stats <string>` | - | Write a JSON run-quality report (outcomes, queries sent, verdict) to this file |

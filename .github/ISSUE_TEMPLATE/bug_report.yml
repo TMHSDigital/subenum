@@ -43,7 +43,7 @@ body:
     attributes:
       label: subenum version
       description: Output of `subenum -version`.
-      placeholder: v0.15.1
+      placeholder: v0.16.0
     validations:
       required: true
   - type: input

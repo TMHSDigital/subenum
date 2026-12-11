@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.16.0] - 2026-12-11
+
 ### Added
 - `-sources otx` reads AlienVault OTX's passive DNS, host names OTX saw resolve, in one request per target; `OTX_API_KEY` is sent when set, and a refusal is the source's error with a hint to set it. The library has `OTX()`, and `subenum mcp -sources` takes it (#489).
 - The TUI scans several targets: its Domain field takes a comma-separated list or `@file` (and `-tui -dL` fills it in), scanned in turn into one results file and report; a new Hosts File field is `-hosts` (#531).
@@ -634,7 +636,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - DNS resolution with configurable timeout
 - Command-line flags for wordlist, concurrency, and timeout
 
-[Unreleased]: https://github.com/TMHSDigital/subenum/compare/v0.15.1...HEAD
+[Unreleased]: https://github.com/TMHSDigital/subenum/compare/v0.16.0...HEAD
+[0.16.0]: https://github.com/TMHSDigital/subenum/compare/v0.15.1...v0.16.0
 [0.15.1]: https://github.com/TMHSDigital/subenum/compare/v0.15.0...v0.15.1
 [0.15.0]: https://github.com/TMHSDigital/subenum/compare/v0.14.0...v0.15.0
 [0.14.0]: https://github.com/TMHSDigital/subenum/compare/v0.13.0...v0.14.0
