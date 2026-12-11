@@ -184,25 +184,54 @@ func retryable(ctx context.Context, err error) bool {
 	return errors.As(err, &ne) || errors.Is(err, context.DeadlineExceeded)
 }
 
+// maxNameLen is the longest name in presentation form, without the final
+// dot: 255 octets on the wire (RFC 1035 section 3.1).
+const maxNameLen = 253
+
 // walkQueryName is the name to ask for after owner: \000.<owner>, the first
-// name that sorts after it. When skip rules that name out, owner's subtree is
-// out of scope, so the walk steps past the subtree of owner, or of its
-// closest ancestor below the apex, whose next sibling skip allows:
-// <label>\000.<parent> sorts after every name below <label>.<parent>. "" means
-// no such name.
+// name that sorts after it. When that name is too long, or skip rules it out
+// (owner's subtree is out of scope), the walk steps past the subtree of
+// owner, or of its closest ancestor below the apex, whose next sibling skip
+// allows (see afterSubtree). "" means no such name.
 func walkQueryName(owner, zone string, skip func(string) bool) string {
-	q := "\x00." + owner
-	if skip == nil || !skip(q) {
+	if q := "\x00." + owner; len(q) <= maxNameLen && (skip == nil || !skip(q)) {
 		return q
 	}
 	for a := owner; a != zone && strings.HasSuffix(a, "."+zone); {
 		label, parent, _ := strings.Cut(a, ".")
-		if len(label) < 63 {
-			if q := label + "\x00." + parent; !skip(q) {
-				return q
-			}
+		if q := afterSubtree(label, parent); q != "" && (skip == nil || !skip(q)) {
+			return q
 		}
 		a = parent
+	}
+	return ""
+}
+
+// afterSubtree is the first name in canonical order (RFC 4034 section
+// 6.1) after every name at or below <label>.<parent>: <label>\000.<parent>
+// when that fits, else label with its last octet raised to the next one in
+// canonical order, carrying over \377 octets, which leaves no name between
+// (#560). "" when label is all \377 octets.
+func afterSubtree(label, parent string) string {
+	if len(label) < 63 && len(label)+1+1+len(parent) <= maxNameLen {
+		return label + "\x00." + parent
+	}
+	b := []byte(label)
+	for len(b) > 0 {
+		c := b[len(b)-1]
+		if c == 0xff {
+			b = b[:len(b)-1]
+			continue
+		}
+		c++
+		switch {
+		case c == '.':
+			c++ // a dot cannot be written inside a label here
+		case c >= 'A' && c <= 'Z':
+			c = 'Z' + 1 // upper case sorts as lower case
+		}
+		b[len(b)-1] = c
+		return string(b) + "." + parent
 	}
 	return ""
 }
