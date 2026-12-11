@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.15.1] - 2026-12-10
+
+### Changed
+- `subenum mcp`: with `NS` in a `scan` call's `types`, the check that asks the domain's own name servers about a name that fails with SERVFAIL now runs only when the server was started with `-axfr`, the opt-in zone transfers and NSEC walks already need. Without it, every query of a `scan` call goes to the operator's resolver. `lab_scan` keeps the check, against the lab's own server.
+- `-follow-records` (and `FollowRecords` in the library and the TUI) follows at most 10,000 record targets in one scan; a notice says how many more were not looked up.
+- GitHub Action: the `domain` input is always read as a name (it is passed after `--`), and a value that starts with `-` fails the step with a usage error.
+
+### Fixed
+- CSV output guards the subdomain cell against spreadsheet formulas, as it already guarded record values, and reading a CSV file back undoes the guard. Names read from a results file must start like a host name, and a record target whose label starts with a hyphen is not followed or reported.
+- Replacing an existing output, `-stats`, SARIF or resume state file creates its temporary file with that file's permissions from the start, instead of a wider mode narrowed afterwards.
+- A DNS-over-HTTPS resolver is named by scheme and host only in the errors of failed requests (and so in `-axfr` and `-nsec-walk` warnings, notices and `-v` lines), in the `-resume` banner, and in the message for a resolver that changed since the stopped run. These used to show the URL's path and query.
+- Text diagnostics and the TUI show control characters as `\xNN`. The passive sources and the DoH transport name a failed HTTP status by its code rather than the server's own status text. `subenum report` escapes the verdict, the reason and table cells as Markdown text, and the Action keeps the reason to one escaped line in the job summary and its `::error::` line.
+
 ## [0.15.0] - 2026-12-10
 
 ### Added
@@ -614,7 +627,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - DNS resolution with configurable timeout
 - Command-line flags for wordlist, concurrency, and timeout
 
-[Unreleased]: https://github.com/TMHSDigital/subenum/compare/v0.15.0...HEAD
+[Unreleased]: https://github.com/TMHSDigital/subenum/compare/v0.15.1...HEAD
+[0.15.1]: https://github.com/TMHSDigital/subenum/compare/v0.15.0...v0.15.1
 [0.15.0]: https://github.com/TMHSDigital/subenum/compare/v0.14.0...v0.15.0
 [0.14.0]: https://github.com/TMHSDigital/subenum/compare/v0.13.0...v0.14.0
 [0.13.0]: https://github.com/TMHSDigital/subenum/compare/v0.12.0...v0.13.0
