@@ -101,6 +101,10 @@ func runWith(a runArgs) (code int) {
 			s.labZone = zone
 		}
 	}
+	if proxy := dns.DoHProxy(s.f.dnsServer); proxy != "" && !s.f.testMode {
+		// The proxy sees the resolver's host, not the queries (#531).
+		s.out.Info("DNS-over-HTTPS requests go through the proxy %s (HTTPS_PROXY); set NO_PROXY to reach %s directly", proxy, dns.DisplayServer(s.f.dnsServer))
+	}
 	if s.f.systemDNS && !s.f.verbose {
 		// The verbose header names it too (#530).
 		s.out.Info("DNS server: %s, the system resolver (-dns-server system)", dns.DisplayServer(s.f.dnsServer))

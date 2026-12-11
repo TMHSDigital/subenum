@@ -19,6 +19,8 @@ import (
 	"time"
 	"weak"
 
+	"golang.org/x/net/http/httpproxy"
+
 	"github.com/TMHSDigital/subenum/internal/validate"
 )
 
@@ -135,6 +137,11 @@ func newDialer(timeout time.Duration, server string, budget *idleBudget) dialer 
 			url: server,
 			client: &http.Client{
 				Transport: &http.Transport{
+					// HTTPS_PROXY and NO_PROXY apply, as they do to the
+					// passive sources' requests (#531): on a network whose
+					// traffic must go through a proxy, DoH is the one DNS
+					// transport that can.
+					Proxy:               dohProxy(),
 					TLSClientConfig:     &tls.Config{RootCAs: testRootCAs, MinVersion: tls.VersionTLS12},
 					ForceAttemptHTTP2:   true,
 					MaxIdleConnsPerHost: 64,
@@ -520,4 +527,30 @@ func dohError(server string, err error) error {
 		return fmt.Errorf("DNS-over-HTTPS %s: %w", DisplayServer(server), ue.Err)
 	}
 	return err
+}
+
+// dohProxy returns the DoH transport's proxy function: HTTPS_PROXY and
+// NO_PROXY as they are now. Read when the resolver is built, not once per
+// process as http.ProxyFromEnvironment does.
+func dohProxy() func(*http.Request) (*url.URL, error) {
+	proxy := httpproxy.FromEnvironment().ProxyFunc()
+	return func(req *http.Request) (*url.URL, error) { return proxy(req.URL) }
+}
+
+// DoHProxy returns the proxy the DNS-over-HTTPS server is reached through,
+// by scheme and host only (a proxy URL can hold a credential), or "" when
+// the server is not DoH or no proxy applies (#531).
+func DoHProxy(server string) string {
+	if Transport(server) != TransportHTTPS {
+		return ""
+	}
+	u, err := url.Parse(server)
+	if err != nil {
+		return ""
+	}
+	p, err := httpproxy.FromEnvironment().ProxyFunc()(u)
+	if err != nil || p == nil {
+		return ""
+	}
+	return p.Scheme + "://" + p.Host
 }
