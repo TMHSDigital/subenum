@@ -2,11 +2,15 @@ package dns_test
 
 import (
 	"context"
+	"crypto/rand"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
+
+	"golang.org/x/net/dns/dnsmessage"
 
 	"github.com/TMHSDigital/subenum/internal/dns"
 	"github.com/TMHSDigital/subenum/internal/dnssecwire"
@@ -54,5 +58,110 @@ func TestCollectNSEC3(t *testing.T) {
 	part := dns.CollectNSEC3(context.Background(), srv.Addr, "lab.example", dnssecwire.Recommended, dns.CollectOptions{Timeout: 2 * time.Second, MaxQueries: 1})
 	if part.Complete || !strings.Contains(part.Stop, "limit of 1 queries") || part.Queries != 1 {
 		t.Errorf("one query: %+v", part)
+	}
+}
+
+// nsec3Server answers every query with h, counting the queries that reach it.
+func nsec3Server(t *testing.T, h func(q dnsserver.Query, n int64) dnsserver.Reply) (string, *atomic.Int64) {
+	t.Helper()
+	var n atomic.Int64
+	srv, err := dnsserver.Listen(dnsserver.Options{}, func(q dnsserver.Query) dnsserver.Reply {
+		return h(q, n.Add(1))
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(srv.Close)
+	return srv.Addr, &n
+}
+
+// spanReply denies q's name with one fresh NSEC3 record proving a one-step
+// span empty, so the ring never closes.
+func spanReply(dnsserver.Query) dnsserver.Reply {
+	var rec dnsserver.NSEC3
+	rec.Zone = "example.test"
+	_, _ = rand.Read(rec.Hash[:])
+	rec.Next = rec.Hash
+	rec.Next[dnssecwire.HashSize-1]++
+	return dnsserver.Reply{RCode: dnsmessage.RCodeNameError, NSEC3: []dnsserver.NSEC3{rec}}
+}
+
+// TestCollectNSEC3Stops covers #554: every bound that ends a collection
+// before the ring closes stops it within its query budget, says why, and
+// keeps what was gathered.
+func TestCollectNSEC3Stops(t *testing.T) {
+	canceled, cancel := context.WithCancel(context.Background())
+	cancel()
+	for _, tc := range []struct {
+		name    string
+		ctx     context.Context
+		opts    dns.CollectOptions
+		reply   func(q dnsserver.Query, n int64) dnsserver.Reply
+		stop    string
+		queries int64 // the most queries the server may see
+		hashes  int   // the fewest hashes kept
+	}{
+		{name: "canceled", ctx: canceled, reply: func(q dnsserver.Query, _ int64) dnsserver.Reply { return spanReply(q) },
+			stop: context.Canceled.Error()},
+		{name: "deadline passed", opts: dns.CollectOptions{Deadline: time.Now().Add(-time.Second)},
+			reply: func(q dnsserver.Query, _ int64) dnsserver.Reply { return spanReply(q) }, stop: "the time budget ran out"},
+		{name: "answers without records", reply: func(dnsserver.Query, int64) dnsserver.Reply { return dnsserver.NXDomain },
+			stop: "added no NSEC3 record", queries: 20},
+		{name: "truncated answers count their TCP retry", opts: dns.CollectOptions{MaxQueries: 3},
+			reply: func(q dnsserver.Query, _ int64) dnsserver.Reply {
+				r := spanReply(q)
+				r.Truncate = true
+				return r
+			}, stop: "limit of 3 queries", queries: 3, hashes: 1},
+		{name: "server failure keeps the hashes", reply: func(q dnsserver.Query, n int64) dnsserver.Reply {
+			if n > 2 {
+				return dnsserver.ServFail
+			}
+			return spanReply(q)
+		}, stop: "the server answered", queries: 3, hashes: 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			addr, n := nsec3Server(t, tc.reply)
+			ctx := tc.ctx
+			if ctx == nil {
+				ctx = context.Background()
+			}
+			if tc.opts.Timeout == 0 {
+				tc.opts.Timeout = 2 * time.Second
+			}
+			c := dns.CollectNSEC3(ctx, addr, "example.test", dnssecwire.Recommended, tc.opts)
+			if c.Complete || !strings.Contains(c.Stop, tc.stop) {
+				t.Fatalf("complete %v, stop %q; want %q", c.Complete, c.Stop, tc.stop)
+			}
+			if got := n.Load(); got > tc.queries || c.Queries > max(tc.queries, 0) {
+				t.Errorf("server saw %d queries, collection counted %d; want at most %d", got, c.Queries, tc.queries)
+			}
+			if len(c.Hashes) < tc.hashes {
+				t.Errorf("kept %d hashes, want at least %d", len(c.Hashes), tc.hashes)
+			}
+		})
+	}
+}
+
+// TestCollectNSEC3Retries covers #554: with Attempts 2 a dropped query is
+// sent again and the collection goes on; with 1 the timeout ends it.
+func TestCollectNSEC3Retries(t *testing.T) {
+	reply := func(q dnsserver.Query, n int64) dnsserver.Reply {
+		if n == 1 {
+			return dnsserver.Dropped
+		}
+		return spanReply(q)
+	}
+	addr, _ := nsec3Server(t, reply)
+	c := dns.CollectNSEC3(context.Background(), addr, "example.test", dnssecwire.Recommended,
+		dns.CollectOptions{Timeout: 300 * time.Millisecond, Attempts: 2, MaxQueries: 4})
+	if !strings.Contains(c.Stop, "limit of 4 queries") || len(c.Hashes) != 3 {
+		t.Errorf("Attempts 2: stop %q with %d hashes; want the query limit with 3", c.Stop, len(c.Hashes))
+	}
+	addr, _ = nsec3Server(t, reply)
+	c = dns.CollectNSEC3(context.Background(), addr, "example.test", dnssecwire.Recommended,
+		dns.CollectOptions{Timeout: 300 * time.Millisecond, Attempts: 1, MaxQueries: 4})
+	if c.Stop == "" || strings.Contains(c.Stop, "limit") || c.Queries != 1 {
+		t.Errorf("Attempts 1: stop %q after %d queries; want the timeout after 1", c.Stop, c.Queries)
 	}
 }
