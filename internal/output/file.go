@@ -64,7 +64,14 @@ func createFile(path string, follow bool) (*File, error) {
 		}
 		keep = fi.Mode().Perm()
 	}
-	f, err := createTemp(filepath.Dir(path), "."+tempBase(filepath.Base(path))+".")
+	// The temporary file is created with the target's mode, never wider:
+	// a private target stays private while it is written. Chmod then
+	// widens it back to that mode if the umask took more away.
+	perm := os.FileMode(0o666)
+	if keep != 0 {
+		perm = keep
+	}
+	f, err := createTemp(filepath.Dir(path), "."+tempBase(filepath.Base(path))+".", perm)
 	if err != nil {
 		return nil, err
 	}
@@ -139,12 +146,13 @@ func tempBase(base string) string {
 	return base[:cut]
 }
 
-// createTemp is os.CreateTemp with mode 0666, so the umask applies the way
-// it does to os.Create; os.CreateTemp always creates 0600.
-func createTemp(dir, prefix string) (*os.File, error) {
+// createTemp is os.CreateTemp with mode perm (0666 for a new file), so the
+// umask applies the way it does to os.Create; os.CreateTemp always creates
+// 0600.
+func createTemp(dir, prefix string, perm os.FileMode) (*os.File, error) {
 	for range 100 {
 		name := filepath.Join(dir, prefix+strconv.FormatUint(rand.Uint64(), 36)+".tmp")
-		f, err := os.OpenFile(name, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o666) //nolint:gosec // the user names the output path
+		f, err := os.OpenFile(name, os.O_RDWR|os.O_CREATE|os.O_EXCL, perm) //nolint:gosec // the user names the output path
 		if !errors.Is(err, fs.ErrExist) {
 			return f, err
 		}
