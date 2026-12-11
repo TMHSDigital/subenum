@@ -2,6 +2,8 @@ package dns
 
 import (
 	"context"
+	"net/http"
+	"net/http/httptest"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -91,5 +93,38 @@ func TestDisplayServerList(t *testing.T) {
 	}
 	if got := Transport("tls://a.example,tls://b.example"); got != TransportTLS {
 		t.Fatalf("Transport = %q, want %q", got, TransportTLS)
+	}
+}
+
+// A DoH server in a list that answers HTTP 429 is benched like a UDP one
+// that refuses: DoH's exchange fails inside Write, which counts too (#553).
+func TestTrustedListBenchesThrottlingDoH(t *testing.T) {
+	var throttled atomic.Int64
+	bad := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		throttled.Add(1)
+		w.WriteHeader(http.StatusTooManyRequests)
+	}))
+	defer bad.Close()
+	answer := func(dnstest.Query) dnstest.Reply { return dnstest.Reply{A: []string{"192.0.2.2"}} }
+	srv := dnstest.Start(t, answer)
+	good := httptest.NewTLSServer(srv.DoHHandler(answer))
+	defer good.Close()
+	trustOnly(t, good) // httptest servers share one certificate
+	r := NewResolver(2*time.Second, bad.URL+"/dns-query,"+good.URL+"/dns-query")
+	lookup := func() {
+		t.Helper()
+		if ips, err := r.LookupIP(context.Background(), "ip4", "www.example.test."); err != nil || len(ips) != 1 {
+			t.Fatalf("lookup = %v, %v; want the answering server's address", ips, err)
+		}
+	}
+	for range 10 {
+		lookup()
+	}
+	before := throttled.Load()
+	for range 20 {
+		lookup()
+	}
+	if got := throttled.Load(); got != before {
+		t.Fatalf("the throttling server got %d more requests while benched", got-before)
 	}
 }

@@ -54,6 +54,8 @@ func (h *serverHealth) benched(now time.Time) bool {
 func (h *serverHealth) noteRead(msg []byte, err error) {
 	var ne net.Error
 	switch {
+	case errors.Is(err, context.Canceled):
+		// The lookup was abandoned; that says nothing of the server.
 	case err != nil && errors.As(err, &ne) && ne.Timeout():
 		h.fail()
 	case err != nil && !errors.Is(err, io.EOF):
@@ -135,7 +137,9 @@ func (m *multiDialer) closeIdle() {
 }
 
 // healthConn reports a stream connection's first response (TCP, DoT or
-// DoH, where the message follows a two-byte length) to its server's record.
+// DoH, where the message follows a two-byte length) to its server's record,
+// or the error that stopped it: DoH exchanges each query inside Write, so
+// an HTTP refusal or timeout surfaces there, not on Read (#553).
 type healthConn struct {
 	net.Conn
 	h    *serverHealth
@@ -156,6 +160,15 @@ func (c *healthConn) Read(p []byte) (int, error) {
 		c.done = true
 		c.h.noteRead(c.hdr[2:], nil)
 	case err != nil:
+		c.done = true
+		c.h.noteRead(nil, err)
+	}
+	return n, err
+}
+
+func (c *healthConn) Write(p []byte) (int, error) {
+	n, err := c.Conn.Write(p)
+	if err != nil && !c.done {
 		c.done = true
 		c.h.noteRead(nil, err)
 	}
