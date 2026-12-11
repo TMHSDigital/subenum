@@ -182,6 +182,22 @@ func TestWriterCSVFormulaValues(t *testing.T) {
 	}
 }
 
+// TestWriterCSVNameCell checks that the subdomain cell gets the same
+// leading-character guard as the value cell.
+func TestWriterCSVNameCell(t *testing.T) {
+	var out bytes.Buffer
+	w := New(nil, false, FormatCSV)
+	w.SetStdout(&out)
+	w.Emit(found("=1+1", nil))
+	w.Emit(found("www.example.com", nil))
+	if err := w.Finish(); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), "\n'=1+1,") || !strings.Contains(out.String(), "\nwww.example.com,") {
+		t.Errorf("CSV:\n%s", out.String())
+	}
+}
+
 func TestWriterCSVEmptyRecords(t *testing.T) {
 	tmp, err := os.CreateTemp("", "output-csv-empty-*.csv")
 	if err != nil {

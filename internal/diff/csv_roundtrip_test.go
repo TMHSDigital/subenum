@@ -62,3 +62,26 @@ func TestParseDropsUnprintableRecords(t *testing.T) {
 		}
 	}
 }
+
+// TestParseNamesStartLikeHostNames checks that names which cannot be host
+// names (starting with =, +, @ or -) are not read from a baseline, and that
+// a name cell the CSV writer guarded reads back as written.
+func TestParseNamesStartLikeHostNames(t *testing.T) {
+	b, err := Parse([]byte("subdomain,type,value\n=1+1,A,192.0.2.1\n+a.example.com,A,192.0.2.1\n@b.example.com,A,\n-c.example.com,A,\n_srv._tcp.example.com,SRV,x\nwww.example.com,A,192.0.2.2\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(b.Names) != 2 {
+		t.Errorf("names %v, want www and _srv._tcp only", b.Names)
+	}
+	var out bytes.Buffer
+	w := output.New(nil, false, output.FormatCSV)
+	w.SetStdout(&out)
+	w.Emit(output.Result{Result: scan.Result{Subdomain: "www.example.com"}})
+	if err := w.Finish(); err != nil {
+		t.Fatal(err)
+	}
+	if b, err := Parse(out.Bytes()); err != nil || len(b.Names) != 1 {
+		t.Errorf("round trip: %v, %v", b.Names, err)
+	}
+}

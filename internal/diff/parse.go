@@ -140,12 +140,12 @@ func Parse(data []byte) (Baseline, error) {
 		for _, row := range rows[1:] {
 			switch {
 			case len(row) >= 3:
-				add(row[0], dns.Record{Type: row[1], Value: csvUnguard(row[2])})
+				add(csvUnguard(row[0]), dns.Record{Type: row[1], Value: csvUnguard(row[2])})
 			case len(row) > 0:
-				add(row[0])
+				add(csvUnguard(row[0]))
 			}
 			if len(row) > 0 {
-				seen(row[0], cell(row, first), cell(row, last))
+				seen(csvUnguard(row[0]), cell(row, first), cell(row, last))
 			}
 		}
 		b.HasRecords = true
@@ -183,6 +183,11 @@ func Parse(data []byte) (Baseline, error) {
 // so such a name would otherwise reach the terminal, the -o file and the
 // Action's step summary as a "removed" result.
 func plausibleName(name string) bool {
+	// A host name starts with a letter, a digit or an underscore (or a
+	// wildcard label); anything else is not a name subenum reports.
+	if c := name[0] | 0x20; name[0] != '_' && name[0] != '*' && (name[0] < '0' || name[0] > '9') && (c < 'a' || c > 'z') {
+		return false
+	}
 	return !strings.ContainsFunc(name, func(r rune) bool {
 		return !unicode.IsPrint(r) || unicode.IsSpace(r) || strings.ContainsRune("`|<>[](){}\\\"'", r)
 	})

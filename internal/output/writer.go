@@ -529,7 +529,7 @@ func (w *Writer) writeCSVRows(res Result) {
 		rows = []dns.Record{{}}
 	}
 	for _, r := range rows {
-		row := []string{res.Subdomain, r.Type, csvSafe(r.Value)}
+		row := []string{csvSafe(res.Subdomain), r.Type, csvSafe(r.Value)}
 		if w.simulate {
 			row = append(row, "true")
 		}

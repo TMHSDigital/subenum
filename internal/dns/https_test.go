@@ -194,6 +194,10 @@ func TestRecordTarget(t *testing.T) {
 		{Record{Type: "HTTPS", Value: "1 . alpn=h2"}, ""},
 		{Record{Type: "A", Value: "192.0.2.1"}, ""},
 		{Record{Type: "TXT", Value: "v=spf1 -all"}, ""},
+		// Labels start with a letter, a digit or an underscore.
+		{Record{Type: "CNAME", Value: "-x.example.com."}, ""},
+		{Record{Type: "NS", Value: "ns.-y.example.com."}, ""},
+		{Record{Type: "CNAME", Value: "_dmarc.example.com."}, "_dmarc.example.com"},
 	} {
 		got, ok := RecordTarget(tc.r)
 		if got != tc.want || ok != (tc.want != "") {

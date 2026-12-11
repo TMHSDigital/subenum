@@ -141,7 +141,21 @@ func RecordTarget(r Record) (name string, ok bool) {
 		name = HTTPSTarget(r)
 	}
 	name = strings.ToLower(strings.TrimSuffix(name, "."))
+	// A host name label starts with a letter, a digit or an underscore; a
+	// target whose label starts otherwise is not one to look up or report.
+	for label := range strings.SplitSeq(name, ".") {
+		if label == "" || !startsName(label) {
+			return "", false
+		}
+	}
 	return name, name != ""
+}
+
+// startsName reports whether s starts with a letter, a digit or an
+// underscore, as every label of a name subenum reports does.
+func startsName(s string) bool {
+	c := s[0] | 0x20
+	return s[0] == '_' || ('0' <= s[0] && s[0] <= '9') || ('a' <= c && c <= 'z')
 }
 
 // httpsAliasTarget returns the target of an AliasMode HTTPS record (priority
