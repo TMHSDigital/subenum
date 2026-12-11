@@ -2,6 +2,9 @@ package dns
 
 import (
 	"context"
+	"errors"
+	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"sync/atomic"
@@ -126,5 +129,136 @@ func TestTrustedListBenchesThrottlingDoH(t *testing.T) {
 	}
 	if got := throttled.Load(); got != before {
 		t.Fatalf("the throttling server got %d more requests while benched", got-before)
+	}
+}
+
+type timeoutErr struct{}
+
+func (timeoutErr) Error() string   { return "i/o timeout" }
+func (timeoutErr) Timeout() bool   { return true }
+func (timeoutErr) Temporary() bool { return true }
+
+// TestServerHealthRecord covers #556: what one read says about a server,
+// and how long failures bench it.
+func TestServerHealthRecord(t *testing.T) {
+	header := func(rcode byte) []byte { return []byte{0, 1, 0x81, rcode} }
+	for _, tc := range []struct {
+		name  string
+		msg   []byte
+		err   error
+		fails int
+	}{
+		{"timeout", nil, timeoutErr{}, 1},
+		{"connection error", nil, errors.New("connection reset"), 1},
+		{"refused", header(rcodeRefused), nil, 1},
+		{"canceled lookup", nil, context.Canceled, 0},
+		{"end of stream", nil, io.EOF, 0},
+		{"short read", []byte{0, 1}, nil, 0},
+	} {
+		h := &serverHealth{}
+		h.noteRead(tc.msg, tc.err)
+		if h.fails != tc.fails {
+			t.Errorf("%s: fails %d, want %d", tc.name, h.fails, tc.fails)
+		}
+	}
+	h := &serverHealth{}
+	h.noteRead(nil, timeoutErr{})
+	h.noteRead(header(0), nil)
+	if h.fails != 0 {
+		t.Errorf("an answer left fails at %d, want 0", h.fails)
+	}
+	for range benchAfter {
+		h.noteRead(header(rcodeRefused), nil)
+	}
+	now := time.Now()
+	if !h.benched(now) || h.benched(now.Add(benchFor+time.Second)) {
+		t.Errorf("after %d refusals: benched now %v, after benchFor %v; want true, false", benchAfter, h.benched(now), h.benched(now.Add(benchFor+time.Second)))
+	}
+}
+
+// pieces serves its chunks one per Read.
+type pieces struct {
+	net.Conn
+	chunks [][]byte
+}
+
+func (p *pieces) Read(b []byte) (int, error) {
+	if len(p.chunks) == 0 {
+		return 0, io.EOF
+	}
+	n := copy(b, p.chunks[0])
+	p.chunks = p.chunks[1:]
+	return n, nil
+}
+
+// TestHealthConnReadsTheRCodeOnce covers #556: a stream reply that arrives
+// in pieces is recorded once, from its header, and later reads change
+// nothing.
+func TestHealthConnReadsTheRCodeOnce(t *testing.T) {
+	h := &serverHealth{fails: 1}
+	reply := []byte{0, 12, 0, 1, 0x81, rcodeRefused, 0, 0, 0, 0, 0, 0, 0, 0}
+	c := &healthConn{Conn: &pieces{chunks: [][]byte{reply[:1], reply[1:3], reply[3:], {0, 12, 0, 1, 0x81, 0}}}, h: h}
+	buf := make([]byte, 64)
+	for range 4 {
+		_, _ = c.Read(buf)
+	}
+	if h.fails != 2 {
+		t.Errorf("fails %d, want 2: the one refusal recorded once, the later reply ignored", h.fails)
+	}
+}
+
+// TestMultiDialerBenchesFailedDials covers #556: a member that cannot be
+// reached is benched after benchAfter failed dials, and a dial abandoned
+// with its lookup counts for nothing.
+func TestMultiDialerBenchesFailedDials(t *testing.T) {
+	ln, err := (&net.ListenConfig{}).Listen(context.Background(), "tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	closed := ln.Addr().String()
+	_ = ln.Close()
+	// A DoT member that cannot be connected to, and one that never answers
+	// the TLS handshake.
+	silent, err := (&net.ListenConfig{}).Listen(context.Background(), "tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = silent.Close() }()
+	go func() {
+		var held []net.Conn // accepted, never answered
+		defer func() {
+			for _, c := range held {
+				_ = c.Close()
+			}
+		}()
+		for {
+			c, err := silent.Accept()
+			if err != nil {
+				return
+			}
+			held = append(held, c)
+		}
+	}()
+	for _, server := range []string{"tls://" + closed, "tls://" + silent.Addr().String()} {
+		m := newMultiDialer(300*time.Millisecond, []string{server}, nil)
+		canceled, cancel := context.WithCancel(context.Background())
+		cancel()
+		if _, err := m.dial(canceled, "tcp"); err == nil {
+			t.Fatalf("%s: dial under a canceled context succeeded", server)
+		}
+		if m.health[0].fails != 0 {
+			t.Errorf("%s: a canceled dial counted as a failure", server)
+		}
+		for range benchAfter {
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+			if c, err := m.dial(ctx, "tcp"); err == nil {
+				_ = c.Close()
+				t.Fatalf("%s: dial succeeded", server)
+			}
+			cancel()
+		}
+		if !m.health[0].benched(time.Now()) {
+			t.Errorf("%s: not benched after %d failed dials", server, benchAfter)
+		}
 	}
 }
