@@ -75,6 +75,41 @@ func TestVerifyBudget(t *testing.T) {
 	}
 }
 
+// TestVerifyStopsSendingAtTheDeadline covers #594: names handed to workers
+// before the Deadline send nothing once it passes, as in Run (#460), instead
+// of each waiting for its rate slots and running past -max-duration. They
+// come back cancelled, so -diff counts them unverified.
+func TestVerifyStopsSendingAtTheDeadline(t *testing.T) {
+	addr, stop := startUDPDNS(t, func(string, uint16) ([4]byte, bool) { return [4]byte{}, false })
+	defer stop()
+	names := make([]string, 20)
+	for i := range names {
+		names[i] = fmt.Sprintf("n%d.example.com", i)
+	}
+	cfg := Config{
+		Domain: "example.com", Concurrency: len(names), Timeout: time.Second, Attempts: 1, Types: []string{"A"},
+		Rate: 5, Deadline: time.Now().Add(300 * time.Millisecond),
+		Resolver: dns.NewResolver(time.Second, addr), DNSServer: addr,
+	}
+	start := time.Now()
+	got, sent := Verify(context.Background(), cfg, names)
+	if elapsed := time.Since(start); elapsed > 2*time.Second {
+		t.Errorf("Verify took %v, past the 300ms deadline", elapsed)
+	}
+	if sent >= int64(len(names))/2 {
+		t.Errorf("%d queries sent at 5 per second with a 300ms deadline; want the rest held back", sent)
+	}
+	canceled := 0
+	for _, o := range got {
+		if o == dns.OutcomeCanceled {
+			canceled++
+		}
+	}
+	if canceled == 0 {
+		t.Errorf("outcomes %v: want the names past the deadline cancelled", got)
+	}
+}
+
 // TestVerifyCancelledMidwayReportsEveryName covers #151: names never handed
 // to a worker are reported cancelled, not left out (which reads as found).
 func TestVerifyCancelledMidwayReportsEveryName(t *testing.T) {

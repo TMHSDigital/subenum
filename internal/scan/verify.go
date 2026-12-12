@@ -18,7 +18,8 @@ import (
 // Concurrency, Rate, Attempts, Timeout and Types. Names in Exclude are not
 // looked up and are absent from the result. MaxQueries caps how many names
 // are looked up and Deadline stops new lookups (#276); names left over are
-// absent from the result too, so the caller can count them unchecked.
+// absent from the result too, so the caller can count them unchecked. A
+// lookup that Deadline keeps from being sent reports OutcomeCanceled (#594).
 // Wildcard answers are not
 // filtered: a name under a wildcard still resolves, so it is never reported
 // removed. Cancelled lookups report OutcomeCanceled.
@@ -37,6 +38,9 @@ func Verify(ctx context.Context, cfg Config, names []string) (map[string]dns.Out
 	} else {
 		ctx = dns.WithLimiter(ctx, limiter)
 	}
+	// As in Run (#460): once Deadline passes, workers parked in the limiter
+	// send nothing more, and their names come back cancelled (#594).
+	ctx = dns.WithSendDeadline(ctx, cfg.Deadline)
 	var sent atomic.Int64
 	ctx = dns.WithQueryCounter(ctx, &sent)
 	sc := newScope(cfg.Exclude)

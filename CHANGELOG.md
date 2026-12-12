@@ -20,6 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A `-recursive` scan stopped by `-max-queries` or `-max-duration` counts every untested wordlist name as skipped when an `-nsec3-collect` match is a multi-label entry (`dev.api`); such a match was taken off twice, so the run could report no skipped names and read `complete` (#574).
 - The TUI's Stats File and JSONL summary report a target whose scan stopped before testing anything (a wildcard zone without Force, a failed preflight) as `unreliable`, with its error, as the command line does, instead of `complete` with "all 0 lookups got a definitive answer" (#575).
 - With `-retry-inconclusive` and `-max-duration`, a name the retry pass recovers as the time budget runs out still gets its wildcard check and its takeover lookup, as in the main pass (#512), so a sub-zone wildcard's answer is filtered instead of reported and a dangling CNAME keeps its `dangling` hint (#577).
+- `-diff`'s check of the names missing from a run stops sending queries when `-max-duration` runs out, as the scan does, instead of running on by about `-t` times the queries per name divided by `-rate`; the names it did not get to are counted unverified (#594).
 
 ## [0.16.1] - 2026-12-12
 
