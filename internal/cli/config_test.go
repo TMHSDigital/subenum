@@ -30,7 +30,13 @@ func TestMain(m *testing.M) {
 			_ = os.Unsetenv(name)
 		}
 	}
-	_ = os.Setenv(configEnv, filepath.Join(os.TempDir(), "subenum-test-no-such-config.json"))
+	// An empty settings object stands in for the per-user file: a file
+	// SUBENUM_CONFIG names must exist (#583).
+	noConfig := filepath.Join(os.TempDir(), "subenum-test-empty-config.json")
+	if err := os.WriteFile(noConfig, []byte("{}"), 0o600); err != nil {
+		panic(err)
+	}
+	_ = os.Setenv(configEnv, noConfig)
 	// An interrupted run saves resume state; keep it out of the package dir.
 	_ = os.Setenv("SUBENUM_STATE", filepath.Join(os.TempDir(), "subenum-test-resume.json"))
 	// Passive-source tests use failing local servers; retry them at once.

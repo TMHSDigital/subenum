@@ -44,3 +44,17 @@ func TestConfigFlagLastWinsAndNeedsAFile(t *testing.T) {
 		}
 	}
 }
+
+// TestConfigEnvNeedsAFile covers #583: a file SUBENUM_CONFIG names must
+// exist, as one -config names must; a typo is a usage error, not a scan on
+// built-in defaults. -print-config still runs and warns.
+func TestConfigEnvNeedsAFile(t *testing.T) {
+	missing := writeFile(t, "present.json", `{}`) + ".typo"
+	t.Setenv(configEnv, missing)
+	if code, out := runCLIMerged(t, "-simulate", "example.com"); code != exitUsage || !strings.Contains(out, ".typo") {
+		t.Errorf("missing SUBENUM_CONFIG file: exit %d, want a usage error naming it\n%s", code, out)
+	}
+	if code, out := runCLIMerged(t, "-print-config"); code != exitOK || !strings.Contains(out, ".typo") {
+		t.Errorf("-print-config with a missing SUBENUM_CONFIG file: exit %d, want a warning\n%s", code, out)
+	}
+}

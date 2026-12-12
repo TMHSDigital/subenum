@@ -108,19 +108,23 @@ func configValues(name string, v any) ([]string, error) {
 // and remembers where each value came from.
 type defaultsLoader struct {
 	path    string              // config file; "" means none
-	chosen  bool                // path was named by -config: it must exist (#531)
+	chosen  bool                // named by -config or $SUBENUM_CONFIG: it must exist (#531, #583)
 	getenv  func(string) string // os.Getenv, or a fake in tests
 	sources map[string]string   // flag name -> source
 	values  map[string]string   // flag name -> raw value applied
 }
 
 // newDefaultsLoader uses $SUBENUM_CONFIG, else <user config dir>/subenum/config.json.
+// A file the variable names must exist, as one -config names must: a typo
+// would otherwise drop its scope and pacing without a word (#583). Only the
+// per-user file is optional.
 func newDefaultsLoader() *defaultsLoader {
-	path := os.Getenv(configEnv)
-	if path == "" {
-		if dir, err := os.UserConfigDir(); err == nil {
-			path = filepath.Join(dir, "subenum", "config.json")
-		}
+	if path := os.Getenv(configEnv); path != "" {
+		return &defaultsLoader{path: path, chosen: true, getenv: os.Getenv}
+	}
+	var path string
+	if dir, err := os.UserConfigDir(); err == nil {
+		path = filepath.Join(dir, "subenum", "config.json")
 	}
 	return &defaultsLoader{path: path, getenv: os.Getenv}
 }
