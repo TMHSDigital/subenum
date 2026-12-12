@@ -18,6 +18,7 @@ subenum has no telemetry, no update check and no account. Everything it sends is
 | `-dns-server tls://...` or `https://...` | The same queries, encrypted | The resolver only. With `HTTPS_PROXY` set, `https://` requests go through that proxy (unless `NO_PROXY` names the resolver), as the passive sources' do: the proxy sees the resolver's host, not the queries, and the run says which proxy it used |
 | `-r resolvers.txt` | Queries spread over the pool; every hit re-checked on `-dns-server` | Every resolver in the pool sees a share of the names |
 | Takeover checks (`-type` with `CNAME`, `NS`, `SRV` or `HTTPS`) | Lookups of the CNAME, alias, name server and SRV targets, which can be names outside the target | `-dns-server` |
+| `-ptr` | A PTR query (`in-addr.arpa`, `ip6.arpa`) for each public address the scan found, which tells the resolver the target's hosting addresses, often a CDN's or a cloud provider's | `-dns-server`, and the `-r` pool when set |
 | `-axfr`, `-nsec-walk`, `-nsec3-collect`, `NS` parent checks | Transfer requests, NSEC and NSEC3 queries (for random names, not candidates) and NS referrals | The target's own name servers, directly, not through `-dns-server` |
 | `-ct`, `-sources ct` | One HTTPS request naming the target | crt.sh |
 | `-sources wayback` | One HTTPS request naming the target | The Internet Archive (`web.archive.org`) |
@@ -34,11 +35,18 @@ subenum has no telemetry, no update check and no account. Everything it sends is
 | File | When | Holds |
 | :--- | :--- | :--- |
 | `-o`, `-stats`, `-sarif`, `-inconclusive` files | When you name them | Results and the run-quality report |
-| `subenum-resume.json` (or `-state`) | When a run is interrupted, runs out of `-max-duration` or is aborted | The full command line, input checksums, positions and the results so far. A credential in a `-dns-server` URL is in it; reports, results and logs show such a server only as its scheme and host. Deleted when the resumed run finishes |
+| `subenum-resume.json` (or `-state`) | When a run is interrupted, runs out of `-max-duration` or is aborted | The full command line, input checksums, positions and the results so far. A credential in a `-dns-server` URL is in it; reports, results and logs show such a server only as its scheme and host. A new file gets the umask's mode, as the `-o` files do, so a umask of `077` keeps it private. Deleted when the resumed run finishes |
 | `config.json` in your user config directory | When you create it | Your defaults |
-| `last.json` in the same directory | After a TUI session | The form's last values |
+| `last.json` in the same directory | After a TUI session | The form's last values, the DNS Server field as typed (a credential in its URL included). Written readable by you only (`0600`) |
 
 The `CERTSPOTTER_API_KEY` and `OTX_API_KEY` values are never printed or saved.
+
+## The GitHub Action
+
+The [Action](monitoring.html) sends what the scan it runs sends. What it publishes stays with the repository:
+
+- The job summary lists the verdict, the targets, the problems, the takeover candidates and the names added, removed and changed. Anyone who can read the repository's Actions runs can read it, which on a public repository is anyone.
+- With `baseline-artifact`, it uploads an artifact kept for 90 days: `results.jsonl`, the results of the last complete run, and after a run that `max-duration` stopped, `state.json`, the resume state, which holds the full command line (a credential in a `-dns-server` URL in `args` included), and `state.key`, the inputs the state belongs to (`domain`, `domains-file`, `wordlist`, `args`, `sarif`, `previous` and the output directory) in plain text. The artifact can be downloaded by the same readers as the runs.
 
 ## The other side of the query
 

@@ -109,7 +109,7 @@ cat targets.txt | ./subenum -w wordlist.txt -dL -
 generate-words | ./subenum -w - example.com
 ```
 
-The exit code is non-zero if any domain fails, for example a wildcard domain without `-force`. The remaining domains are still scanned.
+The exit code is non-zero if any domain fails, for example a wildcard domain without `-force`. The remaining domains are still scanned, except after a reliability abort, which skips the remaining targets unless `-no-abort` is set.
 
 ## Saving Results to a File
 

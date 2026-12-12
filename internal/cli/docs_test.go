@@ -415,3 +415,37 @@ func TestREADMEFlagTableCoversCLI(t *testing.T) {
 		t.Fatalf("%s CLI flags table is missing flags: %s", readmeFlagsFile, strings.Join(missing, ", "))
 	}
 }
+
+// TestProjectTreesListEveryPackage covers #603: the project trees in the
+// README and DEVELOPER_GUIDE.md name every package under internal/ and
+// every script in .github/scripts, so a new one cannot leave the maps
+// contributors read behind, as happened before (#178, #379, #522).
+func TestProjectTreesListEveryPackage(t *testing.T) {
+	pkgs, err := os.ReadDir("internal")
+	if err != nil {
+		t.Fatal(err)
+	}
+	scripts, err := os.ReadDir(filepath.Join(".github", "scripts"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, doc := range []string{readmeFlagsFile, filepath.Join("docs", "DEVELOPER_GUIDE.md")} {
+		contents, err := os.ReadFile(doc) //nolint:gosec // a docs file
+		if err != nil {
+			t.Fatal(err)
+		}
+		text := string(contents)
+		for _, p := range pkgs {
+			if p.IsDir() && !strings.Contains(text, "── "+p.Name()+"/") {
+				t.Errorf("%s: the project tree does not list internal/%s/", doc, p.Name())
+			}
+		}
+		_, scriptLine, _ := strings.Cut(text, "── scripts/")
+		scriptLine, _, _ = strings.Cut(scriptLine, "\n")
+		for _, s := range scripts {
+			if !strings.Contains(scriptLine, s.Name()) {
+				t.Errorf("%s: the project tree's .github/scripts/ line does not name %s", doc, s.Name())
+			}
+		}
+	}
+}

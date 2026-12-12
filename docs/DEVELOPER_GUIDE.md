@@ -74,7 +74,7 @@ subenum/
 │   │   ├── bug_report.yml      # Structured bug report form
 │   │   ├── feature_request.yml # Feature proposal form
 │   │   └── config.yml          # Issue chooser settings
-│   ├── scripts/                # check-links.py, release-notes.sh, package-manifests.sh, pin-freshness.sh
+│   ├── scripts/                # check-links.py, release-notes.sh, package-manifests.sh, pin-freshness.sh, assert-static.sh, check-completions.sh
 │   ├── CODE_OF_CONDUCT.md      # Contributor Covenant v2.1
 │   ├── CONTRIBUTING.md         # Points to docs/CONTRIBUTING.md
 │   ├── FUNDING.yml
@@ -119,12 +119,15 @@ subenum/
 │   │   ├── resolver.go         # NewResolver, Lookup (ResolveTypes, Resolve, CheckWildcard,
 │   │   │                       # FingerprintWildcard), Classify, ParseTypes
 │   │   ├── transport.go        # UDP (TCP fallback), DNS over TLS, DNS over HTTPS dialers
+│   │   ├── multi.go            # multiDialer, serverHealth: a -dns-server list, asked in turn, failing servers benched
+│   │   ├── wire.go             # Query building and raw authoritative exchanges for the raw lookups, probe and walks
 │   │   ├── cname.go            # lookupCNAME: a CNAME query of its own
 │   │   ├── https.go            # lookupHTTPS: HTTPS records and their AliasMode targets
 │   │   ├── ptr.go              # PTR lookups for -ptr
 │   │   ├── axfr.go             # Transfer: AXFR zone transfer over TCP (-axfr)
 │   │   ├── nsec.go             # ProbeDenial: is the zone NSEC-walkable (-axfr)
 │   │   ├── nsecwalk.go         # WalkNSEC: list a plain-NSEC zone (-nsec-walk)
+│   │   ├── nsec3collect.go     # CollectNSEC3: gather a zone's NSEC3 chain (-nsec3-collect)
 │   │   ├── referral.go         # AskDelegation: a name's delegation, asked without recursion
 │   │   ├── pool.go             # Pool: the -r resolver pool (benching, canaries, second opinions)
 │   │   ├── ratelimit.go        # RateLimiter, WithLimiter (per-wire-query pacing)
@@ -133,10 +136,12 @@ subenum/
 │   │   ├── simulate.go         # Simulation.Resolve (seeded synthetic DNS)
 │   │   ├── testdns_test.go     # Table-driven wrapper over internal/dnstest
 │   │   └── *_test.go           # Resolver, transport, pool, rate, takeover, simulation tests
+│   ├── dnssecwire/             # NSEC and NSEC3 wire formats shared by the scanner and the lab server
 │   ├── dnsserver/              # Scriptable loopback DNS server (UDP, TCP, DoT, DoH)
 │   ├── dnstest/                # dnsserver for tests: stops on cleanup, fails the test on error
 │   ├── labzone/                # -simulate-zone scenario parser and answer logic
 │   ├── libhook/                # pkg/subenum's scan with engine settings Config does not expose (subenum mcp)
+│   ├── lineio/                 # Length-limited line reading of untrusted input; UTF-16 text files
 │   ├── mcp/                    # MCP server over stdio (JSON-RPC, tools only) for subenum mcp
 │   ├── output/
 │   │   ├── writer.go           # Thread-safe output (results→stdout, rest→stderr)
@@ -146,7 +151,8 @@ subenum/
 │   │   ├── eta.go              # Progress ETA estimate
 │   │   ├── log.go              # -log-format: text or JSON diagnostics on stderr
 │   │   └── *_test.go           # Writer, file, ETA tests
-│   ├── passive/                # -sources: Source interface, registry, Wayback Machine and Cert Spotter sources
+│   ├── passes/                 # What follows the main pass (budget, permutation candidates, notices), shared by every front end
+│   ├── passive/                # -sources: Source interface, registry, Wayback Machine, Cert Spotter and OTX sources
 │   ├── permute/                # -permute candidate generation
 │   ├── ptrpass/                # -ptr: reverse lookups of found addresses, shared with pkg/subenum
 │   ├── report/                 # Run-quality report built from finished scans
@@ -166,6 +172,7 @@ subenum/
 │   │   ├── verdict.go          # Run-quality verdicts: complete, degraded, unreliable
 │   │   ├── verify.go           # Verify: re-check names on the trusted resolver (-diff)
 │   │   └── *_test.go           # Dispatcher, recursion, rate, wildcard, pool, resume, cancellation tests
+│   ├── sysdns/                 # The operating system's resolvers, for -dns-server system
 │   ├── tui/
 │   │   ├── model.go            # Root Bubble Tea model (form → scan state machine)
 │   │   ├── form.go             # Config form screen (textinput fields + toggles)
@@ -180,6 +187,7 @@ subenum/
 │   │   └── *_test.go           # Validator and punycode tests
 │   └── wordlist/
 │       ├── reader.go           # ReadLines, ReadLinesFrom, Normalize, Build, Prepare/For, LoadWordlist
+│       ├── under.go            # Under: a passive source's names relative to the domain, deduplicated
 │       └── *_test.go           # Wordlist reading, normalization and dedup tests
 ├── pkg/
 │   └── subenum/                # Public Go library API: Config, Scan, Run, Event, Stats
@@ -222,6 +230,11 @@ subenum, and Linux, where CI runs `-race`, is not affected. You need no
 workaround: `go.mod` names `toolchain go1.26.11`, so a local Go older than
 that switches to the patched toolchain by itself. The problem only comes
 back if you force Go 1.26.0 with `GOTOOLCHAIN=local`.
+
+Some tests compare against files they can regenerate: `make docs-flags`
+(`UPDATE_DOCS=1`) rewrites the site's flag table, and
+`UPDATE_GOLDEN=1 go test -run '^TestReportGolden$' ./internal/cli` rewrites
+the `subenum report` golden files. Review the diff before committing either.
 
 Default `go test ./...` is hermetic (in-process DNS responder, no outbound
 network). The optional live resolver smoke test is gated on an env var:
@@ -365,7 +378,7 @@ The site at [tmhsdigital.github.io/subenum](https://tmhsdigital.github.io/subenu
 - `docs/_data/nav.yml` is the single list of pages and sections. Add a new page there or it won't appear in the sidebar, the footer or search.
 - `docs/search.json` is generated at build time from the pages in `nav.yml`; `docs/assets/js/site.js` runs search, tabs, copy buttons and the hero animation.
 - The palette lives at the top of `docs/assets/css/site.css`. The outcome colours (resolved, nxdomain, timeout, refused) mean the same thing everywhere, so reuse the tokens rather than adding colours.
-- The site deploys from `main`, so it can document a feature before a release has it. List such a subcommand, flag, Action input or output, or library identifier in `docs/_data/unreleased.yml`, run `make docs-flags`, and put `{% raw %}{% include unreleased.html flag="name" %}{% endraw %}` (or `command=` / `action=` / `library=`) after it in prose; the site then tags it "unreleased". A new value of a flag that is already released goes in the `values:` list as `flag=VALUE` (`type=NS`) and is tagged with `value="type=NS"`; `make docs-flags` names such values in a tagged note on the flag's row. In the release commit, empty those lists, run `make docs-flags` again, and remove the README's "Unreleased" notes (the README is not rendered by the site, so it says so in plain text).
+- The site deploys from `main`, so it can document a feature before a release has it. List such a subcommand, flag, Action input or output, or library identifier in `docs/_data/unreleased.yml`, run `make docs-flags`, and put `{% raw %}{% include unreleased.html flag="name" %}{% endraw %}` (or `command=` / `action=` / `library=`) after it in prose; the site then tags it "unreleased". A new value of a flag that is already released goes in the `values:` list as `flag=VALUE` (`type=NS`) and is tagged with `value="type=NS"`; `make docs-flags` names such values in a tagged note on the flag's row. In the release commit, empty those lists, run `make docs-flags` again, run `make lab-bench` so the benchmark tables' stamp names the release, and remove the README's "Unreleased" notes (the README is not rendered by the site, so it says so in plain text).
 
 To preview locally, build with the same image the workflow uses and serve the output:
 

@@ -40,7 +40,7 @@ Every package under `internal/` and `pkg/`, summarized from its `// Package` com
 | `internal/diff` | Compares two runs' results: new and missing names, changed records (shared by `-diff` and `pkg/subenum`'s `Diff`) |
 | `internal/cliargs` | Parses command lines whose flags may follow positional arguments, shared by subenum and wordlist-gen |
 | `internal/ct` | Looks up subdomain names in Certificate Transparency logs through crt.sh |
-| `internal/passive` | The `Source` interface behind `-sources`, the source registry, the fan-out that asks every source at once and the merge of source names into candidates (shared by the CLI, the TUI and `pkg/subenum`), and the Wayback Machine and Cert Spotter sources |
+| `internal/passive` | The `Source` interface behind `-sources`, the source registry, the fan-out that asks every source at once and the merge of source names into candidates (shared by the CLI, the TUI and `pkg/subenum`), and the Wayback Machine, Cert Spotter and AlienVault OTX sources |
 | `internal/retryhttp` | Sends the passive sources' HTTP requests, retrying 429, 502, 503, 504 and transport errors |
 | `internal/axfr` | Zone transfer attempts and the DNSSEC denial probe within fixed bounds (shared by `-axfr` and `pkg/subenum`'s `ProbeZone`) |
 | `internal/labzone` | Parses `-simulate-zone` scenario files for lab mode |
@@ -49,7 +49,7 @@ Every package under `internal/` and `pkg/`, summarized from its `// Package` com
 | `internal/passes` | What follows a scan's main pass, shared by the CLI, the TUI, `pkg/subenum` and the MCP server: the remaining budget, the flat config of a later pass, the permutation candidates, and the pass notices |
 | `internal/dnssecwire` | The NSEC and NSEC3 wire formats the scanner and the lab server share: type numbers, canonical name order, uncompressed names, NSEC3 parameters and hashing |
 | `internal/lineio` | Reads lines of untrusted input with a length limit (MCP messages, the Wayback answer); decodes UTF-16 text files (#586) |
-| `internal/sysdns` | Finds the operating system's resolver for `-dns-server system` |
+| `internal/sysdns` | Finds the operating system's resolvers (up to three) for `-dns-server system` |
 | `internal/dnsserver` | Scriptable local DNS server backing lab mode and the hermetic tests |
 | `internal/dnstest` | Runs `internal/dnsserver` for tests: stopped on cleanup, listen failures fail or skip the test |
 | `internal/cli` | The subenum command: flag parsing, the per-run session and its subsystems (config, diff, resume, permute, passive sources, labs, MCP); its files are listed below |
@@ -64,6 +64,7 @@ internal/cli/cli.go            - CLI entry point: run, flag parsing and validati
 internal/cli/session.go        - runWith and the session: per-run state, the -dL target loop, -tui dispatch
 internal/cli/completion.go     - completion and man subcommands; dispatches diff
 internal/cli/config.go         - config file and SUBENUM_* environment defaults, -print-config
+internal/cli/flagtraits.go     - flagTraits: each flag's kind (takes a file, command-line only, list, repeatable, unsaved, pacing)
 internal/cli/ct.go             - -ct / -sources: passive source names as extra candidates
 internal/cli/axfr.go           - -axfr: zone transfer names as extra candidates, with resume and messages
 internal/cli/prefetch.go       - a target's source lookups and zone transfer in one goroutine; -dL fetches the next target's while one scans
@@ -75,6 +76,7 @@ internal/cli/mcp.go            - subenum mcp: its flags, the server, and the lab
 internal/cli/mcp_tools.go      - the lab_scan, scan, explain_stats and diff tools: input schemas, argument checks, the allow-list and caps
 internal/cli/mcp_report.go     - the scan and diff reports the tools return, the scan verdict and their outputSchemas
 internal/cli/permute.go        - -permute / -seeds: the permutation pass
+internal/cli/nsec3.go          - -nsec3-collect: gather the chain, match the candidates' hashes, narrow -permute
 internal/cli/ptr.go            - -ptr: PTR lookups of the public addresses found, and the pass over the names they give
 internal/cli/resume.go         - -resume / -state: save and replay an interrupted run
 internal/cli/resume_sanitize.go - sanitize: drop what a hand-edited or foreign state file may not hold
@@ -83,6 +85,7 @@ internal/cli/results.go        - resultLog: a target's results, kept for -permut
 internal/cli/summary.go        - assemble the run-quality report (-stats, JSONL summary line)
 internal/cli/explain.go        - parseSummary, explainSummary: a run-quality report in plain language (explain_stats)
 internal/cli/wordlist.go       - prepareWordlist: the -w file, or the bundled list when -w is not given
+internal/cli/signal_unix.go    - hangupSignals: SIGHUP ends a scan like SIGTERM (signal_other.go: none elsewhere)
 internal/scan/options.go       - Options: Config plus the settings only checked, shared by CLI, TUI and library (Validate, Fields)
 internal/scan/runner.go        - Scan engine: Config, Run, preflight, the workers and job processing
 internal/scan/events.go        - Event, EventKind, NoticeKind, Result: what Run sends
@@ -100,15 +103,18 @@ internal/dns/resolver.go       - NewResolver, Lookup (ResolveTypes, Resolve, Che
                                  FingerprintWildcard), Classify, ParseTypes
 internal/dns/cname.go          - lookupCNAME: a single CNAME query, without implicit A/AAAA lookups
 internal/dns/transport.go      - UDP (TCP fallback), DNS over TLS and DNS over HTTPS dialers
+internal/dns/multi.go          - multiDialer, serverHealth: a -dns-server list, each server asked in turn, a failing one benched
+internal/dns/wire.go           - Query building and raw exchanges with a name server (raw lookups, denial probe, walks)
 internal/dns/axfr.go           - Transfer: an AXFR zone transfer over TCP (-axfr)
 internal/dns/https.go          - lookupHTTPS: HTTPS records, a raw query; HTTPSTarget: an AliasMode target
 internal/dns/ptr.go            - ReverseName, LookupPTR: PTR lookups for -ptr
 internal/dns/nsec.go           - ProbeDenial: NSEC, NSEC3 or no DNSSEC proof of absence (-axfr, -nsec-walk)
 internal/dns/nsecwalk.go       - WalkNSEC: list a plain-NSEC zone by following its chain (-nsec-walk)
+internal/dns/nsec3collect.go   - CollectNSEC3: gather an NSEC3 zone's hashed chain (-nsec3-collect)
 internal/dns/referral.go       - AskDelegation: a non-recursive NS query for a name's delegation (dangling-ns)
 internal/dns/pool.go           - Pool: the -r resolver pool (health benching, canaries, second opinions)
 internal/dns/ratelimit.go      - RateLimiter, WithLimiter (per-wire-query pacing)
-internal/dns/takeover.go       - TakeoverProvider, TakeoverHint, HintsTakeover (dangling or takeover-prone CNAMEs, dangling NS delegations)
+internal/dns/takeover.go       - TakeoverProvider, TakeoverHint, HintsTakeover (dangling or takeover-prone CNAMEs, dangling NS delegations and SRV targets)
 internal/dns/scope.go          - AddressScope, InternalScope: non-public address scopes (private, loopback, cgnat, ...)
 internal/dns/simulate.go       - Simulation.Resolve (seeded synthetic DNS)
 internal/output/writer.go      - Thread-safe Writer (results to stdout, diagnostics to stderr)
@@ -117,6 +123,7 @@ internal/output/summary.go     - Summary / TargetSummary, WriteSummaryFile
 internal/output/sarif.go       - WriteSARIF: takeover candidates as SARIF 2.1.0
 internal/output/eta.go         - ETA: progress estimate over a sliding window, FormatETA
 internal/output/log.go         - -log-format: text or JSON diagnostics on stderr (ParseLogFormat, SetLogFormat)
+internal/output/paths.go       - CheckOutputs, CheckInputs: output files that clash with each other or with an input, refused before the scan
 internal/report/report.go      - New, Target, Sources, Finish, Build: the run-quality report; Status, a target's status
 internal/report/permutation.go - Permutation: a target's -permute pass in the report (CLI and TUI)
 internal/permute/permute.go    - Generate: permutations of found names
@@ -180,10 +187,12 @@ tools/licenses/main.go         - THIRD_PARTY_LICENSES for release archives and t
 
 *   **Purpose**: This is the core component responsible for performing the DNS lookups for each candidate name and classifying what happened. It also provides wildcard detection and wire-level rate limiting.
 *   **Implementation**:
-    *   **Resolver and transports**: `dns.NewResolver` builds a `net.Resolver` with `PreferGo: true` whose `Dial` hook always connects to the configured server through a transport chosen from the `-dns-server` value (`dns.Transport`, `internal/dns/transport.go`):
+    *   **Resolver and transports**: `dns.NewResolver` builds a `net.Resolver` with `PreferGo: true` whose `Dial` hook connects to the configured server through a transport chosen from the `-dns-server` value (`dns.Transport`, `internal/dns/transport.go`):
         *   `ip:port` - UDP, with UDP sockets reused between queries (at most 512 idle, a budget an `-r` pool shares across its members); a truncated answer (TC=1) falls back to TCP, which dials per query.
         *   `tls://host[:853]` - DNS over TLS (RFC 7858), over a small pool of reused TLS connections.
         *   `https://host/path` - DNS over HTTPS (RFC 8484), each query sent as an HTTP POST of `application/dns-message`.
+
+        A `-dns-server` list of up to three servers of one transport (`8.8.8.8,1.1.1.1`, `internal/dns/multi.go`) goes through `multiDialer`, which sends each dial to the next server in turn. A server that times out, closes the connection before a reply, or answers REFUSED or SERVFAIL three times in a row is benched for 30 seconds while another answers, a name refused or failed by one server is asked once more of another, and the first bench of each server is reported as a notice (`NoticeResolver` in the library). One server's answer is enough; the servers are not asked to agree.
 
         `scan.Run` builds one resolver per scan (unless `Config.Resolver` is set) and reuses it for every lookup; `dns.CloseIdleConnections` releases its pooled connections when the scan ends.
     *   **Resolver pool (`-r`)**: `dns.NewPoolFromLines` parses the `-r` file (`ip` or `ip:port`, port 53 by default; `tls://host[:port]` for DNS over TLS; `https://host/path` for DNS over HTTPS) and builds a `dns.Pool` over it with the `-rate-per-resolver` cap; the TUI and `pkg/subenum` build their pools with it too. Candidate lookups go round-robin over the healthy members; the `-dns-server` resolver stays the *trusted* resolver and runs the preflight and wildcard probes. Safeguards:
@@ -349,6 +358,7 @@ Each subsystem below is small and documented in its source; this section says wh
 | SARIF (`-sarif`) | `internal/output/sarif.go`, `internal/dns/takeover.go` | Writes takeover candidates as SARIF 2.1.0 (5.7). |
 | Config and environment defaults | `internal/cli/config.go` | Flag > environment > config file > built-in default (5.8). |
 | Go API | `pkg/subenum` | The engine as a library (5.9). |
+| NSEC3 chain collection (`-nsec3-collect`) | `internal/dns/nsec3collect.go`, `internal/dnssecwire`, `internal/cli/nsec3.go` | Gathers an NSEC3-signed zone's hashed chain and tests the candidates whose hashes it holds first (5.10). |
 
 ### 5.1. Run-Quality Verdict
 
@@ -393,8 +403,12 @@ With `-ct`, `ct.Client.Names` makes one HTTPS request per target to crt.sh (no A
 
 ### 5.8. Configuration Precedence
 
-`internal/cli/config.go` fills flag defaults from a JSON config file (`-config <file>`, else `$SUBENUM_CONFIG`, else `<user config dir>/subenum/config.json`) and from `SUBENUM_*` environment variables named after the flag (`-dns-server` is `SUBENUM_DNS_SERVER`). Precedence, highest first: command-line flag > environment > config file > built-in default. Mode and action flags (`-tui`, `-version`, `-print-config`, `-dry-run`, `-resume`, `-h`) are never taken from defaults. `-print-config` prints every setting's effective value and its source. An invalid config value is a usage error, except under `-version`, `-print-config` and `-tui`, which only warn so the value can be found and fixed. The TUI pre-fills its form from the same environment and config values.
+`internal/cli/config.go` fills flag defaults from a JSON config file (`-config <file>`, else `$SUBENUM_CONFIG`, else `<user config dir>/subenum/config.json`) and from `SUBENUM_*` environment variables named after the flag (`-dns-server` is `SUBENUM_DNS_SERVER`). Precedence, highest first: command-line flag > environment > config file > built-in default. Mode and action flags (`-tui`, `-version`, `-print-config`, `-dry-run`, `-resume`, `-config`, `-h`) are never taken from defaults. `-exclude` is the exception to precedence: the command line's, the environment's and the config file's lists all apply. A default from the environment or the config file that conflicts with a command-line flag (a standing `dL` with a `<domain>` argument, say) gives way to it with a note instead of failing the run. `-print-config` prints every setting's effective value and its source. An invalid config value is a usage error, except under `-version`, `-print-config` and `-tui`, which only warn so the value can be found and fixed. The TUI pre-fills its form from the same environment and config values.
 
 ### 5.9. Go API (`pkg/subenum`)
 
 `pkg/subenum` exposes the same engine to other Go programs. `subenum.Scan` runs a scan to completion and returns its results and stats (with the partial results when it fails); `subenum.Run` streams results, notices and progress as events; `subenum.DefaultWords` returns the bundled wordlist. Its `Simulate` option produces synthetic results without sending queries, which is what examples and tests should use. The package follows semantic versioning from v1.0.0; until then it may change between minor releases.
+
+### 5.10. NSEC3 Chain Collection
+
+`-nsec3-collect` handles a zone signed with NSEC3, whose chain holds hashes instead of names. When the DNSSEC probe reports `nsec3`, `dns.CollectNSEC3` asks the name server that answered it, with the DNSSEC OK bit, about random names whose hashes no record collected so far covers, so each answer proves a new span of the ring empty, until the ring closes or a bound ends it (`-max-queries`, else 10,000 queries; `-max-duration`; more than 100 extra hash iterations; answers that add nothing). `internal/cli/nsec3.go` then hashes every candidate with the zone's parameters (`internal/dnssecwire`) and moves the ones the chain holds to the front, with `nsec3` among their sources; nothing is skipped or added. With a complete chain and no opt-out, the chain is every name the zone has, so `-permute` tests only the variants it holds. The names are never recovered from the hashes: a name no wordlist or source proposes stays hidden.

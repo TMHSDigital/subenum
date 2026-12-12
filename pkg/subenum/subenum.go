@@ -12,6 +12,10 @@
 //
 // This package follows semantic versioning from v1.0.0. Until then it may
 // change between minor releases; the command-line interface is stable.
+//
+// The package is part of subenum and under its licence, the GNU General
+// Public License version 3 (see LICENSE): a program that links it and is
+// distributed comes under the GPL's terms.
 package subenum
 
 import (

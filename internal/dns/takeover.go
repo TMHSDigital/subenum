@@ -162,8 +162,10 @@ const DanglingNS = "dangling-ns"
 // returns a takeover marker: "dangling" when the CNAME target does not exist
 // (NXDOMAIN), "provider:<name>" when it points at a takeover-prone service,
 // "dangling:<name>" when both hold (an AliasMode HTTPS target is checked the
-// same way when there is no CNAME, #438), and "dangling-ns" when the name is
-// delegated to a name server that does not exist. A target that exists
+// same way when there is no CNAME, #438), "dangling-ns" (DanglingNS) when the
+// name is delegated to a name server that does not exist, and
+// "dangling-srv" (DanglingSRV) when an SRV record's target host does not
+// exist. A target that exists
 // without addresses (NODATA) is not dangling (#362). It returns "" when there
 // is nothing suspicious. Targets are resolved with l.Resolver, l.Timeout and
 // l.Attempts for DefaultTypes, without logging (l.Types and l.Logf are

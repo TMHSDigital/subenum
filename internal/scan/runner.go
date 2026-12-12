@@ -61,9 +61,10 @@ type Config struct {
 	Types     []string // record types to look up (A, AAAA, CNAME, NS, MX, TXT, SRV, HTTPS); empty = A,AAAA
 	Recursive bool     // enumerate subdomains of discovered subdomains
 	// FollowRecords also tests the names under the target that a found
-	// name's CNAME, MX or NS records point at, once each, unless they are
-	// already candidates (#432). They are tested like any candidate, within
-	// MaxQueries and Deadline, and not expanded by Recursive.
+	// name's CNAME, MX, NS or HTTPS records point at (dns.RecordTarget),
+	// once each, unless they are already candidates (#432, #438). They are
+	// tested like any candidate, within MaxQueries and Deadline, and not
+	// expanded by Recursive.
 	FollowRecords bool
 	Depth         int  // max recursion depth (1 = no recursion)
 	NoAbort       bool // keep scanning after the reliability guard fires
@@ -942,8 +943,9 @@ func (s *scanState) report(ctx context.Context, name string, records []dns.Recor
 	}
 	// Unguarded: CLI and TUI drain until close. A ctx.Done() guard here would
 	// only matter for a consumer that stops reading with a full buffer.
-	// A CNAME result gets a DNS-only takeover hint; its target is resolved
-	// with the trusted resolver, unless it is out of scope (#316). Simulated
+	// A result with CNAME, NS, SRV or AliasMode HTTPS records gets a
+	// DNS-only takeover hint (dns.TakeoverHint); their targets are resolved
+	// with the trusted resolver, unless out of scope (#316). Simulated
 	// records are never checked.
 	takeover := ""
 	if cfg.live() {

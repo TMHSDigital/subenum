@@ -66,8 +66,9 @@ type Result struct {
 	// Simulated is set on every result of a simulated scan, so invented
 	// names can never pass for real recon output once saved or piped (#53).
 	Simulated bool `json:"simulated,omitempty"`
-	// Takeover is a DNS-only subdomain-takeover hint ("dangling",
-	// "provider:<name>" or "dangling:<name>"), see dns.TakeoverHint;
+	// Takeover is a DNS-only subdomain-takeover hint, one of the markers
+	// dns.TakeoverHint lists (dangling CNAME and AliasMode HTTPS targets,
+	// takeover-prone providers, dns.DanglingNS and dns.DanglingSRV);
 	// verify it by hand (#71).
 	Takeover string `json:"takeover_candidate,omitempty"`
 	// Internal is the most notable non-public scope among the name's
@@ -108,7 +109,8 @@ type Event struct {
 	// the errors they saw and their own copy of NoAbort (#308).
 	Failed bool
 	// Followed is set on an EventResult for a name a FollowRecords scan
-	// tested because another result's CNAME, MX or NS record named it (#432).
+	// tested because another result's CNAME, MX, NS or HTTPS record named
+	// it (#432, #438), as dns.RecordTarget reads them.
 	Followed bool
 	// WildcardCheck is set on EventDone when the scan's wildcard check of
 	// its root was conclusive (it is nil in simulation, after a failed
