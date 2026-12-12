@@ -355,13 +355,14 @@ runs:
         } >> "$GITHUB_OUTPUT"
         # Under -silent the log has no line about a failed source, zone
         # transfer or target: annotate each from the report (#564), one line
-        # without control bytes, % encoded for the workflow command.
+        # without control bytes, % encoded for the workflow command. jq on
+        # a Windows runner ends its lines with CRLF.
         jq -r '.targets[] | .domain as $d
           | ([.sources[]? | select(.error) | "\(.name) lookup failed: \(.error)"]
             + (if .axfr_error then ["zone transfer could not be attempted: \(.axfr_error)"] else [] end)
             + (if .error then [.error] else [] end))[]
           | "\($d): \(.)" | explode | map(if . < 32 or . == 127 then 32 else . end) | implode' "$out/run.json" |
-          while IFS= read -r problem; do echo "::warning::${problem//%/%25}"; done
+          while IFS= read -r problem; do problem=${problem%$'\r'}; echo "::warning::${problem//%/%25}"; done
 
         # The job summary is subenum report's (#421): each list stops at 50
         # entries and says how many more there are. A release from before
