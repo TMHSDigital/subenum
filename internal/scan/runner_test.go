@@ -1579,3 +1579,43 @@ func TestRunStatesFatalAndFailed(t *testing.T) {
 		})
 	}
 }
+
+// TestReliabilityGuardSeesLateFailure covers #570: after many good lookups,
+// an outage that starts late trips the guard within about one window of
+// failures, not after a quarter as many failures as there were successes.
+func TestReliabilityGuardSeesLateFailure(t *testing.T) {
+	const good, entries = 4000, 8000
+	var n atomic.Int64
+	cfg := Config{
+		Domain: "example.com", Entries: makeEntries(entries), Concurrency: 8, Timeout: time.Second,
+		Simulate: true, Attempts: 1,
+		resolveHook: func(context.Context, string) ([]dns.Record, dns.Outcome) {
+			if n.Add(1) <= good {
+				return nil, dns.OutcomeNXDomain
+			}
+			return nil, dns.OutcomeTimeout
+		},
+	}
+	events := make(chan Event, 64)
+	go Run(context.Background(), cfg, events)
+	var done *Event
+	var msg string
+	for ev := range events {
+		switch ev.Kind {
+		case EventError:
+			msg = ev.Message
+		case EventDone:
+			e := ev
+			done = &e
+		}
+	}
+	if done == nil || !done.Stats.Aborted {
+		t.Fatalf("want the guard to abort; done %v", done)
+	}
+	if done.Stats.Timeout > 2*autoRateWindow {
+		t.Errorf("guard tripped after %d failures, want about %d at most (the last %d lookups)", done.Stats.Timeout, autoRateWindow*reliabilityFailPercent/100, autoRateWindow)
+	}
+	if !strings.Contains(msg, fmt.Sprintf("of the last %d queries failed", autoRateWindow)) {
+		t.Errorf("guard message = %q, want it to name the recent window", msg)
+	}
+}

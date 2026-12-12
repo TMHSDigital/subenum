@@ -37,9 +37,7 @@ type autoRate struct {
 	start   time.Time
 	sent    func() int64 // DNS queries sent so far, to measure the rate achieved
 
-	window    [autoRateWindow]bool // true = failed
-	n, next   int
-	fails     int
+	failWindow
 	backoffs  int
 	top       int // the rate before the first back-off
 	exhausted bool
@@ -53,15 +51,7 @@ func newAutoRate(l *dns.RateLimiter, sent func() int64) *autoRate {
 func (a *autoRate) observe(failed bool) string {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if a.n == autoRateWindow && a.window[a.next] {
-		a.fails--
-	}
-	a.window[a.next] = failed
-	if failed {
-		a.fails++
-	}
-	a.next = (a.next + 1) % autoRateWindow
-	a.n = min(a.n+1, autoRateWindow)
+	a.add(failed)
 	if a.n < autoRateWindow || a.exhausted {
 		return ""
 	}
@@ -106,8 +96,29 @@ func (a *autoRate) achieved() int {
 }
 
 func (a *autoRate) reset() {
-	a.window = [autoRateWindow]bool{}
-	a.n, a.next, a.fails = 0, 0, 0
+	a.failWindow = failWindow{}
+}
+
+// failWindow is the outcome of the last autoRateWindow lookups: n of them
+// held, fails of those failed. AutoRate judges it, and so does the
+// reliability guard (#570). The caller locks.
+type failWindow struct {
+	window  [autoRateWindow]bool // true = failed
+	n, next int
+	fails   int
+}
+
+// add records one lookup, dropping the oldest once the window is full.
+func (w *failWindow) add(failed bool) {
+	if w.n == autoRateWindow && w.window[w.next] {
+		w.fails--
+	}
+	w.window[w.next] = failed
+	if failed {
+		w.fails++
+	}
+	w.next = (w.next + 1) % autoRateWindow
+	w.n = min(w.n+1, autoRateWindow)
 }
 
 // gaveUp reports whether the controller has stopped backing off.

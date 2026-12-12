@@ -708,6 +708,11 @@ type scanState struct {
 	benches   func() []string // newly benched -dns-server list members (#567); nil without a list
 	parent    *parentZone     // asks the zone's name servers about SERVFAIL names (#406); nil unless NS is looked up live
 
+	// recent is the last lookups' outcomes, for the guard to see a failure
+	// that starts late in a long scan (#570).
+	recentMu sync.Mutex
+	recent   failWindow
+
 	// For Stats.Repeat (#341): how each wordlist entry from rootStart on
 	// ended (a repeat code, written by the one worker that looked it up, or
 	// by the dispatcher for one out of scope), and per code the lookups below
@@ -720,10 +725,13 @@ type scanState struct {
 // handoffPerWorker sizes the jobs and completed buffers, per worker (#184).
 const handoffPerWorker = 4
 
-// observe feeds one lookup to the AutoRate controller and reports a rate
-// change as a notice, and a -dns-server list member benched since the last
+// observe feeds one lookup to the reliability guard's recent window (#570)
+// and the AutoRate controller, and reports a rate change as a notice, and a -dns-server list member benched since the last
 // lookup too (#567).
 func (s *scanState) observe(failed bool) {
+	s.recentMu.Lock()
+	s.recent.add(failed)
+	s.recentMu.Unlock()
 	if s.benches != nil {
 		for _, msg := range s.benches() {
 			s.events <- Event{Kind: EventNotice, Notice: NoticeResolver, Message: msg}
@@ -991,8 +999,9 @@ func resolveViaPool(ctx context.Context, cfg Config, name string, st *counters) 
 }
 
 // checkReliability runs the reliability guard once processed lookups are
-// counted: past the failure threshold it reports once, and aborts the scan
-// unless NoAbort is set.
+// counted: past the failure threshold, over the whole scan or over its last
+// autoRateWindow lookups (#570), it reports once, and aborts the scan unless
+// NoAbort is set.
 func (s *scanState) checkReliability(processed int64) {
 	cfg, st := s.cfg, &s.stats
 	if processed < reliabilityMinJobs {
@@ -1003,17 +1012,31 @@ func (s *scanState) checkReliability(processed int64) {
 	}
 	snap := st.snapshot()
 	failures := snap.failures()
-	if failures*100 <= processed*int64(reliabilityFailPercent) {
+	overall := failures*100 > processed*int64(reliabilityFailPercent)
+	// Measured against every lookup so far, a failure that starts late in a
+	// long scan would trip the guard only after a quarter as many failures
+	// as there were successes before it; the recent window sees it at once.
+	s.recentMu.Lock()
+	recentFails, recentN := s.recent.fails, s.recent.n
+	s.recentMu.Unlock()
+	recent := recentN == autoRateWindow && recentFails*100 > autoRateWindow*reliabilityFailPercent
+	if !overall && !recent {
 		return
 	}
 	s.guardOnce.Do(func() {
-		rate := float64(failures) * 100 / float64(processed)
 		verb := "aborting scan"
 		if cfg.NoAbort {
 			verb = "warning"
 		}
-		msg := fmt.Sprintf("%s: %.0f%% of %d queries failed (timeout/refused/other); likely resolver rate-limiting at {concurrency} %d and {rate} %d",
-			verb, rate, processed, cfg.Concurrency, cfg.Rate)
+		var msg string
+		if overall {
+			rate := float64(failures) * 100 / float64(processed)
+			msg = fmt.Sprintf("%s: %.0f%% of %d queries failed (timeout/refused/other); likely resolver rate-limiting at {concurrency} %d and {rate} %d",
+				verb, rate, processed, cfg.Concurrency, cfg.Rate)
+		} else {
+			msg = fmt.Sprintf("%s: %d%% of the last %d queries failed (timeout/refused/other), %d of %d in all; likely resolver rate-limiting at {concurrency} %d and {rate} %d",
+				verb, recentFails*100/autoRateWindow, autoRateWindow, failures, processed, cfg.Concurrency, cfg.Rate)
+		}
 		s.events <- Event{Kind: EventError, Fatal: !cfg.NoAbort, Message: msg}
 		if !cfg.NoAbort {
 			st.aborted.Store(true)

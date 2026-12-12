@@ -27,7 +27,7 @@ The first lookup, of the target itself, got no answer from the resolver. Many co
 aborting scan: 34% of 1200 queries failed (timeout/refused/other); likely resolver rate-limiting at -t 100 and -rate 0
 ```
 
-The reliability guard stops a scan once more than 20% of lookups fail, because the result would be mostly unknowns. The resolver is usually rate-limiting you. In order of preference:
+The reliability guard stops a scan once more than 20% of lookups fail, because the result would be mostly unknowns. It also judges the last 200 lookups on their own (`N% of the last 200 queries failed`), so a resolver that starts failing late in a long scan is caught at once. The resolver is usually rate-limiting you. In order of preference:
 
 1. Slow down: `-rate 100` (or lower), or `-auto-rate` to halve the rate on trouble and recover when lookups succeed.
 2. Spread the load: `-r resolvers.txt` with several resolvers, each capped with `-rate-per-resolver`.
