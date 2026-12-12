@@ -1307,7 +1307,11 @@ func (s *session) finish(ctx context.Context) int {
 				s.fileErr = true
 			}
 		}
-		_ = out.Finish() // stdout only: its write errors are not reported
+		// stdout: a full disk or quota behind a redirect fails the run (#565).
+		if err := out.Finish(); err != nil {
+			out.Error("writing results to standard output: %v", err)
+			s.fileErr = true
+		}
 		if f.testMode && !f.verbose {
 			out.Info("NOTE: these results are SIMULATED; no DNS queries were sent (seed %d).", f.seed)
 		}

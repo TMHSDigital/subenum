@@ -7,12 +7,15 @@ import (
 	"bytes"
 	"encoding/csv"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/TMHSDigital/subenum/internal/dns"
@@ -130,8 +133,8 @@ type Result struct {
 //
 // Individual writes ignore their errors on purpose: outWriter is a
 // bufio.Writer, whose errors are sticky and are returned by Finish and by the
-// output file's Close, and a failed diagnostic write to stderr has nowhere
-// better to be reported.
+// output file's Close, stdout keeps its first error for Finish too (#565),
+// and a failed diagnostic write to stderr has nowhere better to be reported.
 type Writer struct {
 	mu        sync.Mutex
 	outWriter *bufio.Writer
@@ -139,6 +142,7 @@ type Writer struct {
 	format    Format
 	stdout    bool      // mirror results to stdout (false for the TUI)
 	out       io.Writer // stdout destination; nil means os.Stdout
+	stdoutErr error     // first stdout write error other than a broken pipe (#565)
 	plain     bool      // text stdout prints bare names, no "Found:" banner
 	records   bool      // text output appends record types and values
 
@@ -565,9 +569,9 @@ func (w *Writer) writeCSVRows(res Result) {
 
 // Finish flushes any buffered or streamed structured output. It must be called
 // once after the scan completes (before the output file is flushed and closed).
-// It returns the first error writing to the output file, so callers can report
-// an incomplete results file instead of exiting successfully. Errors writing to
-// stdout (for example a closed pipe) are not reported here.
+// It returns the first error writing to the output file, or else the first
+// error writing to stdout, so callers can report incomplete results instead of
+// exiting successfully (#565). A broken stdout pipe is not an error.
 func (w *Writer) Finish() error {
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -604,17 +608,47 @@ func (w *Writer) Finish() error {
 		}
 	}
 	if w.outWriter != nil {
-		return w.outWriter.Flush()
+		if err := w.outWriter.Flush(); err != nil {
+			return err
+		}
 	}
-	return nil
+	return w.stdoutErr
 }
 
-// stdOut is where results meant for stdout go.
+// stdOut is where results meant for stdout go. Writes through it record the
+// first error (#565), which Finish returns. Callers hold w.mu.
 func (w *Writer) stdOut() io.Writer {
-	if w.out != nil {
-		return w.out
+	return stdoutSink{w}
+}
+
+// stdoutSink writes to a Writer's stdout destination and keeps the first
+// error, so a full disk or a quota behind a redirected stdout fails the run
+// instead of losing results silently (#565). A broken pipe is not kept: the
+// reader went away on purpose, as `subenum ... | head` does.
+type stdoutSink struct{ w *Writer }
+
+func (s stdoutSink) Write(p []byte) (int, error) {
+	dst := s.w.out
+	if dst == nil {
+		dst = os.Stdout
 	}
-	return os.Stdout
+	n, err := dst.Write(p)
+	if err != nil && s.w.stdoutErr == nil && !isBrokenPipe(err) {
+		s.w.stdoutErr = err
+	}
+	return n, err
+}
+
+// isBrokenPipe reports whether err is a write to a pipe whose reader has
+// closed it. On Unix a write to a broken stdout normally raises SIGPIPE
+// before the error returns; Windows returns ERROR_BROKEN_PIPE (109) or
+// ERROR_NO_DATA (232).
+func isBrokenPipe(err error) bool {
+	if errors.Is(err, syscall.EPIPE) {
+		return true
+	}
+	var errno syscall.Errno
+	return runtime.GOOS == "windows" && errors.As(err, &errno) && (errno == 109 || errno == 232)
 }
 
 // errOut is where diagnostics go.
