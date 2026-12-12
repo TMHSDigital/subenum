@@ -34,6 +34,7 @@ const (
 	NoticeCeiling             // recursive scan may generate very many queries
 	NoticeSkip                // a recursive branch was not expanded, or a check could not be made (#406)
 	NoticeRate                // AutoRate changed the query rate (#220)
+	NoticeResolver            // a -dns-server list member was benched for failing (#567)
 )
 
 // String names a notice kind for structured output.
@@ -49,6 +50,8 @@ func (k NoticeKind) String() string {
 		return "skip"
 	case NoticeRate:
 		return "rate"
+	case NoticeResolver:
+		return "resolver"
 	}
 	return "notice"
 }

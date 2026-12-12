@@ -3,6 +3,7 @@ package dns
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"sync"
@@ -26,9 +27,11 @@ const (
 // name, so it is benched like one that refuses (#566); a zone whose names
 // SERVFAIL everywhere only rotates the list's members through benches.
 type serverHealth struct {
-	mu    sync.Mutex
-	fails int
-	until time.Time // benched until then
+	mu       sync.Mutex
+	fails    int
+	until    time.Time // benched until then
+	benches  int       // times benched
+	reported bool      // the first bench was taken by BenchNotices (#567)
 }
 
 func (h *serverHealth) fail() {
@@ -38,6 +41,7 @@ func (h *serverHealth) fail() {
 	if h.fails >= benchAfter {
 		h.until = time.Now().Add(benchFor)
 		h.fails = 0
+		h.benches++
 	}
 }
 
@@ -83,6 +87,7 @@ const (
 type multiDialer struct {
 	members []dialer
 	health  []*serverHealth
+	shown   []string // each member as errors and notices name it (#567)
 	mu      sync.Mutex
 	turn    int // the member whose turn is next
 }
@@ -101,8 +106,33 @@ func newMultiDialer(timeout time.Duration, servers []string, budget *idleBudget)
 		}
 		m.members = append(m.members, d)
 		m.health = append(m.health, h)
+		m.shown = append(m.shown, DisplayServer(s))
 	}
 	return m
+}
+
+// BenchNotices returns, for r from NewResolver dialing a -dns-server list,
+// a function that gives one message for each member benched for the first
+// time since it was last called, so a scan can say which server is failing
+// (#567). It returns nil for any other resolver.
+func BenchNotices(r *net.Resolver) func() []string {
+	m := listDialer(r)
+	if m == nil {
+		return nil
+	}
+	return func() []string {
+		var out []string
+		for i, h := range m.health {
+			h.mu.Lock()
+			first := h.benches > 0 && !h.reported
+			h.reported = h.reported || first
+			h.mu.Unlock()
+			if first {
+				out = append(out, fmt.Sprintf("-dns-server %s failed %d lookups in a row; it is skipped for %s at a time while it keeps failing, and the other servers in the list take its lookups", m.shown[i], benchAfter, benchFor))
+			}
+		}
+		return out
+	}
 }
 
 // pick returns the member to dial next: the next in turn that is not
@@ -158,16 +188,17 @@ func (m *multiDialer) dialMember(ctx context.Context, network string, i int) (ne
 }
 
 // isList reports whether r, from NewResolver, dials a -dns-server list.
-func isList(r *net.Resolver) bool {
+func isList(r *net.Resolver) bool { return listDialer(r) != nil }
+
+// listDialer returns the dialer of r, from NewResolver, when it dials a
+// -dns-server list, and nil otherwise.
+func listDialer(r *net.Resolver) *multiDialer {
 	if r == nil {
-		return false
+		return nil
 	}
-	v, ok := pooledDialers.Load(weak.Make(r))
-	if !ok {
-		return false
-	}
-	_, ok = v.(*multiDialer)
-	return ok
+	v, _ := pooledDialers.Load(weak.Make(r))
+	m, _ := v.(*multiDialer)
+	return m
 }
 
 func (m *multiDialer) closeIdle() {

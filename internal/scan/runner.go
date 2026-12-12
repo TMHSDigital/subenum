@@ -399,6 +399,9 @@ func Run(ctx context.Context, cfg Config, events chan<- Event) {
 		cancel: cancel, fp: fingerprint, wc: &wildcardCache{known: make(map[string]bool)},
 		parent: newParentZone(cfg),
 	}
+	if cfg.live() {
+		st.benches = dns.BenchNotices(cfg.Resolver)
+	}
 	if cfg.ListInconclusive || cfg.RetryInconclusive {
 		st.pending = &pendingList{}
 	}
@@ -696,9 +699,10 @@ type scanState struct {
 	guardOnce sync.Once
 	fp        *fingerprint
 	wc        *wildcardCache
-	pending   *pendingList // inconclusive lookups (#217); nil when nothing reads them (#300)
-	auto      *autoRate    // the AutoRate controller; nil without AutoRate (#220)
-	parent    *parentZone  // asks the zone's name servers about SERVFAIL names (#406); nil unless NS is looked up live
+	pending   *pendingList    // inconclusive lookups (#217); nil when nothing reads them (#300)
+	auto      *autoRate       // the AutoRate controller; nil without AutoRate (#220)
+	benches   func() []string // newly benched -dns-server list members (#567); nil without a list
+	parent    *parentZone     // asks the zone's name servers about SERVFAIL names (#406); nil unless NS is looked up live
 
 	// For Stats.Repeat (#341): how each wordlist entry from rootStart on
 	// ended (a repeat code, written by the one worker that looked it up, or
@@ -713,8 +717,14 @@ type scanState struct {
 const handoffPerWorker = 4
 
 // observe feeds one lookup to the AutoRate controller and reports a rate
-// change as a notice.
+// change as a notice, and a -dns-server list member benched since the last
+// lookup too (#567).
 func (s *scanState) observe(failed bool) {
+	if s.benches != nil {
+		for _, msg := range s.benches() {
+			s.events <- Event{Kind: EventNotice, Notice: NoticeResolver, Message: msg}
+		}
+	}
 	if s.auto == nil {
 		return
 	}

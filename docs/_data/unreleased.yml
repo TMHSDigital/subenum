@@ -13,3 +13,4 @@ action: []
 # pkg/subenum identifiers
 library:
   - SourcesFailed
+  - NoticeResolver

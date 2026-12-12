@@ -455,6 +455,9 @@ const (
 	// MaxQueries or MaxDuration kept it from looking up, or names it could
 	// not test because MaxQueries was spent.
 	NoticePTR
+	// NoticeResolver means a server of a Resolver list failed several
+	// lookups in a row and is skipped for a while; the message names it.
+	NoticeResolver
 )
 
 // String names a notice category.
@@ -474,6 +477,8 @@ func (n Notice) String() string {
 		return "source"
 	case NoticePTR:
 		return "ptr"
+	case NoticeResolver:
+		return "resolver"
 	}
 	return "none"
 }
@@ -1013,6 +1018,8 @@ func notice(n scan.NoticeKind) Notice {
 		return NoticeSkip
 	case scan.NoticeRate:
 		return NoticeRate
+	case scan.NoticeResolver:
+		return NoticeResolver
 	}
 	return NoticeNone
 }

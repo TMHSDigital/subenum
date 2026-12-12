@@ -209,7 +209,16 @@ func newResolver(timeout time.Duration, dnsServer string, budget *idleBudget) *n
 				c.Add(1)
 			}
 			if b != nil {
-				b.server.Store(shown)
+				if md != nil {
+					// Errors name the member dialed, not the list (#567).
+					if member < 0 {
+						member = md.pick()
+					}
+					b.member.Store(int32(member + 1))
+					b.server.Store(md.shown[member])
+				} else {
+					b.server.Store(shown)
+				}
 				if b.dials.Add(1) > b.prepaid {
 					// Charged, not waited for: the lookup's timeout is
 					// already running (#502).
@@ -221,10 +230,6 @@ func newResolver(timeout time.Duration, dnsServer string, budget *idleBudget) *n
 			var c net.Conn
 			var err error
 			if md != nil && b != nil {
-				if member < 0 {
-					member = md.pick()
-				}
-				b.member.Store(int32(member + 1))
 				c, err = md.dialMember(dialCtx, network, member)
 			} else {
 				c, err = dl.dial(dialCtx, network)

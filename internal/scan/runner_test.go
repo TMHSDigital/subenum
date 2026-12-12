@@ -2,6 +2,7 @@ package scan
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net"
 	"net/netip"
@@ -239,6 +240,48 @@ func TestRunContextCancel(t *testing.T) {
 			t.Fatal("events channel still open after Run returned")
 		}
 	default:
+	}
+}
+
+// TestRunNamesBenchedListServer covers #567: a -dns-server list member that
+// keeps failing is named in one notice when it is benched, and the scan's
+// errors name the member dialed rather than the whole list.
+func TestRunNamesBenchedListServer(t *testing.T) {
+	bad := dnstest.Start(t, func(dnstest.Query) dnstest.Reply { return dnstest.Refused }).Addr
+	good := dnstest.Start(t, func(q dnstest.Query) dnstest.Reply {
+		if q.Name == "example.com" {
+			return dnstest.Reply{}
+		}
+		return dnstest.NXDomain
+	}).Addr
+	list := bad + "," + good
+	cfg := Config{
+		Domain: "example.com", Entries: makeEntries(30),
+		Concurrency: 1, Timeout: time.Second, Attempts: 1, Types: []string{"A"},
+		Resolver: dns.NewResolver(time.Second, list), DNSServer: list,
+	}
+	events := make(chan Event, 64)
+	go Run(context.Background(), cfg, events)
+	var notices []string
+	for ev := range events {
+		if ev.Kind == EventNotice && ev.Notice == NoticeResolver {
+			notices = append(notices, ev.Message)
+		}
+	}
+	if len(notices) != 1 || !strings.Contains(notices[0], bad) || strings.Contains(notices[0], good) {
+		t.Fatalf("resolver notices %q; want one naming only %s", notices, bad)
+	}
+
+	// Both members refuse: the error names one of them, not the list.
+	both := bad + "," + dnstest.Start(t, func(dnstest.Query) dnstest.Reply { return dnstest.Refused }).Addr
+	l := dns.Lookup{Resolver: dns.NewResolver(time.Second, both), Timeout: time.Second, Types: []string{"A"}}
+	_, _, err := l.ResolveTypes(context.Background(), "www.example.com")
+	var de *net.DNSError
+	if !errors.As(err, &de) {
+		t.Fatalf("error %v; want a *net.DNSError", err)
+	}
+	if de.Server == "" || strings.Contains(de.Server, ",") || !strings.Contains(both, de.Server) {
+		t.Fatalf("error %v names server %q; want one member of %s", err, de.Server, both)
 	}
 }
 
