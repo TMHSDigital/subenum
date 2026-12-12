@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -787,13 +788,18 @@ func (m *formModel) validate() (formValues, string) {
 	}
 	keep(fieldTypes, strings.Join(recordTypes, ","))
 	// As -srv without SRV in -type: the names would be looked up for
-	// records that never show their targets (#419).
-	if m.toggles[fieldSRV] && !slices.Contains(recordTypes, "SRV") {
-		return formValues{}, "Service Names needs SRV in Record Types"
+	// records that never show their targets (#419). As -ptr without A or
+	// AAAA in -type: the pass starts from the addresses the scan finds
+	// (#436). The rules are shared with the other front ends (#581).
+	combo := scan.Combination{
+		Types: recordTypes, ServiceNames: m.toggles[fieldSRV], PTR: m.toggles[fieldPTR],
+		NoWordlist: m.toggles[fieldNoWordlist], Sources: len(sources) > 0,
+		ZoneNames: m.toggles[fieldAXFR] || m.toggles[fieldNSECWalk],
 	}
-	// As -ptr without A or AAAA in -type: the pass starts from the
-	// addresses the scan finds (#436).
-	if m.toggles[fieldPTR] && !slices.Contains(recordTypes, "A") && !slices.Contains(recordTypes, "AAAA") {
+	switch ruleErr := combo.CheckTypes(); {
+	case errors.Is(ruleErr, scan.ErrServiceNamesNeedSRV):
+		return formValues{}, "Service Names needs SRV in Record Types"
+	case errors.Is(ruleErr, scan.ErrPTRNeedsAddresses):
 		return formValues{}, "PTR Lookups needs A or AAAA in Record Types"
 	}
 
@@ -821,7 +827,7 @@ func (m *formModel) validate() (formValues, string) {
 		switch {
 		case wl != "":
 			return formValues{}, "No Wordlist cannot be used with a Wordlist file"
-		case len(sources) == 0 && !m.toggles[fieldAXFR] && !m.toggles[fieldNSECWalk] && !m.toggles[fieldSRV]:
+		case combo.CheckNames() != nil:
 			return formValues{}, "No Wordlist needs Sources, Zone Transfer, NSEC Walk or Service Names: their names are the only candidates"
 		case m.toggles[fieldRecursive]:
 			return formValues{}, "Recursive needs a wordlist: turn off No Wordlist"
