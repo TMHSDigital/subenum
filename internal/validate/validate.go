@@ -242,15 +242,19 @@ func NormalizeDomain(input string) (domain string, notes []string, err error) {
 		s = s[2:]
 		notes = append(notes, fmt.Sprintf("ignoring the leading *. wildcard; scanning %s", s))
 	}
-	s = strings.ToLower(strings.TrimRight(s, "."))
+	s = strings.TrimRight(s, ".")
 	if !isASCII(s) {
+		// IDNA maps the original case: strings.ToLower first would turn
+		// İ into ASCII i and ẞ into ß, another domain than the one a
+		// browser or resolver looks up (#588).
 		ascii, ierr := toASCII(s)
 		if ierr != nil {
 			return "", nil, fmt.Errorf("invalid internationalized domain %q: %w", input, ierr)
 		}
-		notes = append(notes, fmt.Sprintf("using the punycode form %s for %s", ascii, s))
+		notes = append(notes, fmt.Sprintf("using the punycode form %s for %s", strings.ToLower(ascii), s))
 		s = ascii
 	}
+	s = strings.ToLower(s)
 	if err := Domain(s); err != nil {
 		return "", nil, err
 	}

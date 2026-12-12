@@ -13,8 +13,11 @@ import (
 // and a refusal of code points IDNA disallows (#435).
 var idnaProfile = idna.New(idna.MapForLookup(), idna.Transitional(false), idna.BidiRule())
 
-// ToASCII converts a lowercased name to its punycode form, as NormalizeDomain
-// does for targets; ASCII labels, including a "*" wildcard, pass through.
+// ToASCII converts a name to its punycode form, as NormalizeDomain does for
+// targets; ASCII labels, including a "*" wildcard, pass through unchanged,
+// so the caller lowercases the result. Give it the name in its original
+// case: IDNA's own case mapping differs from strings.ToLower for İ and ẞ
+// (#588).
 func ToASCII(name string) (string, error) { return toASCII(name) }
 
 // toASCII converts a domain to its ASCII (A-label) form. Every label with

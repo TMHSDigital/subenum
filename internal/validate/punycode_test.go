@@ -10,6 +10,8 @@ var (
 	combiningAcute = string(rune(0x0301)) // NFD: "e" + this is "é"
 	c1Control      = string(rune(0x0080))
 	leftToRight    = string(rune(0x200E)) // a bidi format mark
+	capitalDotI    = string(rune(0x0130)) // İ: strings.ToLower gives ASCII i
+	capitalSharpS  = string(rune(0x1E9E)) // ẞ: strings.ToLower gives ß
 )
 
 // TestToASCII checks the conversion against known A-labels, including the
@@ -48,6 +50,11 @@ func TestNormalizeDomainIDNMapping(t *testing.T) {
 	for in, want := range map[string]string{
 		"Cafe" + combiningAcute + ".Example": "xn--caf-dma.example",
 		"ｅｘａｍｐｌｅ.com":                        "example.com",
+		// IDNA maps the original case, as a browser does (#588).
+		capitalDotI + "stanbul.com":          "xn--istanbul-o0e.com",
+		capitalDotI + "STANBUL.COM":          "xn--istanbul-o0e.com",
+		"STRA" + capitalSharpS + "E.de":      "strasse.de",
+		"Stra" + capitalSharpS + "e.Example": "strasse.example",
 	} {
 		got, _, err := NormalizeDomain(in)
 		if err != nil || got != want {

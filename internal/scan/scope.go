@@ -19,11 +19,13 @@ type scope struct {
 // lowercase, no trailing dot, IDNs in punycode (#152). A pattern that cannot
 // be converted is left as is, so ValidateExcludes rejects it.
 func normalizePattern(p string) string {
-	n := strings.ToLower(strings.TrimSuffix(strings.TrimSpace(p), "."))
+	// IDNA maps the original case; lowercasing first would turn İ and ẞ
+	// into other names (#588).
+	n := strings.TrimSuffix(strings.TrimSpace(p), ".")
 	if ascii, err := validate.ToASCII(n); err == nil {
-		return ascii
+		return strings.ToLower(ascii)
 	}
-	return n
+	return strings.ToLower(n)
 }
 
 // ValidateExcludes checks that every pattern is a domain or *.domain.

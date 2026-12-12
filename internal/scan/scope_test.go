@@ -45,7 +45,9 @@ func TestScopeMatching(t *testing.T) {
 // TestScopeIDNPatterns covers #152: IDN patterns are accepted and matched in
 // punycode, as targets are scanned.
 func TestScopeIDNPatterns(t *testing.T) {
-	patterns := []string{"mail.bücher.de", "*.dev.Bücher.de"}
+	// İ is mapped by IDNA in its original case, not lowercased to ASCII i
+	// first, which would exclude another domain (#588).
+	patterns := []string{"mail.bücher.de", "*.dev.Bücher.de", "*." + string(rune(0x0130)) + "stanbul.com"}
 	if err := ValidateExcludes(patterns); err != nil {
 		t.Fatalf("ValidateExcludes rejected IDN patterns: %v", err)
 	}
@@ -54,6 +56,8 @@ func TestScopeIDNPatterns(t *testing.T) {
 		"mail.xn--bcher-kva.de":    true,
 		"api.dev.xn--bcher-kva.de": true,
 		"www.xn--bcher-kva.de":     false,
+		"www.xn--istanbul-o0e.com": true,
+		"www.istanbul.com":         false,
 	} {
 		if got := sc.excluded(name); got != want {
 			t.Errorf("excluded(%q) = %v, want %v", name, got, want)
