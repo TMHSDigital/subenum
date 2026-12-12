@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Resuming a `-simulate` run started with `-seed 0` (a random seed) or `--seed=` replays the seed it used, so the resumed part simulates the same answers (#558).
 - `-nsec3-collect` reports a chain as using opt-out when any record it collects has the flag, not only the first, so `-permute` is not narrowed to the chain's names when unsigned delegations may be missing from it (#559).
 - `-nsec-walk` goes on past an owner name too long to ask for `\000.<name>`, and past an `-exclude`d subtree under a 63-octet label, instead of stopping there or skipping that label's later siblings (#560).
+- The 32-bit Linux build's `-permute` numbers a label ending in a number above 2147483647 as the other builds do, instead of giving it no numbered variants (#562).
 
 ## [0.16.0] - 2026-12-11
 

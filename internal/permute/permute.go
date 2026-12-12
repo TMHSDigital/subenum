@@ -113,12 +113,13 @@ func numbered(label string) []string {
 	if digits == "" {
 		return []string{label + "1", label + "2", label + "3"}
 	}
-	n, err := strconv.Atoi(digits)
+	// int64, not int, so a 32-bit build reads the same numbers (#562).
+	n, err := strconv.ParseInt(digits, 10, 64)
 	if err != nil {
 		return nil
 	}
-	pad := func(v int) string {
-		s := strconv.Itoa(v)
+	pad := func(v int64) string {
+		s := strconv.FormatInt(v, 10)
 		for len(s) < len(digits) {
 			s = "0" + s
 		}
@@ -128,9 +129,9 @@ func numbered(label string) []string {
 	if n > 0 {
 		out = append(out, pad(n-1))
 	}
-	// The largest numbers have no successor an int holds: n+1 would wrap
+	// The largest numbers have no successor an int64 holds: n+1 would wrap
 	// to a negative number and a junk candidate (#540).
-	if n > math.MaxInt-2 {
+	if n > math.MaxInt64-2 {
 		return out
 	}
 	return append(out, pad(n+1), pad(n+2))

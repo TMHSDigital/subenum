@@ -93,6 +93,14 @@ jobs:
     - name: Test
       run: go test -v -race -shuffle=on -coverpkg=./... -coverprofile=coverage.out ./...
 
+    # The release ships a linux/386 build, where an int is 32 bits (#562).
+    # tools/ is left out: it lists modules for GOOS=darwin, which has no 386.
+    - name: Test (386)
+      if: matrix.go == 'stable'
+      env:
+        GOARCH: "386"
+      run: go test -shuffle=on ./internal/... ./pkg/... .
+
     # Coverage is printed and kept per run, and must stay above a floor (#170).
     # -coverpkg counts code a package is exercised through from another (the
     # CLI tests drive internal/report, for one), so the floor can sit near the

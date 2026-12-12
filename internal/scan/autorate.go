@@ -2,6 +2,7 @@ package scan
 
 import (
 	"fmt"
+	"math"
 	"sync"
 	"time"
 
@@ -100,7 +101,8 @@ func (a *autoRate) achieved() int {
 	if secs <= 0 {
 		return 2 * autoRateFloor
 	}
-	return max(int(float64(a.sent())/secs), 2*autoRateFloor)
+	// Clamped before the conversion: an int is 32 bits on a 386 build (#562).
+	return max(int(min(float64(a.sent())/secs, math.MaxInt32)), 2*autoRateFloor)
 }
 
 func (a *autoRate) reset() {
