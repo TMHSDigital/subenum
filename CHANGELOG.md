@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.16.1] - 2026-12-12
+
 ### Added
 - `-dns-server` takes a comma-separated list of up to three trusted resolvers of one transport (`-dns-server 8.8.8.8,1.1.1.1`). Trusted lookups, re-validations of pool hits included, go to each in turn; one that times out or answers REFUSED three times in a row is skipped for 30 seconds while another answers, and one server's answer confirms a name. The TUI's DNS Server field, `subenum mcp -dns-server` and the library's `Options.Resolver` take the same list, and a config file may give it as a JSON array, as for `type` (#531, #561).
 
@@ -16,6 +18,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `-nsec3-collect` reports a chain as using opt-out when any record it collects has the flag, not only the first, so `-permute` is not narrowed to the chain's names when unsigned delegations may be missing from it (#559).
 - `-nsec-walk` goes on past an owner name too long to ask for `\000.<name>`, and past an `-exclude`d subtree under a 63-octet label, instead of stopping there or skipping that label's later siblings (#560).
 - The 32-bit Linux build's `-permute` numbers a label ending in a number above 2147483647 as the other builds do, instead of giving it no numbered variants (#562).
+
+### Security
+- Security hardening.
 
 ## [0.16.0] - 2026-12-11
 
@@ -646,7 +651,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - DNS resolution with configurable timeout
 - Command-line flags for wordlist, concurrency, and timeout
 
-[Unreleased]: https://github.com/TMHSDigital/subenum/compare/v0.16.0...HEAD
+[Unreleased]: https://github.com/TMHSDigital/subenum/compare/v0.16.1...HEAD
+[0.16.1]: https://github.com/TMHSDigital/subenum/compare/v0.16.0...v0.16.1
 [0.16.0]: https://github.com/TMHSDigital/subenum/compare/v0.15.1...v0.16.0
 [0.15.1]: https://github.com/TMHSDigital/subenum/compare/v0.15.0...v0.15.1
 [0.15.0]: https://github.com/TMHSDigital/subenum/compare/v0.14.0...v0.15.0
