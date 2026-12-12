@@ -236,9 +236,9 @@ runs:
         if [ -n "$run" ]; then
           gh run download "$run" --repo "$GITHUB_REPOSITORY" --name "$NAME" --dir "$dir"
         elif [ "$exhausted" = true ]; then
-          echo "No baseline artifact named $NAME from this workflow on $branch yet; this run sets it."
+          echo "No baseline artifact named $NAME from this workflow on $branch yet; the first complete run sets it."
         else
-          echo "::warning::None of the newest $((pages * 100)) artifacts named $NAME is from this workflow on $branch, so this run has no baseline to compare with and sets a new one. Use a different baseline-artifact name for pull-request runs."
+          echo "::warning::None of the newest $((pages * 100)) artifacts named $NAME is from this workflow on $branch, so this run has no baseline to compare with, and the first complete run sets a new one. Use a different baseline-artifact name for pull-request runs."
         fi
 
     - name: Scan
@@ -353,6 +353,15 @@ runs:
           # Without -diff the scan prints every result, not changes.
           if [ -n "$prev" ]; then echo "changes=$out/changes.jsonl"; fi
         } >> "$GITHUB_OUTPUT"
+        # Under -silent the log has no line about a failed source, zone
+        # transfer or target: annotate each from the report (#564), one line
+        # without control bytes, % encoded for the workflow command.
+        jq -r '.targets[] | .domain as $d
+          | ([.sources[]? | select(.error) | "\(.name) lookup failed: \(.error)"]
+            + (if .axfr_error then ["zone transfer could not be attempted: \(.axfr_error)"] else [] end)
+            + (if .error then [.error] else [] end))[]
+          | "\($d): \(.)" | explode | map(if . < 32 or . == 127 then 32 else . end) | implode' "$out/run.json" |
+          while IFS= read -r problem; do echo "::warning::${problem//%/%25}"; done
 
         # The job summary is subenum report's (#421): each list stops at 50
         # entries and says how many more there are. A release from before

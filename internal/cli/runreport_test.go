@@ -117,6 +117,51 @@ func TestReportResultsJSONArray(t *testing.T) {
 	}
 }
 
+// TestReportProblems covers #564: the report names a failed source, a
+// truncated one, a zone transfer that could not be attempted and a failed
+// target, and says what -diff left out of its removed count, since under
+// the action's -silent nothing else on the job page does.
+func TestReportProblems(t *testing.T) {
+	s := output.Summary{
+		Verdict: "unreliable",
+		Reason:  "b.example.com: no candidates to test: Certificate Transparency lookup failed",
+		Targets: []output.TargetSummary{
+			{Domain: "a.example.com", Verdict: "degraded", Reason: "zone transfer failed; the names it would have given were not tested",
+				Sources: []output.SourceSummary{{Name: "wayback", Names: 9, Truncated: true}}, AXFRError: "no NS records"},
+			{Domain: "b.example.com", Verdict: "unreliable", Reason: "no candidates to test: Certificate Transparency lookup failed",
+				Sources: []output.SourceSummary{{Name: "ct", Error: "HTTP 503"}}},
+			{Domain: "c.example.com", Status: "failed", Verdict: "unreliable", Reason: "no valid wordlist entries", Error: "no valid wordlist entries"},
+			{Domain: "d.example.com", Verdict: "complete", Reason: "all 4 lookups got a definitive answer"},
+		},
+		Diff: &output.DiffSummary{Added: 1},
+	}
+	md := markdownReport(s, nil, nil, false, 50)
+	for _, want := range []string{
+		"**Problems:**",
+		"- `a.example.com`: degraded: zone transfer failed; the names it would have given were not tested",
+		"- `a.example.com`: Wayback Machine results truncated; some names may be missing",
+		"- `a.example.com`: zone transfer could not be attempted: no NS records",
+		"- `b.example.com`: Certificate Transparency lookup failed: HTTP 503",
+		"- `c.example.com`: no valid wordlist entries\n",
+		"Removed names were not checked: the run was unreliable",
+	} {
+		if !strings.Contains(md, want) {
+			t.Errorf("report lacks %q:\n%s", want, md)
+		}
+	}
+	if strings.Contains(md, "d.example.com`:") || strings.Count(md, "c.example.com`:") != 1 {
+		t.Errorf("report lists a complete target, or a failed target's error twice:\n%s", md)
+	}
+
+	s = output.Summary{Verdict: "complete", Targets: []output.TargetSummary{{Domain: "a.example.com", Verdict: "complete"}},
+		Diff: &output.DiffSummary{Removed: 1, StillResolving: 2, Unverified: 3}}
+	md = markdownReport(s, nil, nil, false, 50)
+	if !strings.Contains(md, "Not reported as removed: 2 previous names that still resolve but were not among this run's candidates, 3 that could not be checked.") ||
+		strings.Contains(md, "**Problems:**") {
+		t.Errorf("complete -diff run: want the names left out of removed and no problems:\n%s", md)
+	}
+}
+
 // TestReportTextIsNotMarkup checks that a stats file's verdict, reason
 // and target cells are written as text: links, images, HTML and line
 // breaks in them are escaped, not rendered.

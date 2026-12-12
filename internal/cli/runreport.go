@@ -11,6 +11,8 @@ import (
 
 	"github.com/TMHSDigital/subenum/internal/dns"
 	"github.com/TMHSDigital/subenum/internal/output"
+	"github.com/TMHSDigital/subenum/internal/passive"
+	"github.com/TMHSDigital/subenum/internal/scan"
 )
 
 const reportUsage = "Usage: subenum report -stats <run.json> [-results <results.jsonl>] [-changes <changes.jsonl>] [-limit 50]"
@@ -148,6 +150,14 @@ func markdownReport(s output.Summary, results, changes []reportEntry, withChange
 		takeovers += t.Takeover
 		p("| %s | %s | %d | %d | %d | %d |", mdCell(t.Domain), mdCell(t.Verdict), found, t.QueriesSent, t.Takeover, t.Internal)
 	}
+	// What failed is named here: under the action's -silent the step log
+	// has no line about it (#564).
+	var problems []string
+	for _, t := range s.Targets {
+		for _, problem := range targetProblems(t, len(s.Targets) > 1) {
+			problems = append(problems, fmt.Sprintf("- `%s`: %s", mdSpan(t.Domain), mdText(problem)))
+		}
+	}
 	list := func(lines []string) {
 		for i, line := range lines {
 			if i == limit {
@@ -156,6 +166,11 @@ func markdownReport(s output.Summary, results, changes []reportEntry, withChange
 			}
 			p("%s", line)
 		}
+	}
+	if len(problems) > 0 {
+		p("")
+		p("**Problems:**")
+		list(problems)
 	}
 	if takeovers > 0 {
 		p("")
@@ -171,6 +186,15 @@ func markdownReport(s output.Summary, results, changes []reportEntry, withChange
 	if d := s.Diff; d != nil {
 		p("")
 		p("**Changes since the previous results:** %d added, %d removed, %d changed.", d.Added, d.Removed, d.Changed)
+		// Removed is only what was checked (#564).
+		switch {
+		case s.Verdict != scan.VerdictComplete:
+			p("")
+			p("Removed names were not checked: the run was %s, so a previous name it did not find may only have failed its lookup.", mdText(s.Verdict))
+		case d.StillResolving > 0 || d.Unverified > 0:
+			p("")
+			p("Not reported as removed: %d previous names that still resolve but were not among this run's candidates, %d that could not be checked.", d.StillResolving, d.Unverified)
+		}
 		if withChanges {
 			for _, change := range []struct{ name, prefix string }{{"added", "+"}, {"removed", "-"}, {"changed", "~"}} {
 				var lines []string
@@ -189,6 +213,37 @@ func markdownReport(s output.Summary, results, changes []reportEntry, withChange
 		}
 	}
 	return b.String()
+}
+
+// targetProblems lists what went wrong with t, in plain text: its error, the
+// reason for a verdict below complete when the report has several targets
+// (with one, the report's reason is the target's), each passive source that
+// failed or stopped at a limit, and a zone transfer that could not be
+// attempted (#564).
+func targetProblems(t output.TargetSummary, several bool) []string {
+	var problems []string
+	if t.Error != "" {
+		problems = append(problems, t.Error)
+	}
+	if several && t.Verdict != scan.VerdictComplete && t.Reason != "" && t.Reason != t.Error {
+		problems = append(problems, t.Verdict+": "+t.Reason)
+	}
+	for _, src := range t.Sources {
+		label := passive.Labels[src.Name]
+		if label == "" {
+			label = src.Name
+		}
+		switch {
+		case src.Error != "":
+			problems = append(problems, label+" lookup failed: "+src.Error)
+		case src.Truncated:
+			problems = append(problems, label+" results truncated; some names may be missing")
+		}
+	}
+	if t.AXFRError != "" {
+		problems = append(problems, "zone transfer could not be attempted: "+t.AXFRError)
+	}
+	return problems
 }
 
 // recordSpan renders records as one code span, "none" when there are none.

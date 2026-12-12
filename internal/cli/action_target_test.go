@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
@@ -82,5 +83,49 @@ func TestActionReasonIsText(t *testing.T) {
 	}
 	if !strings.Contains(got[1], "%250A") || strings.ContainsRune(got[1], 0x1b) {
 		t.Errorf("command form %q", got[1])
+	}
+}
+
+// TestActionAnnotatesProblems covers #564: under the action's -silent the
+// step log has no line about a failed source, zone transfer or target, so
+// the scan step annotates each from the report, as one workflow command
+// whose text cannot start another.
+func TestActionAnnotatesProblems(t *testing.T) {
+	bash, err := exec.LookPath("bash")
+	if err != nil {
+		t.Skip("no bash")
+	}
+	if _, err := exec.LookPath("jq"); err != nil {
+		t.Skip("no jq")
+	}
+	data, err := os.ReadFile("action.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(data)
+	start := strings.Index(text, "# Under -silent the log has no line")
+	end := strings.Index(text[max(start, 0):], "done\n")
+	if start < 0 || end < 0 {
+		t.Fatal("action.yml has no annotation block")
+	}
+	out := t.TempDir()
+	run := `{"type":"summary","targets":[` +
+		`{"domain":"a.example.com","sources":[{"name":"ct","error":"HTTP 503\n::error::x 100%"},{"name":"wayback","names":2}],"axfr_error":"no NS records"},` +
+		`{"domain":"b.example.com","error":"no valid wordlist entries"},{"domain":"c.example.com"}]}`
+	if err := os.WriteFile(filepath.Join(out, "run.json"), []byte(run), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.CommandContext(t.Context(), bash, "-s")
+	cmd.Stdin = strings.NewReader(text[start : start+end+len("done\n")])
+	cmd.Env = append(os.Environ(), "out="+filepath.ToSlash(out))
+	got, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("%v\n%s", err, got)
+	}
+	want := "::warning::a.example.com: ct lookup failed: HTTP 503 ::error::x 100%25\n" +
+		"::warning::a.example.com: zone transfer could not be attempted: no NS records\n" +
+		"::warning::b.example.com: no valid wordlist entries\n"
+	if string(got) != want {
+		t.Errorf("annotations:\n%s\nwant:\n%s", got, want)
 	}
 }
