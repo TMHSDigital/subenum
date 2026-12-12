@@ -15,7 +15,7 @@
     "duration_ms": { "type": "integer", "minimum": 0, "description": "How long the run took, in milliseconds." },
     "simulated": { "type": "boolean", "description": "true for a -simulate run, whose results are invented." },
     "seed": { "type": "integer", "minimum": 0, "description": "The -simulate seed. Absent outside simulation." },
-    "resolver": { "type": "string", "description": "The -dns-server, shown as its scheme and host only; with -simulate-zone, the lab's local server; with -r, the trusted resolver pool hits were re-validated against. Absent under -simulate." },
+    "resolver": { "type": "string", "description": "The -dns-server, each server shown as its scheme and host only; a list is comma-separated in the order given; with -simulate-zone, the lab's local server; with -r, the trusted resolver pool hits were re-validated against. Absent under -simulate." },
     "zone": { "type": "string", "description": "The -simulate-zone scenario. Absent otherwise." },
     "transport": { "type": "string", "enum": ["udp", "tls", "https"], "description": "How queries reached the resolver: udp (with TCP fallback), tls (DNS over TLS) or https (DNS over HTTPS). Absent under -simulate." },
     "rate_limit": { "type": "integer", "minimum": 0, "description": "The -rate cap in queries per second; 0 is unlimited." },

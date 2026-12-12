@@ -666,6 +666,7 @@ func TestMCPReportSchemaCoversTheReport(t *testing.T) {
 	check("zone_transfer", reflect.TypeOf(mcpZoneTransfer{}), props(top["zone_transfer"].(map[string]any)))
 	check("nsec_walk", reflect.TypeOf(mcpNSECWalk{}), props(top["nsec_walk"].(map[string]any)))
 	check("permutation", reflect.TypeOf(mcpPermutation{}), props(top["permutation"].(map[string]any)))
+	check("ptr", reflect.TypeOf(mcpPTR{}), props(top["ptr"].(map[string]any)))
 	check("lab", reflect.TypeOf(labzone.Score{}), props(top["lab"].(map[string]any)))
 	check("lab.missed[]", reflect.TypeOf(labzone.Name{}), props(props(top["lab"].(map[string]any))["missed"].(map[string]any)["items"].(map[string]any)))
 }

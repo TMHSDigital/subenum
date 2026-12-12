@@ -420,7 +420,8 @@ var mcpReportSchema = json.RawMessage(`{
     }, "required": ["candidates", "tested", "found", "verdict", "reason"]},
     "ptr": {"type": "object", "description": "ptr calls only: the pass over the names the found addresses' PTR records gave", "properties": {
       "addresses": {"type": "integer", "description": "public addresses whose PTR records were looked up"},
-      "candidates": {"type": "integer", "description": "names under the domain those gave that were then tested; the ones that resolved are in results"}
+      "candidates": {"type": "integer", "description": "names under the domain those gave that were then tested; the ones that resolved are in results"},
+      "failed": {"type": "integer", "description": "addresses whose reverse lookup timed out, was refused or failed, so their names are unknown; absent when 0"}
     }, "required": ["addresses", "candidates"]},
     "lab": {"type": "object", "description": "lab_scan only: the results scored against the names the scenario defines", "properties": {
       "defined": {"type": "integer", "description": "names the scenario defines"},

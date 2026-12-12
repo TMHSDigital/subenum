@@ -99,8 +99,9 @@ under the domain they give are tested like any word, unless they were tested
 or found already, so a stale PTR record is never reported. It needs `A` or
 `AAAA` in `types`. The PTR queries are sent for at most `max_queries`
 addresses and paced by `-rate`; the names tested count against `max_queries`
-with the scan's. The report's `ptr` gives the `addresses` looked up and the
-`candidates` tested; the names that resolved are in `results`. With `permute`
+with the scan's. The report's `ptr` gives the `addresses` looked up, the
+`candidates` tested and, when any, the addresses whose lookup `failed`, whose
+names are unknown; the names that resolved are in `results`. With `permute`
 too, the PTR pass runs after the permute pass, as on the command line, so
 the addresses of the variants found are looked up as well.
 

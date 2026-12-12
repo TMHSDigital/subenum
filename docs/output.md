@@ -73,7 +73,7 @@ Text output is one name per line. `-show-records` appends the records as ` TYPE=
 | `duration_ms` | integer | always | Run time in milliseconds. |
 | `simulated` | boolean | always | `true` for a `-simulate` run. |
 | `seed` | integer | `-simulate` | The simulation seed. |
-| `resolver` | string | not with `-simulate` | The `-dns-server` (scheme and host only), the lab's local server under `-simulate-zone`, or with `-r` the trusted resolver hits were re-validated against. |
+| `resolver` | string | not with `-simulate` | The `-dns-server`, each server by scheme and host only (a list is comma-separated in the order given), the lab's local server under `-simulate-zone`, or with `-r` the trusted resolver hits were re-validated against. |
 | `zone` | string | `-simulate-zone` | The lab scenario. |
 | `transport` | string | not with `-simulate` | `udp` (with TCP fallback), `tls` or `https`. |
 | `rate_limit` | integer | always | `-rate`; `0` is unlimited. |
