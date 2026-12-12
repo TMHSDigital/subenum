@@ -9,8 +9,6 @@ import (
 	"math/rand/v2"
 	"os"
 	"os/signal"
-	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -1167,31 +1165,6 @@ func (s *session) stoppedEarly() bool {
 	return false
 }
 
-// samePath reports whether a and b name one file, however each is spelled
-// (x and ./x, a relative and an absolute path, another case on Windows), so
-// a -diff baseline that is also an -o file is recognised (#342).
-func samePath(a, b string) bool {
-	if a == b {
-		return true
-	}
-	ia, errA := os.Stat(a)
-	ib, errB := os.Stat(b)
-	if errA == nil && errB == nil {
-		return os.SameFile(ia, ib)
-	}
-	absA, errA := filepath.Abs(a)
-	absB, errB := filepath.Abs(b)
-	if errA != nil || errB != nil {
-		return false
-	}
-	// Files that do not exist yet: Windows and macOS file systems ignore
-	// case by default (#378).
-	if runtime.GOOS == "windows" || runtime.GOOS == "darwin" {
-		return strings.EqualFold(absA, absB)
-	}
-	return absA == absB
-}
-
 // listDigest is the digest of one wordlist, told by where its entries are
 // held, not by reading them.
 type listDigest struct {
@@ -1220,7 +1193,7 @@ func (s *session) digest(entries []string) string {
 // the stopped run read it.
 func (s *session) resumeInput(path string) string {
 	for _, in := range []struct{ flag, path string }{{"-diff", s.f.diff}, {"-seeds", s.f.seedsFile}, {"-hosts", s.f.hostsFile}} {
-		if in.path != "" && in.path != "-" && samePath(path, in.path) {
+		if in.path != "" && in.path != "-" && output.SamePath(path, in.path) {
 			return in.flag
 		}
 	}
@@ -1244,7 +1217,7 @@ func (s *session) finish(ctx context.Context) int {
 			// The state this run resumed from now describes an earlier
 			// position: left beside the new one, resuming it again would
 			// repeat the work done since (#538).
-			if s.resume != nil && !samePath(s.resume.path, f.stateFile) {
+			if s.resume != nil && !output.SamePath(s.resume.path, f.stateFile) {
 				if err := os.Remove(s.resume.path); err == nil {
 					out.Info("Removed %s, the state this run resumed from: %s replaces it", s.resume.path, f.stateFile)
 				}

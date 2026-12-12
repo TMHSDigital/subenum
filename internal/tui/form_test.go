@@ -615,3 +615,43 @@ func TestNoWordlistField(t *testing.T) {
 		t.Error("a saved No Wordlist is not restored")
 	}
 }
+
+// TestValidateRefusesClashingFiles covers #576: the form refuses an Output
+// File and Stats File on one file, and an output on a file the scan reads,
+// as the CLI does, instead of losing one of them when the scan ends.
+func TestValidateRefusesClashingFiles(t *testing.T) {
+	dir := t.TempDir()
+	words := filepath.Join(dir, "words.txt")
+	domains := filepath.Join(dir, "domains.txt")
+	pool := filepath.Join(dir, "resolvers.txt")
+	for _, p := range []string{words, domains, pool} {
+		if err := os.WriteFile(p, []byte("example.com\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	out := filepath.Join(dir, "out.json")
+	for _, tc := range []struct {
+		name   string
+		fields map[int]string
+		want   string // "" means valid
+	}{
+		{"distinct files", map[int]string{fieldOutput: out, fieldStats: filepath.Join(dir, "run.json"), fieldWordlist: words}, ""},
+		{"output and stats", map[int]string{fieldOutput: out, fieldStats: out}, "Output File " + out + " and Stats File " + out + " name the same file"},
+		{"output on wordlist", map[int]string{fieldOutput: words, fieldWordlist: words}, "Output File " + words + " and Wordlist " + words + " name the same file; the results would replace the input"},
+		{"stats on resolver pool", map[int]string{fieldStats: pool, fieldResolvers: pool}, "Stats File " + pool + " and Resolver Pool " + pool + " name the same file"},
+		{"output on domain list", map[int]string{fieldDomain: "@" + domains, fieldOutput: domains}, "Output File " + domains + " and Domain " + domains + " name the same file"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m := newFormModel(savedConfig{})
+			m.inputs[fieldDomain].SetValue("example.com")
+			m.toggles[fieldSimulate] = true
+			for f, v := range tc.fields {
+				m.inputs[f].SetValue(v)
+			}
+			_, errStr := m.validate()
+			if tc.want == "" && errStr != "" || !strings.Contains(errStr, tc.want) {
+				t.Errorf("validate error %q, want %q", errStr, tc.want)
+			}
+		})
+	}
+}

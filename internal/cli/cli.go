@@ -821,7 +821,7 @@ func parseOutputs(specs []string, def output.Format, formatSet bool, notice func
 			}
 		}
 		for _, t := range targets {
-			if samePath(t.path, path) {
+			if output.SamePath(t.path, path) {
 				return nil, fmt.Errorf("-o %s and -o %s name the same file; each -o needs its own", t.path, path)
 			}
 		}
@@ -835,57 +835,46 @@ func parseOutputs(specs []string, def output.Format, formatSet bool, notice func
 // output so an interrupted run cannot lose its resume state. -diff is compared
 // with the other non--o reports, but -o X -diff X is allowed (#297).
 func checkOutputFiles(f cliFlags, outputs []outputTarget) error {
-	type named struct{ flag, path string }
-	var files []named
+	var files []output.NamedFile
 	for _, t := range outputs {
-		files = append(files, named{"-o", t.path})
+		files = append(files, output.NamedFile{Name: "-o", Path: t.path})
 	}
-	for _, n := range []named{
-		{"-state", f.stateFile},
-		{"-inconclusive", f.inconFile},
-		{"-stats", f.statsFile},
-		{"-sarif", f.sarifFile},
-		{"-diff", f.diff},
+	for _, n := range []output.NamedFile{
+		{Name: "-state", Path: f.stateFile},
+		{Name: "-inconclusive", Path: f.inconFile},
+		{Name: "-stats", Path: f.statsFile},
+		{Name: "-sarif", Path: f.sarifFile},
 	} {
-		if n.path == "" {
-			continue
+		if n.Path != "" {
+			files = append(files, n)
 		}
+	}
+	if err := output.CheckOutputs(files); err != nil {
+		return err
+	}
+	if f.diff != "" {
 		for _, prev := range files {
-			if n.flag == "-diff" && prev.flag == "-o" {
-				continue
-			}
-			if samePath(prev.path, n.path) {
-				return fmt.Errorf("%s %s and %s %s name the same file; give each its own", prev.flag, prev.path, n.flag, n.path)
+			if prev.Name != "-o" && output.SamePath(prev.Path, f.diff) {
+				return fmt.Errorf("%s %s and -diff %s name the same file; give each its own", prev.Name, prev.Path, f.diff)
 			}
 		}
-		files = append(files, n)
 	}
 	// An output on a file the run reads is replaced by the results when the
 	// run ends, the input lost (#539). -seeds, -hosts and -diff are left
 	// out: writing the results back over them is a workflow (#297, #513).
-	inputs := []named{{"-dL", f.domainList}, {"-exclude-file", f.excludeFile}}
+	inputs := []output.NamedFile{{Name: "-dL", Path: f.domainList}, {Name: "-exclude-file", Path: f.excludeFile}}
 	if _, inline := inlineResolvers(f.resolvers); !inline {
-		inputs = append(inputs, named{"-r", f.resolvers})
+		inputs = append(inputs, output.NamedFile{Name: "-r", Path: f.resolvers})
 	}
 	for _, w := range []struct {
 		flag  string
 		paths []string
 	}{{"-w", f.wordlists.paths}, {"-recursive-w", f.deepWords.paths}, {"-permute-w", f.permuteWords.paths}} {
 		for _, p := range w.paths {
-			inputs = append(inputs, named{w.flag, p})
+			inputs = append(inputs, output.NamedFile{Name: w.flag, Path: p})
 		}
 	}
-	for _, in := range inputs {
-		if in.path == "" || in.path == wordlist.Stdin {
-			continue
-		}
-		for _, out := range files {
-			if out.flag != "-diff" && samePath(out.path, in.path) {
-				return fmt.Errorf("%s %s and %s %s name the same file; the results would replace the input, so give the output its own file", out.flag, out.path, in.flag, in.path)
-			}
-		}
-	}
-	return nil
+	return output.CheckInputs(files, inputs)
 }
 
 // isTerminal reports whether w is a character device (a terminal) rather than

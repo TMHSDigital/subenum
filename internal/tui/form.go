@@ -650,6 +650,7 @@ func (m *formModel) validate() (formValues, string) {
 	}
 	domain := labDomain
 	targets := []string{labDomain}
+	domainFile := "" // the Domain field's @file, which the scan reads
 	if lab == "" {
 		rawDomain := strings.TrimSpace(text(fieldDomain))
 		if rawDomain == "" {
@@ -664,7 +665,8 @@ func (m *formModel) validate() (formValues, string) {
 		}
 		domain = targets[0]
 		if strings.HasPrefix(rawDomain, "@") {
-			keep(fieldDomain, "@"+expandHome(strings.TrimSpace(rawDomain[1:])))
+			domainFile = expandHome(strings.TrimSpace(rawDomain[1:]))
+			keep(fieldDomain, "@"+domainFile)
 		} else {
 			keep(fieldDomain, strings.Join(targets, ","))
 		}
@@ -826,6 +828,28 @@ func (m *formModel) validate() (formValues, string) {
 	}
 	// The run-quality report, written when the scan ends, as -stats (#418).
 	statsFile := path(fieldStats)
+	// As the CLI's checks (#378, #539): two outputs on one file, or an
+	// output on a file the scan reads, lose one of them when the scan ends
+	// (#576).
+	var outputs []output.NamedFile
+	for _, o := range []output.NamedFile{
+		{Name: formFields[fieldOutput].name(), Path: outputFile},
+		{Name: formFields[fieldStats].name(), Path: statsFile},
+	} {
+		if o.Path != "" {
+			outputs = append(outputs, o)
+		}
+	}
+	if err := output.CheckOutputs(outputs); err != nil {
+		return formValues{}, err.Error()
+	}
+	if err := output.CheckInputs(outputs, []output.NamedFile{
+		{Name: "Domain", Path: domainFile},
+		{Name: formFields[fieldWordlist].name(), Path: wl},
+		{Name: formFields[fieldResolvers].name(), Path: resolvers},
+	}); err != nil {
+		return formValues{}, err.Error()
+	}
 
 	v := formValues{
 		Options: scan.Options{
