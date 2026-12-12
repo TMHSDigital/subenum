@@ -153,7 +153,8 @@ func ParseTypes(s string) ([]string, error) {
 // its own internal retries (attempts x system nameservers on SERVFAIL, REFUSED
 // or socket errors), so each dial is one wire query. Once the server has
 // answered a lookup with a failure, those retries are refused here and never
-// sent: they would all go to the one -dns-server (#505). Under a lookup
+// sent: they would all go to the one -dns-server (#505). With a -dns-server
+// list, the first of them goes to another member instead (#566). Under a lookup
 // started by ResolveTypes, any other dial beyond the slots reserved up front
 // (the TCP retry after a truncated answer, a retry after a socket error) takes
 // another rate slot, which keeps the average -rate however many queries Go
@@ -169,6 +170,7 @@ func NewResolver(timeout time.Duration, dnsServer string) *net.Resolver {
 func newResolver(timeout time.Duration, dnsServer string, budget *idleBudget) *net.Resolver {
 	dl := newDialer(timeout, dnsServer, budget) // UDP/TCP, DoT or DoH (#86)
 	shown := DisplayServer(dnsServer)           // what errors name; no DoH credential (#410)
+	md, _ := dl.(*multiDialer)                  // a -dns-server list (#531)
 	r := &net.Resolver{
 		PreferGo: true,
 		Dial: func(dialCtx context.Context, network, _ string) (net.Conn, error) {
@@ -181,13 +183,27 @@ func newResolver(timeout time.Duration, dnsServer string, budget *idleBudget) *n
 				return nil, err
 			}
 			b, _ := dialCtx.Value(budgetKey{}).(*wireBudget)
+			member := -1 // the -dns-server list member to dial; -1 is its next in turn
 			if b != nil && b.failed.Load() && b.dials.Load() >= b.prepaid {
 				// The server has answered with a failure. Go would ask
 				// again, once per attempt and system nameserver, and every
 				// one of those would go to this same server, which with
 				// REFUSED is already shedding load (#505). Nothing is sent
 				// or counted; -attempts decides whether the name is retried.
-				return nil, errAnswered
+				// A -dns-server list is the exception: one retry goes to
+				// another member that is not benched, charged like any
+				// other dial past the reserved slots (#566).
+				ok := false
+				if md != nil && b.failover.CompareAndSwap(false, true) {
+					member, ok = md.pickOther(int(b.member.Load()) - 1)
+				}
+				if !ok {
+					return nil, errAnswered
+				}
+				// What follows is the new member's: its answer, and a TCP
+				// retry should it come back truncated.
+				b.refused.Store(false)
+				b.failed.Store(false)
 			}
 			if c, ok := dialCtx.Value(queryCounterKey{}).(*atomic.Int64); ok {
 				c.Add(1)
@@ -202,7 +218,17 @@ func newResolver(timeout time.Duration, dnsServer string, budget *idleBudget) *n
 					}
 				}
 			}
-			c, err := dl.dial(dialCtx, network)
+			var c net.Conn
+			var err error
+			if md != nil && b != nil {
+				if member < 0 {
+					member = md.pick()
+				}
+				b.member.Store(int32(member + 1))
+				c, err = md.dialMember(dialCtx, network, member)
+			} else {
+				c, err = dl.dial(dialCtx, network)
+			}
 			if err != nil || b == nil {
 				return c, err
 			}
@@ -233,6 +259,10 @@ type wireBudget struct {
 	refused atomic.Bool
 	failed  atomic.Bool
 	server  atomic.Value // string: the -dns-server actually dialed
+	// For a -dns-server list: the member last dialed, plus one (0 is none),
+	// and whether the one retry on another member was taken (#566).
+	member   atomic.Int32
+	failover atomic.Bool
 }
 
 type budgetKey struct{}

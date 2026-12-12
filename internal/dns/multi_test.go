@@ -71,6 +71,36 @@ func TestTrustedListBenchesRefusingServer(t *testing.T) {
 	}
 }
 
+// A scan lookup (which carries a wire budget) whose turn lands on a list
+// member that refuses or answers SERVFAIL is asked again of another member,
+// so every name still gets its answer, and the failing member is benched
+// after benchAfter of them (#566).
+func TestTrustedListFailsOverInScan(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		reply dnstest.Reply
+	}{{"refused", dnstest.Refused}, {"servfail", dnstest.ServFail}} {
+		t.Run(tc.name, func(t *testing.T) {
+			var nbad atomic.Int64
+			bad := dnstest.Start(t, func(dnstest.Query) dnstest.Reply {
+				nbad.Add(1)
+				return tc.reply
+			}).Addr
+			good, _ := trustedDNS(t, "192.0.2.2", false)
+			l := Lookup{Resolver: NewResolver(time.Second, bad+","+good), Timeout: time.Second, Types: []string{"A"}}
+			for i := range 20 {
+				recs, _, err := l.ResolveTypes(context.Background(), "www.example.test")
+				if err != nil || len(recs) != 1 || recs[0].Value != "192.0.2.2" {
+					t.Fatalf("lookup %d = %v, %v; want the answering member's 192.0.2.2", i, recs, err)
+				}
+			}
+			if got := nbad.Load(); got != benchAfter {
+				t.Errorf("the failing member got %d queries, want %d before it is benched", got, benchAfter)
+			}
+		})
+	}
+}
+
 // With every server benched the list still dials them in turn, so a run
 // whose resolvers all throttle for a while is slowed, not stopped.
 func TestMultiDialerPicksWhenAllBenched(t *testing.T) {
@@ -151,6 +181,8 @@ func TestServerHealthRecord(t *testing.T) {
 		{"timeout", nil, timeoutErr{}, 1},
 		{"connection error", nil, errors.New("connection reset"), 1},
 		{"refused", header(rcodeRefused), nil, 1},
+		{"servfail", header(rcodeServFail), nil, 1},
+		{"nxdomain", header(3), nil, 0},
 		{"canceled lookup", nil, context.Canceled, 0},
 		{"end of stream", nil, io.EOF, 0},
 		{"short read", []byte{0, 1}, nil, 0},

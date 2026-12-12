@@ -71,10 +71,24 @@ func validTarget(name string) bool {
 // rawLookup sends one qtype query for name over resolver.Dial, asking again
 // over TCP when the UDP answer is truncated, and returns a NOERROR answer.
 // Any other RCODE comes back as the *net.DNSError Go's resolver would give.
+// With a -dns-server list, an answer with a failure RCODE is asked once
+// more, of another member, as Go's resolver does for the lookups it sends
+// itself (#566).
 func rawLookup(ctx context.Context, resolver *net.Resolver, name string, qname dnsmessage.Name, qtype dnsmessage.Type) (*dnsmessage.Message, error) {
-	msg, err := resolverExchange(ctx, resolver, "udp", qname, qtype)
-	if err == nil && msg.Truncated {
-		msg, err = resolverExchange(ctx, resolver, "tcp", qname, qtype)
+	exchange := func() (*dnsmessage.Message, error) {
+		msg, err := resolverExchange(ctx, resolver, "udp", qname, qtype)
+		if err == nil && msg.Truncated {
+			msg, err = resolverExchange(ctx, resolver, "tcp", qname, qtype)
+		}
+		return msg, err
+	}
+	msg, err := exchange()
+	if err == nil && msg.RCode != dnsmessage.RCodeSuccess && msg.RCode != dnsmessage.RCodeNameError && isList(resolver) {
+		// The Dial hook refuses the retry when no other member can take it;
+		// otherwise the retry's outcome is the lookup's, as in Go.
+		if again, err2 := exchange(); !errors.Is(err2, errAnswered) {
+			msg, err = again, err2
+		}
 	}
 	if err != nil {
 		return nil, dnsErrorFor(ctx, name, err)

@@ -7,6 +7,7 @@ import (
 	"net"
 	"sync"
 	"time"
+	"weak"
 )
 
 // Several trusted resolvers (#531). A -dns-server list spreads the trusted
@@ -20,7 +21,10 @@ const (
 )
 
 // serverHealth is one trusted server's recent record: a timeout, a dial
-// error or a REFUSED answer is a failure, any other answer a success.
+// error or a REFUSED or SERVFAIL answer is a failure, any other answer a
+// success. A forwarder whose upstream is down answers SERVFAIL to every
+// name, so it is benched like one that refuses (#566); a zone whose names
+// SERVFAIL everywhere only rotates the list's members through benches.
 type serverHealth struct {
 	mu    sync.Mutex
 	fails int
@@ -60,15 +64,19 @@ func (h *serverHealth) noteRead(msg []byte, err error) {
 		h.fail()
 	case err != nil && !errors.Is(err, io.EOF):
 		h.fail()
-	case len(msg) >= 4 && msg[3]&0x0f == rcodeRefused:
+	case len(msg) >= 4 && (msg[3]&0x0f == rcodeRefused || msg[3]&0x0f == rcodeServFail):
 		h.fail()
 	case len(msg) >= 4:
 		h.ok()
 	}
 }
 
-// rcodeRefused is RCODE 5, the usual sign of a server shedding load.
-const rcodeRefused = 5
+// rcodeRefused is RCODE 5, the usual sign of a server shedding load, and
+// rcodeServFail RCODE 2, a server that could not get an answer.
+const (
+	rcodeRefused  = 5
+	rcodeServFail = 2
+)
 
 // multiDialer dials the servers of a -dns-server list in turn, skipping a
 // benched one while another is not.
@@ -113,8 +121,29 @@ func (m *multiDialer) pick() int {
 	return start
 }
 
+// pickOther is pick for a retry of a query that avoid answered with a
+// failure: the next member in turn that is neither avoid nor benched, and
+// false when there is none (#566).
+func (m *multiDialer) pickOther(avoid int) (int, bool) {
+	m.mu.Lock()
+	start := m.turn
+	m.turn = (m.turn + 1) % len(m.members)
+	m.mu.Unlock()
+	now := time.Now()
+	for i := range m.members {
+		if j := (start + i) % len(m.members); j != avoid && !m.health[j].benched(now) {
+			return j, true
+		}
+	}
+	return -1, false
+}
+
 func (m *multiDialer) dial(ctx context.Context, network string) (net.Conn, error) {
-	i := m.pick()
+	return m.dialMember(ctx, network, m.pick())
+}
+
+// dialMember dials member i and records a failed dial against it.
+func (m *multiDialer) dialMember(ctx context.Context, network string, i int) (net.Conn, error) {
 	c, err := m.members[i].dial(ctx, network)
 	if err != nil {
 		if ctx.Err() == nil {
@@ -126,6 +155,19 @@ func (m *multiDialer) dial(ctx context.Context, network string) (net.Conn, error
 		return c, nil // a net.PacketConn must stay one; its pool reports
 	}
 	return &healthConn{Conn: c, h: m.health[i]}, nil
+}
+
+// isList reports whether r, from NewResolver, dials a -dns-server list.
+func isList(r *net.Resolver) bool {
+	if r == nil {
+		return false
+	}
+	v, ok := pooledDialers.Load(weak.Make(r))
+	if !ok {
+		return false
+	}
+	_, ok = v.(*multiDialer)
+	return ok
 }
 
 func (m *multiDialer) closeIdle() {
