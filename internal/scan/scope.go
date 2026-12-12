@@ -12,7 +12,7 @@ import (
 // which is how bug-bounty programs usually write out-of-scope hosts.
 type scope struct {
 	exact    map[string]struct{}
-	suffixes []string // "*.x" patterns, stored as "x"
+	suffixes map[string]struct{} // "*.x" patterns, stored as "x"
 }
 
 // normalizePattern puts a pattern in the form targets are scanned in:
@@ -40,11 +40,11 @@ func ValidateExcludes(patterns []string) error {
 }
 
 func newScope(patterns []string) *scope {
-	s := &scope{exact: make(map[string]struct{})}
+	s := &scope{exact: make(map[string]struct{}), suffixes: make(map[string]struct{})}
 	for _, p := range patterns {
 		n := normalizePattern(p)
 		if suffix, ok := strings.CutPrefix(n, "*."); ok {
-			s.suffixes = append(s.suffixes, suffix)
+			s.suffixes[suffix] = struct{}{}
 		} else if n != "" {
 			s.exact[n] = struct{}{}
 		}
@@ -70,18 +70,25 @@ func (s *scope) excluded(name string) bool {
 }
 
 // subtreeExcluded reports whether every name below parent is out of scope,
-// so expanding parent would only produce excluded candidates.
+// so expanding parent would only produce excluded candidates: a "*.x"
+// pattern has x equal to parent or to one of its suffixes after a dot. Those
+// are looked up one by one, so the cost is one lookup per label of parent
+// however many patterns there are, with no allocation (#579).
 func (s *scope) subtreeExcluded(parent string) bool {
-	if s == nil {
+	if s == nil || len(s.suffixes) == 0 {
 		return false
 	}
 	parent = strings.ToLower(parent)
-	for _, suffix := range s.suffixes {
-		if parent == suffix || strings.HasSuffix(parent, "."+suffix) {
+	for {
+		if _, ok := s.suffixes[parent]; ok {
 			return true
 		}
+		i := strings.IndexByte(parent, '.')
+		if i < 0 {
+			return false
+		}
+		parent = parent[i+1:]
 	}
-	return false
 }
 
 func parentOf(name string) string {

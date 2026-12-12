@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- `-exclude "*.x"` patterns are looked up by each name's own suffixes instead of checked one by one, so a long out-of-scope list no longer slows the scan: a simulated 1M-name scan with 1,000 such patterns takes 0.43 s instead of 38 s, and a name no longer allocates per pattern. `-diff`'s removal check, `-nsec3-collect` matches and PTR results share the speedup (#579).
+
 ### Fixed
 - An `-o`, `-stats`, `-sarif` or `-inconclusive` file that exists and is read-only is refused before the scan with "is read-only; make it writable or name another file", on every OS, instead of being replaced on Linux and macOS but failing after the whole scan on Windows, where the results were left in a read-only hidden temp file. `make build` writes `subenum.exe` on Windows, so `make lab-bench` and the run recipes can start it (#601).
 - An internationalized target, `-exclude` pattern or `subenum mcp -allow` entry with a capital `İ` or `ẞ` is mapped by IDNA in its original case, as a browser does, instead of being lowercased first: `İstanbul.com` scans `xn--istanbul-o0e.com` instead of `istanbul.com`, which is another domain and printed no note, and `ẞ` is mapped as the IDNA tables map it instead of by Go's case mapping (#588).

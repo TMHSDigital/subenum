@@ -2,6 +2,7 @@ package scan
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"sync"
 	"testing"
@@ -39,6 +40,83 @@ func TestScopeMatching(t *testing.T) {
 	}
 	if err := ValidateExcludes([]string{"*.ok.example.com", "bad pattern"}); err == nil || !strings.Contains(err.Error(), "bad pattern") {
 		t.Errorf("ValidateExcludes accepted an invalid pattern: %v", err)
+	}
+}
+
+// manyPatterns is n "*.x" patterns for other programs' hosts, none of them
+// under example.com, as a program with many targets lists out of scope.
+func manyPatterns(n int) []string {
+	out := make([]string, n)
+	for i := range out {
+		out[i] = fmt.Sprintf("*.svc%d.other-program%d.example-cdn.net", i, i%50)
+	}
+	return out
+}
+
+// TestScopeManyPatterns covers #579: with many "*.x" patterns a name is
+// matched by its own suffixes, with the same results as checking every
+// pattern, and without allocating.
+func TestScopeManyPatterns(t *testing.T) {
+	patterns := append(manyPatterns(1000), "*.dev.example.com", "*.Deep.A.B.example.com")
+	sc := newScope(patterns)
+	for name, want := range map[string]bool{
+		"api.dev.example.com":                        true,
+		"x.y.dev.example.com":                        true,
+		"dev.example.com":                            false,
+		"x.deep.a.b.example.com":                     true,
+		"X.DEEP.A.B.EXAMPLE.COM":                     true,
+		"deep.a.b.example.com":                       false,
+		"www.example.com":                            false,
+		"a.svc7.other-program7.example-cdn.net":      true,
+		"svc7.other-program7.example-cdn.net":        false,
+		"a.svc7.other-program8.example-cdn.net":      false,
+		"a.b.svc999.other-program49.example-cdn.net": true,
+	} {
+		if got := sc.excluded(name); got != want {
+			t.Errorf("excluded(%q) = %v, want %v", name, got, want)
+		}
+	}
+	if !sc.subtreeExcluded("dev.example.com") || sc.subtreeExcluded("example.com") || sc.subtreeExcluded("") {
+		t.Error("subtreeExcluded does not match the patterns")
+	}
+	if allocs := testing.AllocsPerRun(100, func() { sc.excluded("www.api.staging.example.com") }); allocs != 0 {
+		t.Errorf("excluded allocated %v times per name, want 0", allocs)
+	}
+}
+
+// BenchmarkExcluded measures one scope check, the dispatcher's per-candidate
+// cost under -exclude (#579).
+func BenchmarkExcluded(b *testing.B) {
+	for _, n := range []int{10, 100, 1000} {
+		b.Run(fmt.Sprint(n), func(b *testing.B) {
+			sc := newScope(manyPatterns(n))
+			b.ReportAllocs()
+			for b.Loop() {
+				sc.excluded("www.api.staging.example.com")
+			}
+		})
+	}
+}
+
+// BenchmarkRun1MExclude1000 is BenchmarkRun1M with 1000 "*.x" patterns that
+// match nothing under the target (#579).
+func BenchmarkRun1MExclude1000(b *testing.B) {
+	entries := makeEntries(1_000_000)
+	patterns := manyPatterns(1000)
+	for b.Loop() {
+		cfg := Config{
+			Domain:      "example.com",
+			Entries:     entries,
+			Concurrency: 50,
+			Timeout:     time.Second,
+			Simulate:    true,
+			Attempts:    1,
+			Exclude:     patterns,
+		}
+		events := make(chan Event, 64)
+		go Run(context.Background(), cfg, events)
+		for range events {
+		}
 	}
 }
 
