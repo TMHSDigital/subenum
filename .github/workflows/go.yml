@@ -13,7 +13,7 @@ on:
 # GoReleaser release notes; the release-snapshot job runs the new version on
 # that push, before any tag uses it.
 env:
-  GORELEASER_VERSION: v2.20.5
+  GORELEASER_VERSION: v2.20.6
 
 # Read-only by default; each job names the few permissions it needs.
 permissions:
@@ -152,13 +152,13 @@ jobs:
       if: matrix.go == 'stable'
       uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9
       with:
-        version: v2.15.0
+        version: v2.16.0
 
     # Fails on vulnerabilities reachable from this code, in dependencies or in
     # the Go standard library of the toolchain releases are built with.
     - name: Run govulncheck
       if: matrix.go == 'stable'
-      run: go run golang.org/x/vuln/cmd/govulncheck@v1.9.0 ./...
+      run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
 
   # The unit tests on macOS and Windows, whose binaries ship too: file
   # replacement, signals and paths differ there (#170). The race detector

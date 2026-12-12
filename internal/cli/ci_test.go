@@ -37,6 +37,52 @@ func workflowJob(t *testing.T, path, job string) string {
 	return strings.Join(out, "\n")
 }
 
+// TestToolPinsMoveTogether covers #599: the golangci-lint release CI lints
+// with is also what the devcontainer installs, make lint expects and
+// CONTRIBUTING.md names, and both govulncheck runs use one release, so a
+// hand bump (Dependabot is off) cannot leave one behind.
+func TestToolPinsMoveTogether(t *testing.T) {
+	read := func(path string) string {
+		t.Helper()
+		contents, err := os.ReadFile(path) //nolint:gosec // a repo file
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(contents)
+	}
+	goYML := read(filepath.Join(".github", "workflows", "go.yml"))
+	pin := func(text, prefix string) string {
+		t.Helper()
+		_, rest, ok := strings.Cut(text, prefix)
+		if !ok {
+			t.Fatalf("no %q", prefix)
+		}
+		end := strings.IndexAny(rest, " \r\n")
+		if end < 0 {
+			end = len(rest)
+		}
+		return rest[:end]
+	}
+	_, lintStep, ok := strings.Cut(goYML, "golangci-lint-action@")
+	if !ok {
+		t.Fatal("go.yml does not run golangci-lint-action")
+	}
+	lintVersion := pin(lintStep, "version: ")
+	for path, want := range map[string]string{
+		filepath.Join(".devcontainer", "devcontainer.json"): "golangci-lint@" + lintVersion + " ",
+		"Makefile":                               "GOLANGCI_LINT_VERSION := " + strings.TrimPrefix(lintVersion, "v"),
+		filepath.Join("docs", "CONTRIBUTING.md"): "golangci-lint@" + lintVersion + "\n",
+	} {
+		if !strings.Contains(strings.ReplaceAll(read(path), "\r\n", "\n"), want) {
+			t.Errorf("%s does not have %q, the golangci-lint go.yml runs", path, strings.TrimSpace(want))
+		}
+	}
+	vuln := pin(goYML, "govulncheck@")
+	if got := pin(read(filepath.Join(".github", "workflows", "vulncheck.yml")), "govulncheck@"); got != vuln {
+		t.Errorf("vulncheck.yml runs govulncheck@%s, go.yml govulncheck@%s", got, vuln)
+	}
+}
+
 // TestWorkflowsRetryAptGet covers #598: a mirror's momentary hiccup ("has no
 // installation candidate") failed a whole Go run, so every apt-get in CI goes
 // through apt-install.sh, which retries the update and the install together.

@@ -72,7 +72,7 @@ clean:
 # The golangci-lint release CI lints with (.github/workflows/go.yml; the
 # devcontainer installs the same). Another release can report more or fewer
 # findings, so a clean run here would not mean a clean run there.
-GOLANGCI_LINT_VERSION := 2.15.0
+GOLANGCI_LINT_VERSION := 2.16.0
 
 lint:
 	@golangci-lint version | grep -q "$(GOLANGCI_LINT_VERSION)" || \

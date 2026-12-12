@@ -63,7 +63,7 @@ make build
 # Run tests (go test -v ./..., without the race detector; see Testing Requirements)
 make test
 
-# Run linter (CI uses golangci-lint v2.15.0; see below)
+# Run linter (CI uses golangci-lint v2.16.0; see below)
 make lint
 
 # Tidy modules: runs go mod tidy; then confirm the go directive is still go 1.26.0
@@ -107,9 +107,9 @@ make docker-run DOMAIN=yourdomain.com
    ```
    The race detector needs cgo and a C toolchain. If you have none, run `make test` locally; CI still runs the suite with `-race`.
 
-   CI lints with golangci-lint **v2.15.0**, and another v2 release can report more or fewer findings. Outside the devcontainer, install that one, and `make lint` warns when it finds another:
+   CI lints with golangci-lint **v2.16.0**, and another v2 release can report more or fewer findings. Outside the devcontainer, install that one, and `make lint` warns when it finds another:
    ```bash
-   go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0
+   go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.16.0
    ```
 
 4. **Commit your changes** with a clear message describing the change

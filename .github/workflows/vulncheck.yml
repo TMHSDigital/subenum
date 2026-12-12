@@ -43,7 +43,7 @@ jobs:
     - name: Run govulncheck
       env:
         GOTOOLCHAIN: local
-      run: go run golang.org/x/vuln/cmd/govulncheck@v1.9.0 ./...
+      run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
 
   # With Dependabot off, nothing else says when a pin fell behind (#485):
   # this lists the SHA-pinned actions, the digest-pinned images and the
