@@ -1115,6 +1115,7 @@ func (m *Model) summaryTarget(final scan.Event) output.TargetSummary {
 	m.scanView.ptrp.summarize(&t, m.scanView.aborted, m.scanView.errText)
 	t.PTRFound = m.foundBy[candidates.PTR]
 	t.RecordsFound = m.foundBy[candidates.Records]
+	report.Inputs(&t) // a failed source lowers the verdict (#563)
 	return t
 }
 

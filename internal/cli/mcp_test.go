@@ -620,6 +620,14 @@ func TestMCPVerdictMatchesReport(t *testing.T) {
 			t.Errorf("%s: reason %q names a setting the agent does not know", tc.name, reason)
 		}
 	}
+	// #563: a failed source lowers the agent's verdict as it does the
+	// report's, to unreliable when nothing was left to test.
+	if got, reason := mcpVerdict(subenum.Stats{NXDomain: 10, SourcesFailed: []string{"ct"}}, "", false); got != subenum.VerdictDegraded || !strings.Contains(reason, "ct") {
+		t.Errorf("failed source: MCP verdict %s (%s), want degraded naming ct", got, reason)
+	}
+	if got, _ := mcpVerdict(subenum.Stats{SourcesFailed: []string{"ct"}}, "", false); got != subenum.VerdictUnreliable {
+		t.Errorf("failed source, nothing tested: MCP verdict %s, want unreliable", got)
+	}
 }
 
 // TestMCPReportSchemaCoversTheReport is #270's drift guard: every JSON field

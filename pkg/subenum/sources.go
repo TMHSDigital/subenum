@@ -72,10 +72,10 @@ func sourceLabel(src Source, i int) string {
 // sourceNames asks every source for domain's names at once (#271) and
 // returns what each gave, in the order of sources, for the candidate set
 // the command line builds too, which knows who proposed each name (#273).
-// A failed source is reported as a NoticeSource event. ZoneTransfer skips
-// the name servers excluded rules out of scope (#372), and NSECWalk the
-// names too (#437).
-func sourceNames(ctx context.Context, out chan<- Event, sources []Source, domain string, excluded func(string) bool) []candidates.Proposal {
+// A failed source is reported as a NoticeSource event, and named in failed
+// for Stats.SourcesFailed (#563). ZoneTransfer skips the name servers
+// excluded rules out of scope (#372), and NSECWalk the names too (#437).
+func sourceNames(ctx context.Context, out chan<- Event, sources []Source, domain string, excluded func(string) bool) (proposals []candidates.Proposal, failed []string) {
 	// The command line's fan-out (#355), over the caller's sources.
 	answers := passive.Gather(len(sources), func(i int) ([]string, error) {
 		if sources[i] == nil {
@@ -89,7 +89,6 @@ func sourceNames(ctx context.Context, out chan<- Event, sources []Source, domain
 		}
 		return sources[i].Names(ctx, domain)
 	})
-	var proposals []candidates.Proposal
 	for i, a := range answers {
 		switch {
 		case a.Truncated != "":
@@ -99,9 +98,10 @@ func sourceNames(ctx context.Context, out chan<- Event, sources []Source, domain
 		case !a.Fetched:
 			forward(ctx, out, Event{Kind: KindNotice, Notice: NoticeSource,
 				Message: fmt.Sprintf("Sources[%d]: %s; scanning without its names", i, a.Err)})
+			failed = append(failed, sourceLabel(sources[i], i))
 			continue
 		}
 		proposals = append(proposals, candidates.Proposal{Source: sourceLabel(sources[i], i), Names: a.Names})
 	}
-	return proposals
+	return proposals, failed
 }

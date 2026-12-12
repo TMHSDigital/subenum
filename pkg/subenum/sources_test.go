@@ -138,6 +138,44 @@ func TestSourcesWithoutWords(t *testing.T) {
 	}
 }
 
+// TestFailedSourceLowersVerdict covers #563: a failed source is in
+// Stats.SourcesFailed and makes the verdict degraded next to Words, and
+// with no Words and every source failed, Scan returns an error and the
+// verdict is unreliable instead of "complete" over zero lookups.
+func TestFailedSourceLowersVerdict(t *testing.T) {
+	srv := dnstest.Start(t, func(q dnstest.Query) dnstest.Reply {
+		if q.Name == "example.test" && q.Type == dnsmessage.TypeA {
+			return dnstest.Reply{A: []string{"192.0.2.10"}}
+		}
+		return dnstest.NXDomain
+	})
+	cfg := subenum.Config{Domain: "example.test", Words: []string{"www"}, Resolver: srv.Addr, Types: []string{"A"},
+		Timeout: 10 * time.Second, Attempts: 2,
+		Sources: []subenum.Source{namedSource{"inventory", []string{"cmdb"}}, failingSource{}}}
+	_, stats, err := subenum.Scan(context.Background(), cfg)
+	if err != nil {
+		t.Fatalf("one source of two failed next to Words: %v, want no error", err)
+	}
+	if !reflect.DeepEqual(stats.SourcesFailed, []string{"Sources[1]"}) {
+		t.Errorf("SourcesFailed = %q, want the failing source", stats.SourcesFailed)
+	}
+	if v, reason := stats.Verdict(false); v != subenum.VerdictDegraded || !strings.Contains(reason, "Sources[1]") {
+		t.Errorf("verdict %s (%s), want degraded naming Sources[1]", v, reason)
+	}
+
+	cfg.Words, cfg.Sources = []string{}, []subenum.Source{failingSource{}}
+	results, stats, err := subenum.Scan(context.Background(), cfg)
+	if err == nil || !strings.Contains(err.Error(), "every source failed") {
+		t.Errorf("no Words and every source failed: err %v, want an error saying so", err)
+	}
+	if len(results) != 0 || stats.Total() != 0 {
+		t.Errorf("got %d results over %d lookups, want none", len(results), stats.Total())
+	}
+	if v, _ := stats.Verdict(false); v != subenum.VerdictUnreliable {
+		t.Errorf("verdict %s, want unreliable", v)
+	}
+}
+
 // rendezvousSource answers only once every source sharing its WaitGroup has
 // been asked, so sources asked one after another would wait forever.
 type rendezvousSource struct {

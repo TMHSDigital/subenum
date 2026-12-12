@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -68,6 +69,83 @@ func TestE2ECertificateTransparency(t *testing.T) {
 	if s.Targets[0].CTError == "" {
 		t.Error("CT down: the report has no ct_error")
 	}
+	// #563: the names CT would have given were never tested.
+	if s.Verdict != "degraded" || !strings.Contains(s.Reason, "Certificate Transparency lookup failed") {
+		t.Errorf("CT down: verdict %s (%s), want degraded naming the CT lookup", s.Verdict, s.Reason)
+	}
+}
+
+// TestE2ENoWordlistSourceFailed covers #563: with -no-wordlist, a target
+// whose only source failed had nothing to test. It is unreliable, not
+// "complete, all 0 lookups got a definitive answer", and the action does
+// not save such a run as its baseline.
+func TestE2ENoWordlistSourceFailed(t *testing.T) {
+	t.Parallel()
+	srv := dnstest.Start(t, func(dnstest.Query) dnstest.Reply { return dnstest.NXDomain })
+	ctDown := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusServiceUnavailable)
+	}))
+	defer ctDown.Close()
+	stats := filepath.Join(t.TempDir(), "run.json")
+	runCLIWith(t, runArgs{sourceURLs: map[string]string{"ct": ctDown.URL + "/"},
+		args: append(localArgs("-silent", "-ct", "-no-wordlist", "-dns-server", srv.Addr, "-type", "A", "-progress=false", "-stats", stats), "example.com")})
+	data, err := os.ReadFile(stats)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var s output.Summary
+	if err := json.Unmarshal(data, &s); err != nil {
+		t.Fatal(err)
+	}
+	if s.Verdict != "unreliable" || !strings.Contains(s.Reason, "no candidates to test: Certificate Transparency lookup failed") {
+		t.Errorf("verdict %s (%s), want unreliable: no candidates, CT failed", s.Verdict, s.Reason)
+	}
+	if uploads, ok := actionSavesBaseline(t, s.Verdict); ok && uploads {
+		t.Error("the action saves an unreliable run as its baseline")
+	}
+	if uploads, ok := actionSavesBaseline(t, "complete"); ok && !uploads {
+		t.Error("the action does not save a complete run as its baseline")
+	}
+}
+
+// actionSavesBaseline runs the action's step that picks what the baseline
+// artifact carries, for a run with verdict, and reports whether it uploads
+// the results. ok is false when there is no bash to run it with.
+func actionSavesBaseline(t *testing.T, verdict string) (uploads, ok bool) {
+	t.Helper()
+	bash, err := exec.LookPath("bash")
+	if err != nil {
+		return false, false
+	}
+	data, err := os.ReadFile("action.yml") // the tests run from the module root (TestMain)
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(data)
+	start := strings.Index(text, `carry="$RUNNER_TEMP/subenum-carry"`)
+	end := strings.Index(text, "# 0 = ok, 4 = changes found")
+	if start < 0 || end < start {
+		t.Fatal("action.yml has no baseline carry block")
+	}
+	dir := t.TempDir()
+	out := filepath.Join(dir, "out")
+	if err := os.MkdirAll(out, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(out, "results.jsonl"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ghOutput := filepath.Join(dir, "github_output")
+	cmd := exec.CommandContext(t.Context(), bash, "-s")
+	cmd.Stdin = strings.NewReader(text[start:end])
+	slash := filepath.ToSlash
+	cmd.Env = append(os.Environ(), "RUNNER_TEMP="+slash(dir), "GITHUB_OUTPUT="+slash(ghOutput), "BASELINE=subenum-baseline",
+		"PREVIOUS=", "verdict="+verdict, "out="+slash(out), "base="+slash(filepath.Join(dir, "base")), "resumed=false", "key=k")
+	if msg, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("carry block: %v\n%s", err, msg)
+	}
+	got, _ := os.ReadFile(ghOutput)
+	return strings.Contains(string(got), "upload=true"), true
 }
 
 // TestE2EPassiveSources covers #193: -sources asks each source once, merges

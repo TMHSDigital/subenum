@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- A passive source that fails (`-ct`, `-sources`), or a zone transfer that cannot be attempted, makes the target's verdict at least `degraded`, naming it, instead of `complete`; a `-no-wordlist` target left with nothing to test is `unreliable` instead of "all 0 lookups got a definitive answer", so the GitHub Action no longer saves such a run as its baseline. The library has `Stats.SourcesFailed`, which `Stats.Verdict` and `subenum mcp` read, and `Scan` returns an error when `Words` is empty and every source failed (#563).
+
 ## [0.16.1] - 2026-12-12
 
 ### Added

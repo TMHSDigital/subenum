@@ -61,6 +61,7 @@ func targetSummary(domain string, status report.Status, res targetResult) output
 		}
 		t.NSEC3 = n
 	}
+	report.Inputs(&t)
 	return t
 }
 

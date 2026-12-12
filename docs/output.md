@@ -102,7 +102,7 @@ Text output is one name per line. `-show-records` appends the records as ` TYPE=
 | `retried`, `recovered` | integer | when set | `-retry-inconclusive`: names looked up again, and those that then answered. |
 | `rate_backoffs`, `final_rate` | integer | when set | `-auto-rate`: times it halved the rate, and the rate it ended at. |
 | `permutation` | object | `-permute` ran | `seeds`, `candidates`, `found`, and when set `processed`, `queries_sent`, `verdict`. |
-| `sources` | array | `-ct`, `-sources` | Per source: `name` (`ct`, `wayback`, `certspotter`, `otx`), `names` added, `found`, and when set `error`, `truncated`. |
+| `sources` | array | `-ct`, `-sources` | Per source: `name` (`ct`, `wayback`, `certspotter`, `otx`), `names` added, `found`, and when set `error`, `truncated`. A source with an `error` makes the target's verdict at least `degraded`, and `unreliable` when it left nothing to test (`-no-wordlist`); so does an `axfr_error`. |
 | `ct_names`, `ct_error` | integer, string | when set | Repeat the `ct` entry of `sources`. |
 | `axfr_allowed`, `axfr_names`, `axfr_error`, `axfr_found` | array, integer, string, integer | when set | `-axfr`: servers that allowed a transfer, names it added, why none could be tried, results it proposed. |
 | `nsec_names`, `nsec_found`, `nsec_stop` | integer, integer, string | when set | `-nsec-walk`: names the walk listed, results it proposed, and why it stopped before the end of the chain or did not run. |

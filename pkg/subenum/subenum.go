@@ -333,6 +333,12 @@ type Stats struct {
 	PTRFailed     int64
 	PTRExpired    bool
 
+	// SourcesFailed names the Config.Sources whose lookup failed, the way
+	// Result.Sources names them; the scan went on without their names. A
+	// failed source makes Verdict at least degraded, and unreliable when
+	// no candidate was left to test (#563).
+	SourcesFailed []string
+
 	PoolHits    int64 // names a ResolverPool member reported
 	Confirmed   int64 // of those, the ones Resolver confirmed
 	Unconfirmed int64 // of those, the ones Resolver said do not exist
@@ -596,12 +602,13 @@ func run(ctx context.Context, cfg Config, h libhook.Hooks) (<-chan Event, error)
 		// query, so its sources are not asked either (#372).
 		inScope := !scan.TargetOutOfScope(cfg.Exclude, internal.Domain)
 		sources := len(cfg.Sources) > 0 && !cfg.Simulate
+		var sourcesFailed []string // Stats.SourcesFailed (#563)
 		if (sources || cfg.ServiceNames) && inScope {
 			// Joined by the command line's code: each source's names in
 			// the order of Sources, then the service names (#419, #472).
 			plan := candidates.Plan{ServiceNames: cfg.ServiceNames}
 			if sources {
-				plan.Sources = sourceNames(ctx, out, cfg.Sources, internal.Domain, scan.Excluder(cfg.Exclude))
+				plan.Sources, sourcesFailed = sourceNames(ctx, out, cfg.Sources, internal.Domain, scan.Excluder(cfg.Exclude))
 			}
 			cands, _ = candidates.Assemble(internal.Domain, internal.Entries, nil, plan)
 			// The names stay apart from Words: no copy of the list (#365).
@@ -647,6 +654,7 @@ func run(ctx context.Context, cfg Config, h libhook.Hooks) (<-chan Event, error)
 			last.Stats.PTRAddresses, last.Stats.PTRCandidates, last.Stats.PTRFailed = pass.addresses, pass.candidates, pass.failed
 			last.Stats.PTRExpired = pass.expired
 		}
+		last.Stats.SourcesFailed = sourcesFailed
 		forward(ctx, out, last)
 	}()
 	return out, nil
@@ -709,8 +717,9 @@ func forward(ctx context.Context, out chan<- Event, ev Event) {
 //
 // An error means the results are incomplete or absent: the context was
 // cancelled, the domain is a wildcard zone and Force is not set, the resolver
-// failed its preflight check, or too many lookups were failing and the
-// reliability guard stopped the scan. The results and Stats gathered up to
+// failed its preflight check, too many lookups were failing and the
+// reliability guard stopped the scan, or Words gave no candidates and every
+// one of Sources failed, so nothing was tested (#563). The results and Stats gathered up to
 // that point come back alongside it, so a partial scan can still be reported.
 func Scan(ctx context.Context, cfg Config) ([]Result, Stats, error) {
 	events, err := Run(ctx, cfg)
@@ -747,6 +756,9 @@ func Scan(ctx context.Context, cfg Config) ([]Result, Stats, error) {
 		return results, stats, fmt.Errorf("subenum: scanning %s: %s", cfg.Domain, failure)
 	case stats.Aborted:
 		return results, stats, fmt.Errorf("subenum: scanning %s: stopped early, too many lookups were failing", cfg.Domain)
+	case len(stats.SourcesFailed) > 0 && len(stats.SourcesFailed) == len(cfg.Sources) && stats.Total() == 0:
+		// Words was empty and no source gave a name to test (#563).
+		return results, stats, fmt.Errorf("subenum: scanning %s: no candidates to test: every source failed (%s)", cfg.Domain, strings.Join(stats.SourcesFailed, ", "))
 	}
 	return results, stats, nil
 }
@@ -1025,6 +1037,15 @@ func (s Stats) Verdict(interrupted bool) (verdict, reason string) {
 	}
 	if s.PTRExpired && scan.VerdictRank(v) < scan.VerdictRank(scan.VerdictDegraded) {
 		return scan.VerdictDegraded, "PTR pass: MaxDuration ran out before every address was looked up"
+	}
+	if len(s.SourcesFailed) > 0 {
+		failed := "Sources failed: " + strings.Join(s.SourcesFailed, ", ")
+		switch {
+		case s.Total() == 0 && s.Excluded == 0 && s.Skipped == 0 && scan.VerdictRank(v) < scan.VerdictRank(scan.VerdictUnreliable):
+			return scan.VerdictUnreliable, "no candidates to test; " + failed
+		case scan.VerdictRank(v) < scan.VerdictRank(scan.VerdictDegraded):
+			return scan.VerdictDegraded, failed
+		}
 	}
 	return v, scan.Render(r, scan.FieldName)
 }
