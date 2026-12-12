@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/TMHSDigital/subenum/internal/dns"
+	"github.com/TMHSDigital/subenum/internal/lineio"
 )
 
 // Baseline is a results file read back: its names, and the records behind
@@ -103,7 +104,9 @@ func Parse(data []byte) (Baseline, error) {
 			}
 		}
 	}
-	text := strings.TrimPrefix(string(data), string(rune(0xFEFF)))
+	// A UTF-16 file, as Windows PowerShell 5.1's > writes, would otherwise
+	// give no names at all, so every name would read as added (#586).
+	text := strings.TrimPrefix(string(lineio.DecodeBytes(data)), string(rune(0xFEFF)))
 	trimmed := strings.TrimSpace(text)
 
 	type result struct {

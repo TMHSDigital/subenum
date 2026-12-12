@@ -10,6 +10,8 @@ import (
 	"math"
 	"os"
 	"strings"
+
+	"github.com/TMHSDigital/subenum/internal/lineio"
 )
 
 // ValidLabel reports whether label is one a scan can query: 1 to 63 bytes of
@@ -122,7 +124,9 @@ func ReadLinesFrom(r io.Reader) ([]string, error) {
 
 // EachLine calls fn with each line of r, as ReadLinesFrom would return it.
 func EachLine(r io.Reader, fn func(string)) error {
-	br := bufio.NewReaderSize(r, 64<<10)
+	// A UTF-16 file, as Windows PowerShell 5.1's > writes, is decoded
+	// rather than read as NUL-laden bytes (#586).
+	br := bufio.NewReaderSize(lineio.DecodeReader(r), 64<<10)
 	first := true
 	for {
 		chunk, isPrefix, err := br.ReadLine()

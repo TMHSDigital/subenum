@@ -48,7 +48,7 @@ Every package under `internal/` and `pkg/`, summarized from its `// Package` com
 | `internal/libhook` | Lets `subenum mcp` run a `pkg/subenum` scan with engine settings the library's `Config` does not expose, and ask for its permute pass; `pkg/subenum` registers its scan in an `init` |
 | `internal/passes` | What follows a scan's main pass, shared by the CLI, the TUI, `pkg/subenum` and the MCP server: the remaining budget, the flat config of a later pass, the permutation candidates, and the pass notices |
 | `internal/dnssecwire` | The NSEC and NSEC3 wire formats the scanner and the lab server share: type numbers, canonical name order, uncompressed names, NSEC3 parameters and hashing |
-| `internal/lineio` | Reads lines of untrusted input with a length limit (MCP messages, the Wayback answer) |
+| `internal/lineio` | Reads lines of untrusted input with a length limit (MCP messages, the Wayback answer); decodes UTF-16 text files (#586) |
 | `internal/sysdns` | Finds the operating system's resolver for `-dns-server system` |
 | `internal/dnsserver` | Scriptable local DNS server backing lab mode and the hermetic tests |
 | `internal/dnstest` | Runs `internal/dnsserver` for tests: stopped on cleanup, listen failures fail or skip the test |

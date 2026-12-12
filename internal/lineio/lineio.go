@@ -1,5 +1,6 @@
 // Package lineio reads lines of untrusted input with a length limit, for
-// the MCP server's messages and the Wayback Machine's answer (#521).
+// the MCP server's messages and the Wayback Machine's answer (#521), and
+// decodes UTF-16 text files, as Windows PowerShell 5.1 writes them (#586).
 package lineio
 
 import (

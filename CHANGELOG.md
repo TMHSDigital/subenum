@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- Text files saved as UTF-16 with a byte order mark, as Windows PowerShell 5.1's `>` and `Out-File` write them, are decoded: a `-diff`, `subenum diff` or `-seeds` baseline no longer reads as empty, which reported every name as added and exited 4, and a wordlist, `-hosts`, `-dL`, `-r` or `-exclude-file` list no longer fails with "has no valid entries" (#586).
 - A config-file or `SUBENUM_*` default gives way to a command-line flag it conflicts with, with a note naming it, instead of refusing the run with an error about flags that were never typed: a standing `dL` to a `<domain>` argument, `hosts` to `-w`, `-recursive` or `-no-wordlist`, `recursive` to `-hosts`, and `no-wordlist` to `-w` or `-hosts`. A config file that gives a setting twice is an error instead of keeping the last value, and `-print-config` and `-v` name a `SUBENUM_` variable that matches no setting, such as `SUBENUM_DNSSERVER`, with a "did you mean" hint (#600).
 - A config file that starts with a UTF-8 byte order mark, as Windows PowerShell 5.1's `Set-Content -Encoding utf8` and some editors write, loads instead of failing every scan with "invalid character 'ï' looking for beginning of value" (#585).
 - A command-line `-exclude` adds to the config file's `exclude` and to `SUBENUM_EXCLUDE` instead of replacing them, and every `-exclude` given applies, so a one-off exclusion no longer brings the standing out-of-scope names back into scope, where they were queried and expanded (#584).

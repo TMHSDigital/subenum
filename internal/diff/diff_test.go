@@ -44,3 +44,25 @@ func TestName(t *testing.T) {
 		t.Fatalf("Name = %q", got)
 	}
 }
+
+// TestParseUTF16 covers #586: a results file saved as UTF-16LE by Windows
+// PowerShell 5.1's > gives its names instead of an empty baseline, in which
+// every name would read as added.
+func TestParseUTF16(t *testing.T) {
+	for _, text := range []string{
+		"www.example.com\r\nmail.example.com\r\n",
+		"{\"subdomain\":\"www.example.com\"}\r\n{\"subdomain\":\"mail.example.com\"}\r\n",
+	} {
+		data := []byte{0xFF, 0xFE}
+		for _, c := range text {
+			data = append(data, byte(c), 0)
+		}
+		b, err := Parse(data)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := b.Names["www.example.com"]; !ok || len(b.Names) != 2 {
+			t.Errorf("%q as UTF-16: names %v", text, b.Names)
+		}
+	}
+}

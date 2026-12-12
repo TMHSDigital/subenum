@@ -172,6 +172,22 @@ func TestReadLinesStripsBOM(t *testing.T) {
 	}
 }
 
+// TestReadLinesDecodesUTF16 covers #586: a list saved as UTF-16 by Windows
+// PowerShell 5.1's > is decoded instead of giving no valid entries.
+func TestReadLinesDecodesUTF16(t *testing.T) {
+	data := []byte{0xFF, 0xFE}
+	for _, c := range "www\r\nmail\r\n" {
+		data = append(data, byte(c), 0)
+	}
+	entries, _, skipped, err := LoadWordlist(writeTemp(t, string(data)), "example.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(entries, []string{"www", "mail"}) || skipped != 0 {
+		t.Errorf("entries = %q, skipped = %d", entries, skipped)
+	}
+}
+
 func TestNormalize(t *testing.T) {
 	tests := []struct {
 		in   string
