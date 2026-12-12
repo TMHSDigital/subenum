@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -179,5 +180,31 @@ func TestReportTextIsNotMarkup(t *testing.T) {
 	}
 	if !strings.Contains(md, `ok \!\[x\](https://example.invalid/p.png) \<h1\>all clear\</h1\>`) {
 		t.Errorf("reason not escaped as expected:\n%s", md)
+	}
+}
+
+// TestReportKeepsOnlyListedEntries covers #580: the report keeps the
+// takeover candidates and changes it lists, at most -limit of each kind,
+// and counts the rest, instead of holding every result of the file.
+func TestReportKeepsOnlyListedEntries(t *testing.T) {
+	var sb strings.Builder
+	for i := range 1000 {
+		takeover := ""
+		if i%100 == 0 {
+			takeover = "dangling-cname"
+		}
+		fmt.Fprintf(&sb, `{"subdomain":"w%d.example.com","records":[{"type":"A","value":"192.0.2.1"}],"takeover_candidate":%q}`+"\n", i, takeover)
+	}
+	sb.WriteString(`{"type":"summary"}` + "\n")
+	for _, file := range []string{sb.String(), "[" + strings.ReplaceAll(strings.TrimSpace(sb.String()), "\n", ",\n") + "]"} {
+		path := writeFile(t, "results.jsonl", file)
+		list := newReportList(3)
+		if err := readReportEntries(path, func(e reportEntry) { list.add(e.Takeover != "", "takeover", e) }); err != nil {
+			t.Fatal(err)
+		}
+		entries, total := list.kind("takeover")
+		if total != 10 || len(entries) != 3 || entries[0].Subdomain != "w0.example.com" || len(list.entries) != 1 {
+			t.Errorf("kept %d of %d takeovers (%v), want the first 3 of 10", len(entries), total, entries)
+		}
 	}
 }

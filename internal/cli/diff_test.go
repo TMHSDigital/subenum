@@ -3,6 +3,8 @@ package cli
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -88,7 +90,7 @@ func TestLoadBaselineRecords(t *testing.T) {
 		{"csv", "subdomain,type,value\nwww.example.com,A,192.0.2.1\n", true},
 		{"text", "www.example.com\n", false},
 	} {
-		b, err := loadBaseline(writeFile(t, c.name, c.content))
+		b, err := loadBaseline(writeFile(t, c.name, c.content), true)
 		if err != nil {
 			t.Fatalf("%s: %v", c.name, err)
 		}
@@ -98,5 +100,36 @@ func TestLoadBaselineRecords(t *testing.T) {
 		if c.hasRecords && (len(b.records["www.example.com"]) != 1 || b.records["www.example.com"][0].Value != "192.0.2.1") {
 			t.Errorf("%s: records %v", c.name, b.records)
 		}
+	}
+}
+
+// TestMissingNamesUnderTargets covers #580: a previous name the run did not
+// find is a removal candidate when a target is the name or one of its
+// suffixes after a dot, looked up in a set of the -dL targets, as matching
+// each target in turn did.
+func TestMissingNamesUnderTargets(t *testing.T) {
+	d := &differ{previous: map[string]struct{}{}, current: map[string]struct{}{"found.a.test": {}}}
+	for _, name := range []string{"a.test", "found.a.test", "x.a.test", "y.x.b.c.test", "b.c.test", "c.test", "xa.test", "dropped.test", "vpn.a.test"} {
+		d.previous[name] = struct{}{}
+	}
+	got := d.missingNames([]string{"a.test", "b.c.test", "z.test"}, []string{"vpn.a.test"})
+	if want := []string{"a.test", "b.c.test", "x.a.test", "y.x.b.c.test"}; !slices.Equal(got, want) {
+		t.Errorf("missingNames = %v, want %v", got, want)
+	}
+}
+
+// BenchmarkMissingNames is -diff's removal check under -dL with 5000
+// targets and 20k missing names under none of them (#580).
+func BenchmarkMissingNames(b *testing.B) {
+	targets := make([]string, 5000)
+	for i := range targets {
+		targets[i] = fmt.Sprintf("t%d.other.test", i)
+	}
+	d := &differ{previous: map[string]struct{}{}, current: map[string]struct{}{}}
+	for i := range 20_000 {
+		d.previous[fmt.Sprintf("w%d.gone%d.example.com", i, i%100)] = struct{}{}
+	}
+	for b.Loop() {
+		d.missingNames(targets, nil)
 	}
 }

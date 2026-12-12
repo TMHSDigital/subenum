@@ -565,7 +565,7 @@ func (s *session) loadInputs() bool {
 	}
 
 	if f.diff != "" {
-		previous, err := loadBaseline(f.diff)
+		previous, err := loadBaseline(f.diff, f.diffRecords)
 		if err != nil {
 			out.Error("reading -diff file: %v", err)
 			return false

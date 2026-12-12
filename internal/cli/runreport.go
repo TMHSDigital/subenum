@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bufio"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -61,14 +62,18 @@ func runReport(args []string, stdout, stderr io.Writer) int {
 		}
 		return fail("reading -stats file %s: %v", *statsPath, err)
 	}
-	var results, changes []reportEntry
+	// Only the entries a list shows are kept, so the report's memory does
+	// not grow with the run's results (#580).
+	var results, changes *reportList
 	if *resultsPath != "" {
-		if results, err = readReportEntries(*resultsPath); err != nil {
+		results = newReportList(*limit)
+		if err = readReportEntries(*resultsPath, func(e reportEntry) { results.add(e.Takeover != "", "takeover", e) }); err != nil {
 			return fail("reading -results file: %v", err)
 		}
 	}
 	if *changesPath != "" {
-		if changes, err = readReportEntries(*changesPath); err != nil {
+		changes = newReportList(*limit)
+		if err = readReportEntries(*changesPath, func(e reportEntry) { changes.add(e.Change != "", e.Change, e) }); err != nil {
 			return fail("reading -changes file: %v", err)
 		}
 	}
@@ -88,48 +93,122 @@ type reportEntry struct {
 	PreviousRecords []dns.Record `json:"previous_records"`
 }
 
-// readReportEntries reads a JSONL (or JSON array) results file, leaving out
-// its summary line.
-func readReportEntries(path string) ([]reportEntry, error) {
+// reportList is what a report lists from a results or changes file: the
+// first limit entries of each kind and how many there are of each, so a
+// file of a million results is not held to list fifty (#580).
+type reportList struct {
+	limit   int
+	entries map[string][]reportEntry
+	counts  map[string]int
+}
+
+func newReportList(limit int) *reportList {
+	return &reportList{limit: limit, entries: map[string][]reportEntry{}, counts: map[string]int{}}
+}
+
+// add counts e under kind when keep is set, and keeps it while the kind has
+// fewer than limit entries.
+func (l *reportList) add(keep bool, kind string, e reportEntry) {
+	if !keep {
+		return
+	}
+	l.counts[kind]++
+	if len(l.entries[kind]) < l.limit {
+		l.entries[kind] = append(l.entries[kind], e)
+	}
+}
+
+// kind returns the entries kept of kind and how many the file had; a nil
+// list has none.
+func (l *reportList) kind(kind string) ([]reportEntry, int) {
+	if l == nil {
+		return nil, 0
+	}
+	return l.entries[kind], l.counts[kind]
+}
+
+// readReportEntries reads a JSONL (or JSON array) results file and passes
+// each entry but the summary line to add, one at a time: a JSON array is
+// decoded element by element, not as a whole (#580).
+func readReportEntries(path string, add func(reportEntry)) error {
 	f, err := os.Open(path)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	defer func() { _ = f.Close() }()
-	dec := json.NewDecoder(f)
-	var out []reportEntry
+	br := bufio.NewReader(f)
+	dec := json.NewDecoder(br)
+	wrap := func(err error) error { return fmt.Errorf("%s: %w", path, err) }
+	decode := func() error {
+		var e reportEntry
+		if err := dec.Decode(&e); err != nil {
+			return wrap(err)
+		}
+		if e.Type != "summary" {
+			add(e)
+		}
+		return nil
+	}
 	for {
-		var raw json.RawMessage
-		if err := dec.Decode(&raw); errors.Is(err, io.EOF) {
-			return out, nil
+		c, err := nextJSONByte(dec, br)
+		if errors.Is(err, io.EOF) {
+			return nil
 		} else if err != nil {
-			return nil, fmt.Errorf("%s: %w", path, err)
+			return wrap(err)
 		}
-		var batch []reportEntry
-		if strings.HasPrefix(strings.TrimSpace(string(raw)), "[") {
-			if err := json.Unmarshal(raw, &batch); err != nil {
-				return nil, fmt.Errorf("%s: %w", path, err)
+		if c != '[' {
+			if err := decode(); err != nil {
+				return err
 			}
-		} else {
-			var e reportEntry
-			if err := json.Unmarshal(raw, &e); err != nil {
-				return nil, fmt.Errorf("%s: %w", path, err)
-			}
-			batch = []reportEntry{e}
+			continue
 		}
-		for _, e := range batch {
-			if e.Type != "summary" {
-				out = append(out, e)
+		if _, err := dec.Token(); err != nil {
+			return wrap(err)
+		}
+		for dec.More() {
+			if err := decode(); err != nil {
+				return err
 			}
+		}
+		if _, err := dec.Token(); err != nil {
+			return wrap(err)
 		}
 	}
 }
+
+// nextJSONByte returns the first byte of dec's next value without reading
+// it: from what dec has buffered, or else from br, dec's source, whose
+// leading white space it drops (dec would skip it too).
+func nextJSONByte(dec *json.Decoder, br *bufio.Reader) (byte, error) {
+	if buffered, ok := dec.Buffered().(io.ByteReader); ok {
+		for {
+			c, err := buffered.ReadByte()
+			if err != nil {
+				break
+			}
+			if !isJSONSpace(c) {
+				return c, nil
+			}
+		}
+	}
+	for {
+		c, err := br.ReadByte()
+		if err != nil {
+			return 0, err
+		}
+		if !isJSONSpace(c) {
+			return c, br.UnreadByte()
+		}
+	}
+}
+
+func isJSONSpace(c byte) bool { return c == ' ' || c == '\t' || c == '\n' || c == '\r' }
 
 // markdownReport renders the summary: the verdict and its reason, a table
 // of the targets, the takeover candidates, and with -diff the changes. Each
 // list shows at most limit entries and counts the rest. withChanges says a
 // changes file was given; without one a -diff run's counts are still shown.
-func markdownReport(s output.Summary, results, changes []reportEntry, withChanges bool, limit int) string {
+func markdownReport(s output.Summary, results, changes *reportList, withChanges bool, limit int) string {
 	var b strings.Builder
 	p := func(format string, a ...any) { _, _ = fmt.Fprintf(&b, format+"\n", a...) }
 	// The verdict and the reason come from the stats file, and the reason
@@ -158,30 +237,32 @@ func markdownReport(s output.Summary, results, changes []reportEntry, withChange
 			problems = append(problems, fmt.Sprintf("- `%s`: %s", mdSpan(t.Domain), mdText(problem)))
 		}
 	}
-	list := func(lines []string) {
+	// list prints lines, the first of total, and counts the rest.
+	list := func(lines []string, total int) {
 		for i, line := range lines {
 			if i == limit {
-				p("- ...and %d more", len(lines)-limit)
 				break
 			}
 			p("%s", line)
+		}
+		if total > limit {
+			p("- ...and %d more", total-limit)
 		}
 	}
 	if len(problems) > 0 {
 		p("")
 		p("**Problems:**")
-		list(problems)
+		list(problems, len(problems))
 	}
 	if takeovers > 0 {
 		p("")
 		p("**Takeover candidates:** %d", takeovers)
+		entries, total := results.kind("takeover")
 		var lines []string
-		for _, r := range results {
-			if r.Takeover != "" {
-				lines = append(lines, fmt.Sprintf("- `%s`: %s", mdSpan(r.Subdomain), mdCell(r.Takeover)))
-			}
+		for _, r := range entries {
+			lines = append(lines, fmt.Sprintf("- `%s`: %s", mdSpan(r.Subdomain), mdCell(r.Takeover)))
 		}
-		list(lines)
+		list(lines, total)
 	}
 	if d := s.Diff; d != nil {
 		p("")
@@ -197,18 +278,16 @@ func markdownReport(s output.Summary, results, changes []reportEntry, withChange
 		}
 		if withChanges {
 			for _, change := range []struct{ name, prefix string }{{"added", "+"}, {"removed", "-"}, {"changed", "~"}} {
+				entries, total := changes.kind(change.name)
 				var lines []string
-				for _, c := range changes {
-					if c.Change != change.name {
-						continue
-					}
+				for _, c := range entries {
 					line := fmt.Sprintf("- `%s %s`", change.prefix, mdSpan(c.Subdomain))
 					if change.name == "changed" {
 						line += fmt.Sprintf(": %s -> %s", recordSpan(c.PreviousRecords), recordSpan(c.Records))
 					}
 					lines = append(lines, line)
 				}
-				list(lines)
+				list(lines, total)
 			}
 		}
 	}

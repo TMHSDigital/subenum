@@ -62,7 +62,7 @@ func learnLabels(paths []string, domain string, minCount int) ([]string, error) 
 	domain = strings.ToLower(strings.Trim(domain, "."))
 	counts := map[string]int{}
 	for _, path := range paths {
-		b, err := diff.Load(path)
+		b, err := diff.LoadWith(path, diff.ParseOptions{}) // the names only (#580)
 		if err != nil {
 			return nil, fmt.Errorf("reading -from %s: %w", path, err)
 		}

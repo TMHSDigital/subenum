@@ -1,8 +1,14 @@
 package diff
 
 import (
+	"bufio"
+	"bytes"
 	"encoding/csv"
 	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"math"
 	"os"
 	"slices"
 	"strings"
@@ -49,13 +55,29 @@ func (b *Baseline) noteSeen(name, first, last string) {
 	}
 }
 
-// Load reads a subenum results file in any output format; see Parse.
+// ParseOptions says what Read keeps of a results file besides its names.
+type ParseOptions struct {
+	// Records keeps each name's records in Baseline.Records. Only a
+	// record-by-record comparison needs them (-diff-records, subenum diff
+	// -records); without it Records stays empty (#580).
+	Records bool
+}
+
+// Load reads a subenum results file in any output format, records
+// included; see Parse.
 func Load(path string) (Baseline, error) {
-	data, err := os.ReadFile(path)
+	return LoadWith(path, ParseOptions{Records: true})
+}
+
+// LoadWith is Load keeping only what o asks for. The file is read as a
+// stream, not into memory first (#580).
+func LoadWith(path string, o ParseOptions) (Baseline, error) {
+	f, err := os.Open(path)
 	if err != nil {
 		return Baseline{}, err
 	}
-	return Parse(data)
+	defer func() { _ = f.Close() }()
+	return Read(f, o)
 }
 
 // ValidRecord reports whether a record read from a baseline file can be
@@ -83,31 +105,65 @@ func csvUnguard(v string) string {
 
 // Parse reads the names of a subenum results file in any output format:
 // JSONL (summary lines are skipped), a JSON array, CSV, or text (bare names,
-// "Found: name", -show-records lines, or -diff's +/-/~ lines). The CLI's
-// -diff and -seeds and wordlist-gen's -from share it (#423).
+// "Found: name", -show-records lines, or -diff's +/-/~ lines), records
+// included. The CLI's -diff and -seeds and wordlist-gen's -from share it
+// (#423).
 func Parse(data []byte) (Baseline, error) {
+	return Read(bytes.NewReader(data), ParseOptions{Records: true})
+}
+
+// Read is Parse on a stream, keeping only what o asks for. It holds one
+// line, JSON array element or CSV row at a time, never the whole file, so a
+// baseline costs its names and not about four times the file (#580).
+func Read(r io.Reader, o ParseOptions) (Baseline, error) {
 	b := Baseline{Names: map[string]struct{}{}, Records: map[string][]dns.Record{}, FirstSeen: map[string]string{}, LastSeen: map[string]string{}}
-	seen := func(name, first, last string) {
-		if name = Name(name); name != "" && plausibleName(name) {
-			b.noteSeen(name, first, last)
-		}
-	}
-	add := func(name string, records ...dns.Record) {
+	// add notes name and its records, and returns the name as kept, or ""
+	// for one that is not a name. A new name is copied, so it does not keep
+	// the line or row it was cut from in memory.
+	add := func(name string, records ...dns.Record) string {
 		name = Name(name)
 		if name == "" || !plausibleName(name) {
-			return
+			return ""
 		}
-		b.Names[name] = struct{}{}
-		for _, r := range records {
-			if ValidRecord(r) {
-				b.Records[name] = append(b.Records[name], r)
+		if _, ok := b.Names[name]; !ok {
+			name = strings.Clone(name)
+			b.Names[name] = struct{}{}
+		}
+		if o.Records {
+			for _, r := range records {
+				if ValidRecord(r) {
+					b.Records[name] = append(b.Records[name], r)
+				}
 			}
+		}
+		return name
+	}
+	// seen notes the first_seen and last_seen of a name add returned.
+	seen := func(name, first, last string) {
+		if name != "" {
+			b.noteSeen(name, first, last)
 		}
 	}
 	// A UTF-16 file, as Windows PowerShell 5.1's > writes, would otherwise
 	// give no names at all, so every name would read as added (#586).
-	text := strings.TrimPrefix(string(lineio.DecodeBytes(data)), string(rune(0xFEFF)))
-	trimmed := strings.TrimSpace(text)
+	br := bufio.NewReaderSize(lineio.DecodeReader(r), 64<<10)
+	// The format is told by what starts the file after a UTF-8 byte order
+	// mark and white space.
+	for first := true; ; first = false {
+		c, _, err := br.ReadRune()
+		if errors.Is(err, io.EOF) {
+			return b, nil
+		} else if err != nil {
+			return Baseline{}, err
+		}
+		if !unicode.IsSpace(c) && (!first || c != 0xFEFF) {
+			if err := br.UnreadRune(); err != nil {
+				return Baseline{}, err
+			}
+			break
+		}
+	}
+	head, _ := br.Peek(len("subdomain,"))
 
 	type result struct {
 		Type      string       `json:"type"`
@@ -116,60 +172,88 @@ func Parse(data []byte) (Baseline, error) {
 		FirstSeen string       `json:"first_seen"`
 		LastSeen  string       `json:"last_seen"`
 	}
-	if strings.HasPrefix(trimmed, "[") {
-		var results []result
-		if err := json.Unmarshal([]byte(trimmed), &results); err != nil {
+	if bytes.HasPrefix(head, []byte("[")) {
+		// One element at a time, not the whole array.
+		dec := json.NewDecoder(br)
+		if _, err := dec.Token(); err != nil {
 			return Baseline{}, err
 		}
-		for _, r := range results {
-			add(r.Subdomain, r.Records...)
-			seen(r.Subdomain, r.FirstSeen, r.LastSeen)
+		for dec.More() {
+			var r result
+			if err := dec.Decode(&r); err != nil {
+				return Baseline{}, err
+			}
+			seen(add(r.Subdomain, r.Records...), r.FirstSeen, r.LastSeen)
+		}
+		if _, err := dec.Token(); err != nil {
+			return Baseline{}, err
+		}
+		// As json.Unmarshal of the whole file would, refuse anything after
+		// the array.
+		if tok, err := dec.Token(); !errors.Is(err, io.EOF) {
+			if err == nil {
+				err = fmt.Errorf("invalid JSON after the results array: %v", tok)
+			}
+			return Baseline{}, err
 		}
 		b.HasRecords = true
 		return b, nil
 	}
-	if strings.HasPrefix(trimmed, "subdomain,") {
-		rows, err := csv.NewReader(strings.NewReader(trimmed)).ReadAll()
+	if bytes.HasPrefix(head, []byte("subdomain,")) {
+		cr := csv.NewReader(br)
+		cr.ReuseRecord = true
+		header, err := cr.Read()
 		if err != nil {
 			return Baseline{}, err
 		}
-		first, last := slices.Index(rows[0], "first_seen"), slices.Index(rows[0], "last_seen")
+		first, last := slices.Index(header, "first_seen"), slices.Index(header, "last_seen")
 		cell := func(row []string, i int) string {
 			if i < 0 || i >= len(row) {
 				return ""
 			}
 			return row[i]
 		}
-		for _, row := range rows[1:] {
+		for {
+			row, err := cr.Read()
+			if errors.Is(err, io.EOF) {
+				break
+			}
+			// A line of white space at the end of the file has one field;
+			// the whole file used to be trimmed before it was read.
+			if errors.Is(err, csv.ErrFieldCount) && len(row) == 1 && strings.TrimSpace(row[0]) == "" {
+				continue
+			}
+			if err != nil {
+				return Baseline{}, err
+			}
 			switch {
 			case len(row) >= 3:
-				add(csvUnguard(row[0]), dns.Record{Type: row[1], Value: csvUnguard(row[2])})
+				seen(add(csvUnguard(row[0]), dns.Record{Type: row[1], Value: csvUnguard(row[2])}), cell(row, first), cell(row, last))
 			case len(row) > 0:
-				add(csvUnguard(row[0]))
-			}
-			if len(row) > 0 {
-				seen(csvUnguard(row[0]), cell(row, first), cell(row, last))
+				seen(add(csvUnguard(row[0])), cell(row, first), cell(row, last))
 			}
 		}
 		b.HasRecords = true
 		return b, nil
 	}
-	for _, line := range strings.Split(text, "\n") {
-		line = strings.TrimSpace(line)
+	sc := bufio.NewScanner(br)
+	sc.Buffer(make([]byte, 64<<10), math.MaxInt) // a line of any length, as before
+	for sc.Scan() {
+		raw := bytes.TrimSpace(sc.Bytes())
 		switch {
-		case line == "" || strings.HasPrefix(line, "#"):
+		case len(raw) == 0 || raw[0] == '#':
 			continue
-		case strings.HasPrefix(line, "{"):
+		case raw[0] == '{':
 			var r result
-			if err := json.Unmarshal([]byte(line), &r); err != nil {
+			if err := json.Unmarshal(raw, &r); err != nil {
 				return Baseline{}, err
 			}
 			if r.Type != "summary" {
-				add(r.Subdomain, r.Records...)
-				seen(r.Subdomain, r.FirstSeen, r.LastSeen)
+				seen(add(r.Subdomain, r.Records...), r.FirstSeen, r.LastSeen)
 				b.HasRecords = true
 			}
 		default:
+			line := string(raw)
 			for _, p := range []string{"Found (SIMULATED):", "Found:", "+ ", "- ", "~ "} {
 				line = strings.TrimSpace(strings.TrimPrefix(line, p))
 			}
@@ -177,6 +261,9 @@ func Parse(data []byte) (Baseline, error) {
 				add(fields[0])
 			}
 		}
+	}
+	if err := sc.Err(); err != nil {
+		return Baseline{}, err
 	}
 	return b, nil
 }

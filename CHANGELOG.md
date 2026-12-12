@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 - `-exclude "*.x"` patterns are looked up by each name's own suffixes instead of checked one by one, so a long out-of-scope list no longer slows the scan: a simulated 1M-name scan with 1,000 such patterns takes 0.43 s instead of 38 s, and a name no longer allocates per pattern. `-diff`'s removal check, `-nsec3-collect` matches and PTR results share the speedup (#579).
+- A `-diff`, `-seeds`, `subenum diff` or wordlist-gen `-from` baseline is read as a stream, keeping records only for `-diff-records` and `subenum diff -records`: a 117 MB JSONL baseline of 500,000 names peaks at 180 MB of heap instead of 516 MB under `-diff`. `subenum report` keeps only the takeover candidates and changes it lists, and reads a JSON array element by element, so the Action's job summary of that file peaks at 3 MB instead of 324 MB. `-diff`'s check of the names a `-dL` run did not find looks each name's suffixes up among the targets instead of trying every target: 5,000 targets and 200,000 such names take 49 ms instead of 22 s (#580).
 
 ### Fixed
 - An `-o`, `-stats`, `-sarif` or `-inconclusive` file that exists and is read-only is refused before the scan with "is read-only; make it writable or name another file", on every OS, instead of being replaced on Linux and macOS but failing after the whole scan on Windows, where the results were left in a read-only hidden temp file. `make build` writes `subenum.exe` on Windows, so `make lab-bench` and the run recipes can start it (#601).

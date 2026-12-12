@@ -6,7 +6,6 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"os"
 	"sort"
 	"strings"
 	"sync"
@@ -54,17 +53,23 @@ type baseline struct {
 // output format: JSONL (summary lines are skipped), a JSON array, CSV, or
 // text (bare names, "Found: name", or -show-records lines).
 func loadPrevious(path string) (map[string]struct{}, error) {
-	b, err := loadBaseline(path)
+	b, err := loadBaseline(path, false)
 	return b.names, err
 }
 
-// loadBaseline is loadPrevious keeping the records of formats that have them.
-func loadBaseline(path string) (baseline, error) {
-	data, err := os.ReadFile(path)
+// loadBaseline is loadPrevious keeping first_seen and last_seen, and with
+// records set the records of formats that have them. The file is read as a
+// stream, and records are kept only when a comparison needs them (#580).
+func loadBaseline(path string, records bool) (baseline, error) {
+	d, err := diff.LoadWith(path, diff.ParseOptions{Records: records})
 	if err != nil {
 		return baseline{}, err
 	}
-	return parseBaseline(data)
+	return fromDiff(d), nil
+}
+
+func fromDiff(d diff.Baseline) baseline {
+	return baseline{names: d.Names, records: d.Records, hasRecords: d.HasRecords, firstSeen: d.FirstSeen, lastSeen: d.LastSeen}
 }
 
 // parseBaseline is loadBaseline on a results file's contents; the parser
@@ -74,7 +79,7 @@ func parseBaseline(data []byte) (baseline, error) {
 	if err != nil {
 		return baseline{}, err
 	}
-	return baseline{names: d.Names, records: d.Records, hasRecords: d.HasRecords, firstSeen: d.FirstSeen, lastSeen: d.LastSeen}, nil
+	return fromDiff(d), nil
 }
 
 const diffUsage = "Usage: subenum diff [-records] [-type A,AAAA,CNAME] [-format text|json|jsonl|csv] <previous> <current>"
@@ -119,7 +124,7 @@ func runDiff(args []string, stdout, stderr io.Writer) int {
 	}
 	var files [2]baseline
 	for i, path := range fs.Args() {
-		if files[i], err = loadBaseline(path); err != nil {
+		if files[i], err = loadBaseline(path, *records); err != nil {
 			_, _ = fmt.Fprintf(stderr, "Error: reading %s: %v\n", path, err)
 			return exitFailure
 		}
@@ -246,15 +251,27 @@ func (d *differ) missingNames(targets, exclude []string) []string {
 	defer d.mu.Unlock()
 	var out []string
 	excluded := scan.Excluder(exclude)
+	// A name is under a target when the target is the name or one of its
+	// suffixes after a dot: looked up in a set, that is one lookup per
+	// label, not a walk of every -dL target per name (#580).
+	under := make(map[string]struct{}, len(targets))
+	for _, t := range targets {
+		under[t] = struct{}{}
+	}
 	for name := range d.previous {
 		if _, ok := d.current[name]; ok || excluded(name) {
 			continue
 		}
-		for _, t := range targets {
-			if name == t || strings.HasSuffix(name, "."+t) {
+		for s := name; ; {
+			if _, ok := under[s]; ok {
 				out = append(out, name)
 				break
 			}
+			i := strings.IndexByte(s, '.')
+			if i < 0 {
+				break
+			}
+			s = s[i+1:]
 		}
 	}
 	sort.Strings(out)
