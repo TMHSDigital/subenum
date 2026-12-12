@@ -516,7 +516,8 @@ func validPermuteOnly(f cliFlags, out *output.Writer) bool {
 // names the main pass's entries contradicts it. A -w or -recursive-w from
 // the config file or SUBENUM_* is a default it ignores, as -hosts does.
 func validNoWordlist(f cliFlags, out *output.Writer) bool {
-	if !f.ct && f.sources == "" && !f.axfr && !f.nsecWalk && !f.srv {
+	names := scan.Combination{NoWordlist: true, Sources: f.ct || f.sources != "", ZoneNames: f.axfr || f.nsecWalk, ServiceNames: f.srv}
+	if names.CheckNames() != nil {
 		out.Error("-no-wordlist needs -ct, -sources, -axfr, -nsec-walk or -srv: without a wordlist their names are the only candidates")
 		return false
 	}
@@ -602,13 +603,13 @@ func validateFlags(f cliFlags, in *runtimeInputs, positionals []string, fs *flag
 	}
 	// A service name has SRV records and rarely an address, so without SRV
 	// its lookups would find nothing; requiring it keeps the query cost of
-	// the extra type visible (#419).
-	if f.srv && !slices.Contains(in.recordTypes, "SRV") {
+	// the extra type visible (#419). PTR queries start from the addresses
+	// the scan finds (#436). The rules are shared (#581).
+	switch err := (scan.Combination{Types: in.recordTypes, ServiceNames: f.srv, PTR: f.ptr}).CheckTypes(); {
+	case errors.Is(err, scan.ErrServiceNamesNeedSRV):
 		out.Error("-srv looks up service names, which have SRV records; add SRV to -type (for example -type A,AAAA,SRV)")
 		return "", false
-	}
-	// PTR queries start from the addresses the scan finds (#436).
-	if f.ptr && !slices.Contains(in.recordTypes, "A") && !slices.Contains(in.recordTypes, "AAAA") {
+	case errors.Is(err, scan.ErrPTRNeedsAddresses):
 		out.Error("-ptr looks up the addresses found, which need A or AAAA in -type (for example -type A,AAAA)")
 		return "", false
 	}

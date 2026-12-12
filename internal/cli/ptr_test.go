@@ -517,3 +517,18 @@ func TestE2ESimulatePTRSendsNothing(t *testing.T) {
 		t.Errorf("the simulated scan found nothing to look up:\n%s", out)
 	}
 }
+
+// TestPTRNeedsAddressTypes locks the -ptr refusal (#436), whose rule is
+// shared with the other front ends (#581): without A or AAAA in -type there
+// are no addresses to look up.
+func TestPTRNeedsAddressTypes(t *testing.T) {
+	t.Parallel()
+	wl := writeFile(t, "wl.txt", "www\n")
+	code, out := runCLIMerged(t, "-simulate", "-type", "CNAME,TXT", "-ptr", "-w", wl, "example.com")
+	if code == exitOK || !strings.Contains(out, "-ptr looks up the addresses found, which need A or AAAA in -type (for example -type A,AAAA)") {
+		t.Errorf("-ptr without A or AAAA: exit %d\n%s", code, out)
+	}
+	if code, out := runCLIMerged(t, "-simulate", "-type", "AAAA", "-ptr", "-progress=false", "-w", wl, "example.com"); code != exitOK {
+		t.Errorf("-ptr with AAAA: exit %d\n%s", code, out)
+	}
+}
