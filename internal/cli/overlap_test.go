@@ -157,7 +157,21 @@ func TestE2EResumeLeavesOutLookupFetchedAhead(t *testing.T) {
 	defer ct.Close()
 	signals := make(chan os.Signal, 1)
 	var interrupted atomic.Bool
+	// Closed when the interrupted run has returned. Until then every name
+	// asked from the interrupt on waits (#611): answered at once, the first
+	// target's scan could end, and the second start, before the run handles
+	// the interrupt.
+	firstDone := make(chan struct{})
+	hold := func() {
+		select {
+		case <-firstDone:
+		case <-time.After(10 * time.Second):
+		}
+	}
 	srv := dnstest.Start(t, func(q dnstest.Query) dnstest.Reply {
+		if interrupted.Load() {
+			hold()
+		}
 		switch {
 		case q.Name == "www.a.test" && q.Type == dnsmessage.TypeA:
 			if interrupted.CompareAndSwap(false, true) {
@@ -166,6 +180,7 @@ func TestE2EResumeLeavesOutLookupFetchedAhead(t *testing.T) {
 				case <-time.After(3 * time.Second):
 				}
 				signals <- os.Interrupt
+				hold()
 			}
 			return dnstest.Reply{A: []string{"192.0.2.1"}}
 		case q.Name == "late.b.test" && q.Type == dnsmessage.TypeA:
@@ -181,6 +196,7 @@ func TestE2EResumeLeavesOutLookupFetchedAhead(t *testing.T) {
 	urls := map[string]string{"ct": ct.URL + "/"}
 	args := localArgs("-ct", "-dns-server", srv.Addr, "-type", "A", "-progress=false", "-state", path, "-w", wl, "-dL", dl)
 	code, out := runCLIMergedWith(t, runArgs{args: args, sourceURLs: urls, signals: signals})
+	close(firstDone)
 	if code != 130 {
 		t.Fatalf("interrupted run: exit %d, want 130\n%s", code, out)
 	}
