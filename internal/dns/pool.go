@@ -119,6 +119,11 @@ func ParseResolverList(lines []string) ([]string, error) {
 		if s == "" || strings.HasPrefix(s, "#") {
 			continue
 		}
+		if len(validate.DNSServers(s)) > 1 {
+			// A -dns-server list would become one member that hides its
+			// servers from the pool's accounting and honesty checks (#596).
+			return nil, fmt.Errorf("invalid resolver %q: one resolver per line or entry; a comma-separated list belongs in -dns-server", DisplayServer(s))
+		}
 		if t := Transport(s); t != TransportUDP {
 			if err := validate.DNSServer(s); err != nil {
 				return nil, fmt.Errorf("invalid resolver %q: %w", DisplayServer(s), err)

@@ -37,7 +37,9 @@ func TestParseResolverListEncrypted(t *testing.T) {
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %v, want %v", got, want)
 	}
-	for _, bad := range []string{"tls://", "tls://dns.example:99999", "ftp://dns.example", "https://user:s3cret@/path"} {
+	// A comma list is not one pool member (#596), whatever its transport.
+	for _, bad := range []string{"tls://", "tls://dns.example:99999", "ftp://dns.example", "https://user:s3cret@/path",
+		"tls://dns.example,tls://dns2.example", "https://a.example/q,https://b.example/q", "1.1.1.1,9.9.9.9"} {
 		_, err := ParseResolverList([]string{bad})
 		if err == nil {
 			t.Errorf("%q accepted", bad)
