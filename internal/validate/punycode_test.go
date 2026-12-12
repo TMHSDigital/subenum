@@ -51,14 +51,26 @@ func TestNormalizeDomainIDNMapping(t *testing.T) {
 		"Cafe" + combiningAcute + ".Example": "xn--caf-dma.example",
 		"ｅｘａｍｐｌｅ.com":                        "example.com",
 		// IDNA maps the original case, as a browser does (#588).
-		capitalDotI + "stanbul.com":          "xn--istanbul-o0e.com",
-		capitalDotI + "STANBUL.COM":          "xn--istanbul-o0e.com",
-		"STRA" + capitalSharpS + "E.de":      "strasse.de",
-		"Stra" + capitalSharpS + "e.Example": "strasse.example",
+		capitalDotI + "stanbul.com": "xn--istanbul-o0e.com",
+		capitalDotI + "STANBUL.COM": "xn--istanbul-o0e.com",
 	} {
 		got, _, err := NormalizeDomain(in)
 		if err != nil || got != want {
 			t.Errorf("NormalizeDomain(%q) = %q, %v; want %q", in, got, err, want)
+		}
+	}
+	// ẞ is mapped as IDNA maps it, not as strings.ToLower does. Which that
+	// is depends on the Unicode version Go was built with: UTS #46 mapped
+	// it to "ss" before Unicode 15.1 and keeps it as ß from then on.
+	for in, label := range map[string]string{"STRA" + capitalSharpS + "E.de": "STRA" + capitalSharpS + "E", "Stra" + capitalSharpS + "e.Example": "Stra" + capitalSharpS + "e"} {
+		want, err := idnaProfile.ToASCII(label)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, tld, _ := strings.Cut(in, ".")
+		want = strings.ToLower(want + "." + tld)
+		if got, _, err := NormalizeDomain(in); err != nil || got != want {
+			t.Errorf("NormalizeDomain(%q) = %q, %v; want %q, as IDNA maps it", in, got, err, want)
 		}
 	}
 	for _, in := range []string{"bad" + c1Control + "name.example", "a" + leftToRight + "b.example"} {
