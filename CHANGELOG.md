@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- A command-line `-exclude` adds to the config file's `exclude` and to `SUBENUM_EXCLUDE` instead of replacing them, and every `-exclude` given applies, so a one-off exclusion no longer brings the standing out-of-scope names back into scope, where they were queried and expanded (#584).
 - A `SUBENUM_CONFIG` that names a missing file is a usage error ("invalid configuration: reading <file>: ..."), as a missing `-config` file is, instead of a scan on built-in defaults that dropped the file's `exclude` scope, `rate` and resolvers without a word; `-version`, `-print-config` and `-tui` only warn. Only the per-user config file is optional (#583).
 - The TUI's Resolver Pool field, and `-tui -r` with it, takes an inline list such as `1.1.1.1,8.8.8.8` or a single address, as `-r` does, instead of failing with "cannot read resolver pool: open 1.1.1.1,8.8.8.8"; both now load the pool through one shared loader (#595).
 - A TUI lab run's Stats File and JSONL summary name the scenario under `zone`, as `-stats` does, instead of reading as a live scan of the lab's `127.0.0.1` server, and carry the lab score under `lab`; the finished scan screen shows the score too. A new **Hide Lab Score** toggle, seeded by `-lab-score=false`, leaves it out (#593).

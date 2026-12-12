@@ -13,7 +13,7 @@
 | `-diff-records` | - | With -diff, also report names whose records changed (a re-pointed CNAME, moved addresses), compared over the -type record types; needs a json, jsonl or csv -diff file |
 | `-dns-server <string>` | 8.8.8.8:53 | DNS server: ip[:port] (UDP, TCP fallback), tls://host[:853] (DNS over TLS), https://host/path (DNS over HTTPS), or system for the resolvers the operating system uses (up to 3 nameservers of /etc/resolv.conf, or on Windows of the network adapters, as a list); a comma-separated list of up to 3 servers of one transport takes the trusted lookups in turn, a failing one benched for a while |
 | `-dry-run` | - | Print the plan without scanning: candidates after dedupe and -exclude, query and duration estimates, and the resolver preflight (its only DNS query, also sent to each -r pool resolver); then exit |
-| `-exclude <string>` | - | Comma-separated out-of-scope names and \*.parent patterns; never queried or expanded |
+| `-exclude <patterns>` | - | Comma-separated out-of-scope names and \*.parent patterns; never queried or expanded; adds to the list from SUBENUM\_EXCLUDE and the config |
 | `-exclude-file <string>` | - | File of out-of-scope names and \*.parent patterns, one per line (# comments allowed) |
 | `-follow-records` | - | Also test the names under the target that found names' CNAME, MX, NS and HTTPS records point at, once each, unless they are already candidates; they count against -max-queries |
 | `-force` | - | Scan a wildcard zone, filtering its answers; also scans unfiltered when the wildcard check fails, and lifts the -recursive query ceiling |

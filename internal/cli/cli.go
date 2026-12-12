@@ -167,8 +167,8 @@ type cliFlags struct {
 	retryIncon   bool          // -retry-inconclusive: look inconclusive names up once more (#217)
 	inconFile    string        // -inconclusive: write the names still without an answer (#217)
 	statsFile    string
-	sarifFile    string // -sarif: takeover candidates as SARIF (#129)
-	exclude      string
+	sarifFile    string      // -sarif: takeover candidates as SARIF (#129)
+	exclude      excludeList // -exclude, from every source (#584)
 	excludeFile  string
 	// -takeover-providers and -takeover-providers-only: extend or replace
 	// the takeover-prone provider list (#219).
@@ -287,7 +287,7 @@ func parseFlagsWith(args []string, applyDefaults func(*flag.FlagSet) error, stde
 	fs.StringVar(&f.inconFile, "inconclusive", "", "Write the names still without an answer (timeout, refused, other) to this file, one per line, to rescan with -w")
 	fs.StringVar(&f.statsFile, "stats", "", "Write a JSON run-quality report (outcomes, queries sent, verdict) to this file")
 	fs.StringVar(&f.sarifFile, "sarif", "", "Write takeover candidates to this file as SARIF 2.1.0, for GitHub code scanning (needs CNAME, NS, SRV or HTTPS in -type)")
-	fs.StringVar(&f.exclude, "exclude", "", "Comma-separated out-of-scope names and *.parent patterns; never queried or expanded")
+	fs.Var(&f.exclude, "exclude", "Comma-separated out-of-scope names and *.parent `patterns`; never queried or expanded; adds to the list from SUBENUM_EXCLUDE and the config")
 	fs.StringVar(&f.excludeFile, "exclude-file", "", "File of out-of-scope names and *.parent patterns, one per line (# comments allowed)")
 	fs.StringVar(&f.providersFile, "takeover-providers", "", "File of takeover-prone services, one \"<suffix> <name>\" per line (.example-cdn.net example-cdn; # comments allowed; name - removes a suffix), added to the built-in list for takeover hints")
 	fs.BoolVar(&f.providersOnly, "takeover-providers-only", false, "Use only the -takeover-providers file, not the built-in provider list")
@@ -625,11 +625,28 @@ func logPoolHealth(pool *dns.Pool, out *output.Writer) {
 	}
 }
 
+// excludeList is the -exclude Value. Each value adds to the list rather
+// than replacing it, so a command-line -exclude, SUBENUM_EXCLUDE and the
+// config file's exclude all apply: narrowing scope for one run must not
+// bring a standing out-of-scope name back into it (#584).
+type excludeList string
+
+func (e *excludeList) String() string { return string(*e) }
+
+// Set adds the comma-separated patterns v to the list.
+func (e *excludeList) Set(v string) error {
+	if *e != "" && v != "" {
+		*e += ","
+	}
+	*e += excludeList(v)
+	return nil
+}
+
 // loadExcludes merges the -exclude list and the -exclude-file lines (#87).
 // Patterns are validated with the other options.
 func loadExcludes(f cliFlags, in *runtimeInputs) ([]string, error) {
 	var patterns []string
-	for _, p := range strings.Split(f.exclude, ",") {
+	for _, p := range strings.Split(string(f.exclude), ",") {
 		if p = strings.TrimSpace(p); p != "" {
 			patterns = append(patterns, p)
 		}

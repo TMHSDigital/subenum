@@ -45,6 +45,24 @@ func TestConfigFlagLastWinsAndNeedsAFile(t *testing.T) {
 	}
 }
 
+// TestExcludeAddsAcrossSources covers #584: a command-line -exclude adds to
+// SUBENUM_EXCLUDE and the config file's exclude instead of replacing them,
+// so a one-off exclusion cannot bring a standing one back into scope.
+func TestExcludeAddsAcrossSources(t *testing.T) {
+	cfg := writeFile(t, "scope.json", `{"exclude": ["www.lab.example"]}`)
+	words := writeFile(t, "words.txt", "www\nmail\nftp\napi\n")
+	t.Setenv("SUBENUM_EXCLUDE", "ftp.lab.example")
+	code, out := runCLIMerged(t, "-config", cfg, "-exclude", "mail.lab.example", "-w", words, "-simulate", "-hit-rate", "100", "-seed", "1", "-v", "lab.example")
+	if code != exitOK || !strings.Contains(out, "excluded (out of scope): 3") || !strings.Contains(out, "api.lab.example") {
+		t.Errorf("exit %d, want www, mail and ftp excluded and api found\n%s", code, out)
+	}
+	for _, name := range []string{"www.lab.example", "mail.lab.example", "ftp.lab.example"} {
+		if strings.Contains(out, "Found: "+name) || strings.Contains(out, "\n"+name+"\n") {
+			t.Errorf("%s was reported despite being excluded\n%s", name, out)
+		}
+	}
+}
+
 // TestConfigEnvNeedsAFile covers #583: a file SUBENUM_CONFIG names must
 // exist, as one -config names must; a typo is a usage error, not a scan on
 // built-in defaults. -print-config still runs and warns.
