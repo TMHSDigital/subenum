@@ -255,6 +255,7 @@ func TestE2EMCPSRVAndFollowRecords(t *testing.T) {
 		mcpCall{"lab_scan", `{"scenario": "lab11-srv", "words": ["www"], "types": ["A", "SRV"], "srv": true}`},
 		mcpCall{"lab_scan", `{"scenario": "lab11-srv", "words": ["www"], "types": ["A"], "srv": true}`},
 		mcpCall{"lab_scan", `{"scenario": "lab1-first-scan", "words": ["shop"], "types": ["A", "CNAME"], "follow_records": true}`},
+		mcpCall{"lab_scan", `{"scenario": "lab11-srv", "words": ["www"], "types": ["a", "srv"], "srv": true}`},
 	)
 	names := reportNames(mcpReportOf(t, replies[0]))
 	for _, want := range []string{"_sip._tcp", "_ldap._tcp", "_autodiscover._tcp"} {
@@ -268,6 +269,10 @@ func TestE2EMCPSRVAndFollowRecords(t *testing.T) {
 	// In lab1, shop is an alias for www, which no word names.
 	if names := reportNames(mcpReportOf(t, replies[2])); !slices.Contains(names, "www") {
 		t.Errorf("follow_records: results %v lack the CNAME target www", names)
+	}
+	// Types are matched without case, as the library parses them (#581).
+	if names := reportNames(mcpReportOf(t, replies[3])); !slices.Contains(names, "_sip._tcp") {
+		t.Errorf("srv with lower-case types: results %v lack _sip._tcp", names)
 	}
 }
 

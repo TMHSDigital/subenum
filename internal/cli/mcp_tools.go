@@ -123,7 +123,14 @@ func (r remediation) apply(cfg *subenum.Config) error {
 	if len(r.Exclude) > maxMCPExclude {
 		return fmt.Errorf("exclude has %d entries; at most %d", len(r.Exclude), maxMCPExclude)
 	}
-	if r.SRV && !slices.ContainsFunc(cfg.Types, func(t string) bool { return strings.EqualFold(t, "SRV") }) {
+	// The shared rule (#581), worded for MCP. The library parses the types
+	// later, so they are compared without case here; the PTR rule is left
+	// to the library's check, whose message the report carries.
+	types := make([]string, len(cfg.Types))
+	for i, t := range cfg.Types {
+		types[i] = strings.ToUpper(t)
+	}
+	if errors.Is((scan.Combination{Types: types, ServiceNames: r.SRV}).CheckTypes(), scan.ErrServiceNamesNeedSRV) {
 		return errors.New("srv needs SRV in types")
 	}
 	cfg.RetryInconclusive, cfg.AutoRate, cfg.Exclude = r.RetryInconclusive, r.AutoRate, r.Exclude
