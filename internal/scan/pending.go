@@ -225,7 +225,8 @@ func (s *scanState) retry(ctx context.Context, it pendingLookup) {
 	}
 	st.recovered.Add(1)
 	st.counter(it.outcome).Add(-1)
-	if outcome == dns.OutcomeFound && isWildcardAnswer(ctx, cfg, s.fp, name, records) {
+	settleCtx := settleContext(ctx, cfg) // as in processJob (#577)
+	if outcome == dns.OutcomeFound && isWildcardAnswer(settleCtx, cfg, s.fp, name, records) {
 		st.wildcardFiltered.Add(1)
 		s.moveRepeat(it, repeatWildcard)
 		return
@@ -233,6 +234,6 @@ func (s *scanState) retry(ctx context.Context, it pendingLookup) {
 	st.add(outcome)
 	s.moveRepeat(it, repeatCode(outcome))
 	if outcome == dns.OutcomeFound {
-		s.report(ctx, name, records, partial, it.followed)
+		s.report(settleCtx, name, records, partial, it.followed)
 	}
 }

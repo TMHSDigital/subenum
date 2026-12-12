@@ -766,14 +766,7 @@ func (s *scanState) processJob(ctx context.Context, j job) (finished bool) {
 		return false
 	}
 
-	// The name's lookup was sent in time. What settles its result is still
-	// sent when the -max-duration deadline has passed meanwhile: refused a
-	// rate slot, the near-miss probes would return nothing and a wildcard's
-	// answer be reported as a name, and a dangling CNAME lose its hint (#512).
-	settleCtx := ctx
-	if cfg.pastDeadline() {
-		settleCtx = dns.WithoutSendDeadline(ctx)
-	}
+	settleCtx := settleContext(ctx, cfg)
 
 	if outcome == dns.OutcomeFound && isWildcardAnswer(settleCtx, cfg, s.fp, j.domain, records) {
 		st.wildcardFiltered.Add(1)
@@ -829,6 +822,19 @@ func (s *scanState) processJob(ctx context.Context, j job) (finished bool) {
 		}
 	}
 	return true
+}
+
+// settleContext is the context for the lookups that settle the result of
+// a name whose own lookup was sent in time. They are still sent when the
+// -max-duration deadline has passed meanwhile: refused a rate slot, the
+// near-miss probes would return nothing and a wildcard's answer be
+// reported as a name, and a dangling CNAME lose its hint (#512). The main
+// pass and the RetryInconclusive pass both use it (#577).
+func settleContext(ctx context.Context, cfg Config) context.Context {
+	if cfg.pastDeadline() {
+		return dns.WithoutSendDeadline(ctx)
+	}
+	return ctx
 }
 
 // expandable reports whether a recursive scan may expand a found parent. A

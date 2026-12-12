@@ -2,6 +2,7 @@ package scan
 
 import (
 	"context"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -110,6 +111,52 @@ func TestFollowUpLookupsAfterTheDeadline(t *testing.T) {
 		if ev.Kind == EventResult && ev.Result.Subdomain == "old.example.com" {
 			hint, found = ev.Result.Takeover, true
 		}
+	}
+	if !found || hint != "dangling" {
+		t.Errorf("old.example.com: found %v, takeover hint %q; want it found with the hint dangling", found, hint)
+	}
+}
+
+// TestRetryFollowUpLookupsAfterTheDeadline is #512's case in the
+// RetryInconclusive pass (#577): a name whose retry was sent before the
+// -max-duration deadline and answered after it still gets the lookup that
+// settles its takeover hint.
+func TestRetryFollowUpLookupsAfterTheDeadline(t *testing.T) {
+	var asked atomic.Int64
+	srv := dnstest.Start(t, func(q dnstest.Query) dnstest.Reply {
+		switch q.Name {
+		case "old.example.com":
+			if asked.Add(1) == 1 {
+				return dnstest.Dropped // the main pass times out
+			}
+			return dnstest.Reply{CNAME: "gone.example.net", Delay: 800 * time.Millisecond}
+		case "example.com":
+			return dnstest.Reply{}
+		}
+		return dnstest.NXDomain
+	})
+	cfg := Config{
+		Domain: "example.com", Entries: []string{"old"}, Concurrency: 1,
+		Timeout: time.Second, Attempts: 1, Types: []string{"CNAME"}, RetryInconclusive: true,
+		// The retry is sent about a second in, before the deadline, and its
+		// answer comes after it.
+		Rate: 100, Deadline: time.Now().Add(1400 * time.Millisecond),
+		DNSServer: srv.Addr, Resolver: dns.NewResolver(time.Second, srv.Addr),
+	}
+	events := make(chan Event, 64)
+	go Run(context.Background(), cfg, events)
+	hint, found := "", false
+	var done *Event
+	for ev := range events {
+		switch {
+		case ev.Kind == EventResult && ev.Result.Subdomain == "old.example.com":
+			hint, found = ev.Result.Takeover, true
+		case ev.Kind == EventDone:
+			done = &ev
+		}
+	}
+	if done == nil || done.Stats.Recovered != 1 {
+		t.Fatalf("done %+v, want old.example.com recovered by the retry pass", done)
 	}
 	if !found || hint != "dangling" {
 		t.Errorf("old.example.com: found %v, takeover hint %q; want it found with the hint dangling", found, hint)

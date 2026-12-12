@@ -19,6 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The verdict is at least `degraded`, naming what was left untested, when a recursive branch was not expanded because its wildcard check was inconclusive, when `-follow-records` stopped past 10,000 record targets, or when `-force` scanned without wildcard filtering after the root's wildcard check failed; each was only a notice, so the run read `complete` and the Action's `fail-on: degraded` passed. The library's `Stats` gains `BranchesSkipped`, `FollowDropped` and `Unfiltered` (#568).
 - A `-recursive` scan stopped by `-max-queries` or `-max-duration` counts every untested wordlist name as skipped when an `-nsec3-collect` match is a multi-label entry (`dev.api`); such a match was taken off twice, so the run could report no skipped names and read `complete` (#574).
 - The TUI's Stats File and JSONL summary report a target whose scan stopped before testing anything (a wildcard zone without Force, a failed preflight) as `unreliable`, with its error, as the command line does, instead of `complete` with "all 0 lookups got a definitive answer" (#575).
+- With `-retry-inconclusive` and `-max-duration`, a name the retry pass recovers as the time budget runs out still gets its wildcard check and its takeover lookup, as in the main pass (#512), so a sub-zone wildcard's answer is filtered instead of reported and a dangling CNAME keeps its `dangling` hint (#577).
 
 ## [0.16.1] - 2026-12-12
 
