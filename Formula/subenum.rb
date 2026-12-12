@@ -3,28 +3,28 @@
 class Subenum < Formula
   desc "Subdomain enumeration with wildcard filtering, rate limiting and a run-quality report"
   homepage "https://tmhsdigital.github.io/subenum/"
-  version "0.16.0"
+  version "0.16.1"
   license "GPL-3.0-only"
 
   on_macos do
     on_arm do
-      url "https://github.com/TMHSDigital/subenum/releases/download/v0.16.0/subenum_0.16.0_darwin_arm64.tar.gz"
-      sha256 "150d559201592f637c0484cd972f0e28e326ffbf27a4991eb762a97294799659"
+      url "https://github.com/TMHSDigital/subenum/releases/download/v0.16.1/subenum_0.16.1_darwin_arm64.tar.gz"
+      sha256 "38aaf0215a7f5ad17d3915d8cba3d0fac21818782dd028147fa9c546dc099df0"
     end
     on_intel do
-      url "https://github.com/TMHSDigital/subenum/releases/download/v0.16.0/subenum_0.16.0_darwin_amd64.tar.gz"
-      sha256 "32d6a051279d9957dbb94bed82a7b186442a5f15f3454c58e571c2ebc858e9c2"
+      url "https://github.com/TMHSDigital/subenum/releases/download/v0.16.1/subenum_0.16.1_darwin_amd64.tar.gz"
+      sha256 "93d1cb039ece4a571958eb5a3a7206c3ed12d7ee6cf75a92a9b3987c220515e1"
     end
   end
 
   on_linux do
     on_arm do
-      url "https://github.com/TMHSDigital/subenum/releases/download/v0.16.0/subenum_0.16.0_linux_arm64.tar.gz"
-      sha256 "50b6aa1d1d388541fd4ae3c7f04490e324213ae2d956f4ee3283992a7b071407"
+      url "https://github.com/TMHSDigital/subenum/releases/download/v0.16.1/subenum_0.16.1_linux_arm64.tar.gz"
+      sha256 "b2b700103df1cc97a6ac3e1264d7d9e6e4b4891f438995033cd408ba676bb210"
     end
     on_intel do
-      url "https://github.com/TMHSDigital/subenum/releases/download/v0.16.0/subenum_0.16.0_linux_amd64.tar.gz"
-      sha256 "d51dbaf9f41cda8b9af5c22ecb4ec68d07da1ac14b94e5b6971c82998945d1b7"
+      url "https://github.com/TMHSDigital/subenum/releases/download/v0.16.1/subenum_0.16.1_linux_amd64.tar.gz"
+      sha256 "19195bb68fa4d9564ae3c575d4aa81796d4040a93897d28f2d0b029996b7995e"
     end
   end
 
