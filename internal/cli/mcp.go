@@ -115,6 +115,13 @@ func runMCP(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	// After the first signal, restore default handling, so a second one
+	// ends the process even if shutting down is stuck (#592), as the scan
+	// CLI does.
+	go func() {
+		<-ctx.Done()
+		stop()
+	}()
 	srv := mcpServer(cfg)
 	if err := srv.Serve(ctx, stdin, stdout); err != nil && !errors.Is(err, context.Canceled) {
 		_, _ = fmt.Fprintf(stderr, "Error: %v\n", err)

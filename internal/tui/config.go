@@ -5,6 +5,8 @@ import (
 	"os"
 	"path/filepath"
 	"time"
+
+	"github.com/TMHSDigital/subenum/internal/output"
 )
 
 type savedConfig struct {
@@ -116,9 +118,13 @@ func saveConfig(sc savedConfig) error {
 		return err
 	}
 	_, werr := tmp.Write(data)
+	if werr == nil {
+		werr = tmp.Sync() // on disk before the rename (#592)
+	}
 	cerr := tmp.Close()
 	if werr == nil && cerr == nil {
 		if werr = os.Rename(tmp.Name(), p); werr == nil {
+			output.SyncDir(filepath.Dir(p))
 			return nil
 		}
 	}

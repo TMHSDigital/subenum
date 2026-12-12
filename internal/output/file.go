@@ -8,6 +8,7 @@ import (
 	"math/rand/v2"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"unicode/utf8"
 )
@@ -160,9 +161,28 @@ func createTemp(dir, prefix string, perm os.FileMode) (*os.File, error) {
 	return nil, fmt.Errorf("creating a temporary file in %s: too many collisions", dir)
 }
 
+// syncFile flushes f's data to disk; a test replaces it.
+var syncFile = (*os.File).Sync
+
+// SyncDir makes a rename in dir durable, best effort: a crash right after
+// it cannot bring back the old name. Windows has no directory sync, and
+// some file systems refuse one, so errors are ignored (#592).
+func SyncDir(dir string) {
+	if runtime.GOOS == "windows" {
+		return
+	}
+	d, err := os.Open(dir) //nolint:gosec // the directory of a file being written
+	if err != nil {
+		return
+	}
+	_ = d.Sync()
+	_ = d.Close()
+}
+
 // Close flushes and closes the file. With commit set, the temporary file
 // replaces the target; otherwise it is discarded and the target is left as it
-// was. A failed flush or close also discards it rather than replacing a good
+// was. The temporary file is synced to disk before the rename. A failed
+// flush, sync or close also discards it rather than replacing a good
 // file with a truncated one. When the complete temporary file cannot replace
 // the target (the target is open in a program that locks it, or is a
 // bind-mounted file), it is kept and the error names it, so the run's output
@@ -174,6 +194,12 @@ func (f *File) Close(commit bool) error {
 	}
 	f.closed = true
 	err := f.Flush()
+	if err == nil && f.tmp && commit {
+		// The data must be on disk before the rename, or a crash soon after
+		// it can leave the target empty on file systems that do not order
+		// the two, losing the file this one replaces (#592).
+		err = syncFile(f.f)
+	}
 	if cerr := f.f.Close(); err == nil {
 		err = cerr
 	}
@@ -182,6 +208,7 @@ func (f *File) Close(commit bool) error {
 	}
 	if commit && err == nil {
 		if err = os.Rename(f.f.Name(), f.path); err == nil {
+			SyncDir(filepath.Dir(f.path))
 			return nil
 		}
 		return fmt.Errorf("%w; the output is kept in %s", err, f.f.Name())

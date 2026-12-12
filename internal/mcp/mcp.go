@@ -16,6 +16,7 @@ import (
 	"io"
 	"slices"
 	"sync"
+	"time"
 
 	"github.com/TMHSDigital/subenum/internal/lineio"
 )
@@ -150,7 +151,8 @@ type session struct {
 // is cancelled. Requests are handled concurrently, except tool calls, which
 // run one at a time; notifications/cancelled stops the call it names. Serve
 // returns once every request it read has been answered, so cancel ctx to
-// stop calls still running.
+// stop calls still running; after a cancel it waits for replies at most
+// stopGrace, in case w has stopped taking writes (#592).
 func (s *Server) Serve(ctx context.Context, r io.Reader, w io.Writer) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -163,7 +165,7 @@ func (s *Server) Serve(ctx context.Context, r io.Reader, w io.Writer) error {
 	// When input ends, finish what was asked, for clients that send their
 	// requests and close stdin; ctx, or a client that stopped reading, stops
 	// it sooner.
-	defer ss.wg.Wait()
+	defer ss.waitHandlers(ctx)
 
 	lines := make(chan inputLine)
 	errc := make(chan error, 1)
@@ -415,6 +417,34 @@ func (ss *session) reply(id json.RawMessage, result any, rerr *rpcError) {
 		b, _ = json.Marshal(response{JSONRPC: "2.0", ID: id, Error: &rpcError{-32603, "internal error: " + err.Error()}})
 	}
 	ss.write(b)
+}
+
+// stopGrace is how long Serve waits, once its context is done, for the
+// requests still running to write their replies (#592).
+var stopGrace = 2 * time.Second
+
+// waitHandlers waits for every request handler to finish. Once ctx is done
+// it waits at most stopGrace more: cancelled calls reply at once, but a
+// reply write blocked on a client that keeps stdout open and stops reading
+// never returns, and must not keep the process from exiting on SIGTERM or
+// Ctrl+C (#592).
+func (ss *session) waitHandlers(ctx context.Context) {
+	done := make(chan struct{})
+	go func() {
+		ss.wg.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+		return
+	case <-ctx.Done():
+	}
+	t := time.NewTimer(stopGrace)
+	defer t.Stop()
+	select {
+	case <-done:
+	case <-t.C:
+	}
 }
 
 // write sends one message line. A failed write means the client stopped
