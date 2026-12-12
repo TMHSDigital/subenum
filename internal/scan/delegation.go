@@ -48,6 +48,7 @@ type parentZone struct {
 
 	noticeOnce sync.Once
 	deadOnce   sync.Once
+	budgetOnce sync.Once
 }
 
 // endpointMaxFails is how many checks in a row an endpoint may fail before
@@ -139,13 +140,26 @@ func (p *parentZone) overBudget() bool {
 	return p.cfg.MaxQueries > 0 && p.queries.Load() >= int64(p.cfg.MaxQueries)
 }
 
+// budgetSpent is overBudget, saying once through notice that the checks
+// stopped there, so a missing dangling-NS hint is not read as a check that
+// found nothing (#605).
+func (p *parentZone) budgetSpent(notice func(string)) bool {
+	if !p.overBudget() {
+		return false
+	}
+	p.budgetOnce.Do(func() {
+		notice(fmt.Sprintf("delegation checks stopped: {max_queries} %d reached; later names that fail with SERVFAIL are not checked for a dangling delegation", p.cfg.MaxQueries))
+	})
+	return true
+}
+
 // delegation asks the zone's name servers which name servers name is
 // delegated to, in turn until one answers, and returns them as NS records;
 // nil when none answered or the name is not delegated. notice reports, once,
 // why no check could be made.
 func (p *parentZone) delegation(ctx context.Context, name string, notice func(string)) []dns.Record {
 	cfg := p.cfg
-	if cfg.scope.excluded(name) || cfg.pastDeadline() || p.overBudget() || ctx.Err() != nil {
+	if cfg.scope.excluded(name) || cfg.pastDeadline() || ctx.Err() != nil || p.budgetSpent(notice) {
 		return nil
 	}
 	endpoints, errMsg, retry := p.servers(ctx)
@@ -175,7 +189,7 @@ func (p *parentZone) delegation(ctx context.Context, name string, notice func(st
 	p.checks.Add(1)
 	logf := cfg.logf()
 	for _, ep := range live {
-		if p.overBudget() || ctx.Err() != nil {
+		if ctx.Err() != nil || p.budgetSpent(notice) {
 			return nil
 		}
 		hosts, sent, err := dns.AskDelegation(ctx, ep, name, cfg.Timeout)

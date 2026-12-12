@@ -316,3 +316,29 @@ func TestDelegationRetriesNameServerLookup(t *testing.T) {
 		t.Errorf("second check: records %v, notices %q; want the delegation and no notice", r, notices)
 	}
 }
+
+// TestDelegationBudgetNotice covers #605: once the checks have spent
+// MaxQueries they stop with one notice, so a later SERVFAIL name's missing
+// dangling-NS hint does not read as a check that found nothing.
+func TestDelegationBudgetNotice(t *testing.T) {
+	zone := delegationZone(t, false)
+	resolver := dnstest.Start(t, func(dnstest.Query) dnstest.Reply { return dnstest.NXDomain })
+	cfg := zoneLookupConfig(resolver, zone)
+	cfg.MaxQueries = 1
+	p := &parentZone{cfg: cfg}
+	p.resolved = true
+	p.endpoints = []string{zone.Addr}
+	var notices []string
+	notice := func(m string) { notices = append(notices, m) }
+	if r := p.delegation(context.Background(), "old.example.com", notice); len(r) != 1 {
+		t.Fatalf("first check: records %v, want the delegation", r)
+	}
+	for _, name := range []string{"old2.example.com", "lame.example.com"} {
+		if r := p.delegation(context.Background(), name, notice); r != nil {
+			t.Errorf("%s: records %v, want none past the budget", name, r)
+		}
+	}
+	if len(notices) != 1 || !strings.Contains(notices[0], "delegation checks stopped: {max_queries} 1 reached") {
+		t.Errorf("notices %q, want one saying the checks stopped at the budget", notices)
+	}
+}

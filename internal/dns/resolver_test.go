@@ -296,6 +296,35 @@ func TestResolveVerboseNoData(t *testing.T) {
 	}
 }
 
+// TestResolveVerbosePartial covers #605: when one type fails and another
+// answers, -v says the answer is partial and why, on every attempt, instead
+// of logging it as resolved.
+func TestResolveVerbosePartial(t *testing.T) {
+	srv := dnstest.Start(t, func(q dnstest.Query) dnstest.Reply {
+		if q.Type == dnsmessage.TypeAAAA {
+			return dnstest.Refused
+		}
+		return dnstest.Reply{A: []string{"192.0.2.10"}}
+	})
+	var lines []string
+	lookup := Lookup{
+		Resolver: NewResolver(time.Second, srv.Addr), Timeout: time.Second, Attempts: 2,
+		Logf: func(format string, args ...any) { lines = append(lines, fmt.Sprintf(format, args...)) },
+	}
+	_, outcome, partial := lookup.ResolvePartial(context.Background(), "www.example.com")
+	if outcome != OutcomeFound || !partial {
+		t.Fatalf("outcome %v partial %v, want a partial answer", outcome, partial)
+	}
+	if len(lines) != 2 {
+		t.Fatalf("verbose lines = %q, want one per attempt", lines)
+	}
+	for _, line := range lines {
+		if !strings.HasPrefix(line, "Partial: www.example.com (A: 192.0.2.10; a type failed: ") || !strings.Contains(line, "REFUSED") {
+			t.Errorf("verbose line %q, want it to say the answer is partial and name the refusal", line)
+		}
+	}
+}
+
 // TestCheckWildcardCNAMEFingerprint covers the second half of #28: with
 // -type CNAME the wildcard fingerprint must carry the CNAME target, otherwise
 // recordsSubset can never filter CNAME-wildcard answers under -force.

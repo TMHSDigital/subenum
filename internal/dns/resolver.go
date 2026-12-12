@@ -651,7 +651,11 @@ func StderrLogf(format string, args ...any) {
 func (l Lookup) resolveWithLog(ctx context.Context, domain string) ([]Record, time.Duration, error) {
 	records, elapsed, err := l.ResolveTypes(ctx, domain)
 	if l.Logf != nil {
-		switch {
+		switch o := Classify(err); {
+		case len(records) > 0 && o != OutcomeFound && o != OutcomeNXDomain:
+			// Some types answered and another failed: the answer is
+			// partial, and the failure is the reason it is retried (#605).
+			l.Logf("Partial: %s (%s: %s; a type failed: %v) in %s", domain, records[0].Type, records[0].Value, err, elapsed)
 		case len(records) > 0:
 			l.Logf("Resolved: %s (%s: %s) in %s", domain, records[0].Type, records[0].Value, elapsed)
 		case err == nil:
