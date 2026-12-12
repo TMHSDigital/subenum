@@ -8,7 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
-- `-dns-server` takes a comma-separated list of up to three trusted resolvers of one transport (`-dns-server 8.8.8.8,1.1.1.1`). Trusted lookups, re-validations of pool hits included, go to each in turn; one that times out or answers REFUSED three times in a row is skipped for 30 seconds while another answers, and one server's answer confirms a name. The TUI's DNS Server field, `subenum mcp -dns-server` and the library's `Options.Resolver` take the same list (#531).
+- `-dns-server` takes a comma-separated list of up to three trusted resolvers of one transport (`-dns-server 8.8.8.8,1.1.1.1`). Trusted lookups, re-validations of pool hits included, go to each in turn; one that times out or answers REFUSED three times in a row is skipped for 30 seconds while another answers, and one server's answer confirms a name. The TUI's DNS Server field, `subenum mcp -dns-server` and the library's `Options.Resolver` take the same list, and a config file may give it as a JSON array, as for `type` (#531, #561).
 
 ### Fixed
 - `-config` given twice reads the last file, as with any flag, not the first; an empty `-config=` is an error instead of reading no defaults file at all (#557).

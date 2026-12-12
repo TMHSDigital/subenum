@@ -302,9 +302,9 @@ func TestDefaultsValueTypes(t *testing.T) {
 			t.Errorf("%s: err = %v, want \"not allowed\"", mode, err)
 		}
 	}
-	f, err := load(`{"exclude": ["a.example.com", "*.b.example.com"], "type": ["A", "CNAME"]}`)
-	if err != nil || f.exclude != "a.example.com,*.b.example.com" || f.recordTypes != "A,CNAME" {
-		t.Errorf("list values: exclude %q, type %q, err %v", f.exclude, f.recordTypes, err)
+	f, err := load(`{"exclude": ["a.example.com", "*.b.example.com"], "type": ["A", "CNAME"], "dns-server": ["1.1.1.1:53", "9.9.9.9:53"]}`)
+	if err != nil || f.exclude != "a.example.com,*.b.example.com" || f.recordTypes != "A,CNAME" || f.dnsServer != "1.1.1.1:53,9.9.9.9:53" {
+		t.Errorf("list values: exclude %q, type %q, dns-server %q, err %v", f.exclude, f.recordTypes, f.dnsServer, err)
 	}
 	// Every bad value is reported, not just the first.
 	if _, err := load(`{"t": "many", "rate": "fast"}`); err == nil || !strings.Contains(err.Error(), "many") || !strings.Contains(err.Error(), "fast") {

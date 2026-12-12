@@ -20,7 +20,7 @@ const (
 var flagTraits = map[string]trait{
 	"attempts": traitPacing, "auto-rate": traitPacing, "axfr": 0, "ct": 0,
 	"dL": traitFile, "depth": 0, "diff": traitFile, "diff-records": 0,
-	"dns-server": 0, "dry-run": traitNoDefault | traitEnvRefused, "exclude": traitList,
+	"dns-server": traitList, "dry-run": traitNoDefault | traitEnvRefused, "exclude": traitList,
 	"exclude-file": traitFile, "follow-records": 0, "force": 0, "format": 0,
 	"hit-rate": 0, "hosts": traitFile, "inconclusive": traitFile, "lab-score": 0,
 	"log-format": 0, "max-duration": traitUnsaved | traitPacing, "max-queries": 0,
