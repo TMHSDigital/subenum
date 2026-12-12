@@ -16,9 +16,15 @@ type NamedFile struct {
 
 // CheckOutputs returns an error when two of outputs name the same file: the
 // one written last would replace the other (#378, #395). Shared by the CLI
-// and the TUI (#576).
+// and the TUI (#576). It also refuses an existing file that is read-only,
+// which CreateFile would refuse when the run writes it, before the scan
+// rather than after it (#601). -state is left out: it is written only when
+// a run stops early.
 func CheckOutputs(outputs []NamedFile) error {
 	for i, out := range outputs {
+		if out.Name != "-state" && readOnly(out.Path) {
+			return fmt.Errorf("%s %s is read-only; make it writable or name another file", out.Name, out.Path)
+		}
 		for _, prev := range outputs[:i] {
 			if SamePath(prev.Path, out.Path) {
 				return fmt.Errorf("%s %s and %s %s name the same file; give each its own", prev.Name, prev.Path, out.Name, out.Path)
@@ -26,6 +32,13 @@ func CheckOutputs(outputs []NamedFile) error {
 		}
 	}
 	return nil
+}
+
+// readOnly reports whether path is an existing regular file without the
+// owner's write bit, which CreateFile refuses.
+func readOnly(path string) bool {
+	fi, err := os.Stat(path)
+	return err == nil && fi.Mode().IsRegular() && fi.Mode().Perm()&0o200 == 0
 }
 
 // CheckInputs returns an error when one of outputs names a file of inputs,

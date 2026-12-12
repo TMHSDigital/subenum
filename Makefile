@@ -8,6 +8,10 @@ GOCLEAN=$(GOCMD) clean
 GOTEST=$(GOCMD) test
 GOVET=$(GOCMD) vet
 BINARY_NAME=subenum
+# On Windows, go build -o subenum writes a file with no extension, which
+# cmd, PowerShell and os/exec (make lab-bench) cannot run (#601).
+EXE := $(if $(filter Windows_NT,$(OS)),.exe,)
+BINARY = $(BINARY_NAME)$(EXE)
 WORDLIST_GEN=wordlist-gen
 VERSION ?= $(shell git describe --tags --dirty --always 2>/dev/null || echo dev)
 LDFLAGS = -ldflags "-X main.Version=$(VERSION)"
@@ -34,7 +38,7 @@ WL_OUTPUT ?= custom-wordlist.txt
 all: build
 
 build:
-	$(GOBUILD) -buildvcs=false $(LDFLAGS) -o $(BINARY_NAME)
+	$(GOBUILD) -buildvcs=false $(LDFLAGS) -o $(BINARY)
 
 test:
 	$(GOTEST) -v ./...
@@ -57,7 +61,7 @@ bench:
 # false positive or on a failing run that calls itself complete. Lab mode
 # sends no traffic off the machine.
 lab-bench: build
-	$(GOCMD) run ./tools/labbench -bin ./$(BINARY_NAME) -write
+	$(GOCMD) run ./tools/labbench -bin ./$(BINARY) -write
 
 clean:
 	$(GOCLEAN)
@@ -91,7 +95,7 @@ wordlist: wordlist-gen
 
 # Launch the interactive TUI (one-click, no arguments needed)
 tui: build
-	./$(BINARY_NAME) -tui
+	./$(BINARY) -tui
 
 # Live targets refuse to run without an explicit DOMAIN.
 require-domain:
@@ -101,27 +105,27 @@ endif
 
 # Run with default parameters (LIVE)
 run: require-domain build
-	./$(BINARY_NAME) -w $(WORDLIST) -t $(CONCURRENCY) -timeout $(TIMEOUT) -dns-server $(DNS_SERVER) $(DOMAIN)
+	./$(BINARY) -w $(WORDLIST) -t $(CONCURRENCY) -timeout $(TIMEOUT) -dns-server $(DNS_SERVER) $(DOMAIN)
 
 # Run with verbose output (LIVE)
 run-verbose: require-domain build
-	./$(BINARY_NAME) -w $(WORDLIST) -t $(CONCURRENCY) -timeout $(TIMEOUT) -dns-server $(DNS_SERVER) -v $(DOMAIN)
+	./$(BINARY) -w $(WORDLIST) -t $(CONCURRENCY) -timeout $(TIMEOUT) -dns-server $(DNS_SERVER) -v $(DOMAIN)
 
 # Run in simulation mode (safe, no actual DNS queries)
 simulate: build
-	./$(BINARY_NAME) -simulate -hit-rate $(HIT_RATE) -w $(WORDLIST) -t $(CONCURRENCY) -timeout $(TIMEOUT) $(SIM_DOMAIN)
+	./$(BINARY) -simulate -hit-rate $(HIT_RATE) -w $(WORDLIST) -t $(CONCURRENCY) -timeout $(TIMEOUT) $(SIM_DOMAIN)
 
 # Run in simulation mode with verbose output (safe, no actual DNS queries)
 simulate-verbose: build
-	./$(BINARY_NAME) -simulate -hit-rate $(HIT_RATE) -w $(WORDLIST) -t $(CONCURRENCY) -timeout $(TIMEOUT) -v $(SIM_DOMAIN)
+	./$(BINARY) -simulate -hit-rate $(HIT_RATE) -w $(WORDLIST) -t $(CONCURRENCY) -timeout $(TIMEOUT) -v $(SIM_DOMAIN)
 
 # Generate a wordlist and use it with simulation mode
 simulate-custom: wordlist build
-	./$(BINARY_NAME) -simulate -hit-rate $(HIT_RATE) -w $(WL_OUTPUT) -t $(CONCURRENCY) -timeout $(TIMEOUT) -v $(WL_DOMAIN)
+	./$(BINARY) -simulate -hit-rate $(HIT_RATE) -w $(WL_OUTPUT) -t $(CONCURRENCY) -timeout $(TIMEOUT) -v $(WL_DOMAIN)
 
 # Generate a wordlist and immediately use it (LIVE)
 run-custom: require-domain wordlist build
-	./$(BINARY_NAME) -w $(WL_OUTPUT) -t $(CONCURRENCY) -timeout $(TIMEOUT) -dns-server $(DNS_SERVER) -v $(DOMAIN)
+	./$(BINARY) -w $(WL_OUTPUT) -t $(CONCURRENCY) -timeout $(TIMEOUT) -dns-server $(DNS_SERVER) -v $(DOMAIN)
 
 # Docker commands
 docker-build:

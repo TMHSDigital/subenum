@@ -28,7 +28,7 @@ type File struct {
 }
 
 // CreateFile opens path for writing results. An existing regular file keeps
-// its permissions; a new one gets 0666 less the process umask, as os.Create
+// its permissions, and one that is read-only is refused at once; a new one gets 0666 less the process umask, as os.Create
 // would, so a umask of 077 keeps results private (#119). A path that is a
 // symlink is followed: the file it points at is replaced, or created when
 // it does not exist yet, and the link kept.
@@ -64,6 +64,14 @@ func createFile(path string, follow bool) (*File, error) {
 			return &File{Writer: bufio.NewWriter(f), path: path, f: f}, nil
 		}
 		keep = fi.Mode().Perm()
+		// A file without the owner's write bit is refused now, on every OS,
+		// as os.Create refused it before #52: Unix would replace it at the
+		// end of the run, while Windows refuses to rename over a read-only
+		// file only after the scan, and the kept temporary file was
+		// read-only too (#601).
+		if keep&0o200 == 0 {
+			return nil, fmt.Errorf("%s is read-only; make it writable or name another file", path)
+		}
 	}
 	// The temporary file is created with the target's mode, never wider:
 	// a private target stays private while it is written. Chmod then
