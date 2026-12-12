@@ -125,14 +125,15 @@ func New(name string, opts Options) (Source, error) {
 // Merge returns the names that are neither among entries nor among extra
 // (the names merged before), for the caller to put after both, so the
 // entries' own order (and a resumed scan's positions) stays put. Names are
-// relative to domain; wordlist.Build normalises them and drops invalid ones
-// and ones too long for domain. It looks the names up with one pass over
+// relative to domain; wordlist.BuildRelative normalises them and drops
+// invalid ones and ones too long for domain, and keeps one that ends in domain
+// whole (#604). It looks the names up with one pass over
 // each list and no map as large as them (#321), and writes to neither: the
 // entries may be a wordlist every -dL target shares, which appending to
 // would copy once per target (#365). The CLI and pkg/subenum share it, so
 // both merge sources the same way (#265).
 func Merge(entries, extra, names []string, domain string) (added []string) {
-	built, _, _ := wordlist.Build(names, domain)
+	built, _, _ := wordlist.BuildRelative(names, domain)
 	return wordlist.NotIn(wordlist.NotIn(built, entries), extra)
 }
 

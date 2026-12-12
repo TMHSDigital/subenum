@@ -12,6 +12,12 @@ import (
 	"strings"
 )
 
+// ValidLabel reports whether label is one a scan can query: 1 to 63 bytes of
+// lower-case letters, digits, hyphens and underscores, with no hyphen at
+// either end. Every candidate, from any source, passes this check; the lab
+// zone holds its owner names to it too (#604).
+func ValidLabel(label string) bool { return validLabel(label) }
+
 // validLabel accepts one lowercased DNS label of 1-63 characters: letters,
 // digits, hyphens (not at either end) and underscores, so service labels such
 // as _dmarc or _domainkey are kept. It is hand-rolled rather than a regexp
@@ -156,6 +162,15 @@ func EachLine(r io.Reader, fn func(string)) error {
 // repeats. To build one list for several domains, use Prepare and For.
 func Build(lines []string, domain string) (entries []string, duplicates, skipped int) {
 	return Prepare(lines).For(domain)
+}
+
+// BuildRelative is Build for names a source gives relative to domain (a
+// zone transfer, CT, an NSEC walk, PTR): a name that ends in domain is the
+// host with domain twice, such as an owner written without its final dot
+// under $ORIGIN, so it is kept as it is, not cut to the prefix in front of
+// domain as a pasted full name is (#604).
+func BuildRelative(names []string, domain string) (entries []string, duplicates, skipped int) {
+	return Prepare(names).forDomain(domain, false)
 }
 
 // Prepared is a wordlist normalized once, so a run over many target domains
@@ -394,13 +409,22 @@ func (pr *Preparer) Prepared() *Prepared {
 // also in the list. The returned slice may be shared between calls;
 // appending to it copies.
 func (p *Prepared) For(domain string) (entries []string, duplicates, skipped int) {
+	return p.forDomain(domain, true)
+}
+
+// forDomain is For, cutting an entry that ends in domain to its prefix only
+// when strip is set.
+func (p *Prepared) forDomain(domain string, strip bool) (entries []string, duplicates, skipped int) {
 	domain = strings.ToLower(strings.TrimSuffix(domain, "."))
 	if p.scope != nil && domain != "" {
 		return p.under(domain)
 	}
 	limit := maxNameLen - 1 - len(domain)
 	skipped = p.invalid
-	suffix := p.targetSuffix(domain)
+	suffix := ""
+	if strip {
+		suffix = p.targetSuffix(domain)
+	}
 	if p.maxLen <= limit && suffix == "" {
 		for _, c := range p.counts {
 			duplicates += int(c) - 1

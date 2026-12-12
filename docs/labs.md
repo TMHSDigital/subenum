@@ -432,6 +432,12 @@ Start a scenario in `examples/labs` with a comment saying what it teaches
 without the lab number and any indented command line, to agents choosing a
 scenario.
 
+A name, and a CNAME target in the scenario, must be one a scan can query:
+letters, digits, `-` and `_` in each label, no `-` at either end, no quotes.
+Anything else is a parse error. A long TXT value can be written as several
+quoted strings (`"v=DKIM1; k=rsa; " "p=MIGf..."`), which are joined into one
+text as in a zone file.
+
 Names the file does not define are NXDOMAIN. The scenario is the whole world
 during a lab, so names outside the scanned domain (such as an external CNAME
 target) are NXDOMAIN too. A CNAME to a name in the scenario is followed as a

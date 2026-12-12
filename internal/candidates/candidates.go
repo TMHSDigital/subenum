@@ -160,7 +160,7 @@ func (c *Set) add(source string, names []string, seed bool) int {
 		c.labels = append(c.labels, source)
 		label = len(c.labels) - 1
 	}
-	proposed, _, _ := wordlist.Build(names, c.target)
+	proposed, _, _ := wordlist.BuildRelative(names, c.target)
 	for _, n := range proposed {
 		set, seen := c.from[n]
 		if _, isNew := fresh[n]; !seen && !isNew {

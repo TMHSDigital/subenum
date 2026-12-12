@@ -120,6 +120,14 @@ func TestAnswerNSMXTXT(t *testing.T) {
 	if want := []string{"v=spf1 include:_spf.example.net -all"}; !slices.Equal(apex.TXT, want) {
 		t.Errorf("TXT = %q, want %q", apex.TXT, want)
 	}
+	// #604: several quoted strings are one text, joined as RFC 1035 does.
+	multi := mustParse(t, "@ TXT \"v=DKIM1; k=rsa; \" \"p=MIGf\"\nx TXT \"a b\"   \"c\"\n")
+	if got, want := multi.Answer("", "lab.example").TXT, []string{"v=DKIM1; k=rsa; p=MIGf"}; !slices.Equal(got, want) {
+		t.Errorf("multi-string TXT = %q, want %q", got, want)
+	}
+	if got, want := multi.Answer("x", "lab.example").TXT, []string{"a bc"}; !slices.Equal(got, want) {
+		t.Errorf("multi-string TXT = %q, want %q", got, want)
+	}
 	if want := []string{"10 mx1.lab.example", "20 mx.example.net"}; !slices.Equal(apex.MX, want) {
 		t.Errorf("MX = %q, want %q", apex.MX, want)
 	}
@@ -245,6 +253,16 @@ func TestParseErrors(t *testing.T) {
 		{"shop CNAME *.www", `line 1: bad CNAME target "*.www"`},
 		{"shop CNAME a..b", `line 1: bad CNAME target "a..b"`},
 		{"shop CNAME @.www", `line 1: bad CNAME target "@.www"`},
+		// #604: names the scanner's label rule refuses could never be found.
+		{"-www A 192.0.2.2", `line 1: bad name "-www": not a name a scan can query`},
+		{"www- A 192.0.2.2", `line 1: bad name "www-": not a name a scan can query`},
+		{"a+b A 192.0.2.2", `line 1: bad name "a+b": not a name a scan can query`},
+		{"café A 192.0.2.2", `line 1: bad name "café": not a name a scan can query`},
+		{`"www" A 192.0.2.1`, `line 1: bad name "\"www\"": not a name a scan can query`},
+		{"shop CNAME www-", `line 1: bad CNAME target "www-": not a name a scan can query`},
+		// #604: a quote is part of quoted strings only.
+		{`@ TXT "a" b`, `line 1: @: TXT "a" b: quote every string of the text, or none`},
+		{`@ TXT a"b"`, `line 1: @: TXT a"b": quote every string of the text, or none`},
 	} {
 		_, err := Parse(strings.NewReader(tc.in))
 		if err == nil || err.Error() != tc.want {

@@ -215,6 +215,6 @@ func Candidates(target string, names, entries, extra, found, excludes []string) 
 		}
 		rel = append(rel, r)
 	}
-	built, _, _ := wordlist.Build(rel, target)
+	built, _, _ := wordlist.BuildRelative(rel, target)
 	return wordlist.NotIn(wordlist.NotIn(built, entries), extra)
 }

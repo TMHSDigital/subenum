@@ -260,3 +260,23 @@ func TestManySources(t *testing.T) {
 		}
 	}
 }
+
+// TestAddKeepsDoubledSuffix covers #604: a source's names are relative to
+// the target, so one that ends in the target is the host with the target
+// twice (a zone-file owner written without its final dot), not a pasted
+// full name to cut down, and its source is credited for that host only.
+func TestAddKeepsDoubledSuffix(t *testing.T) {
+	c := New("example.com", []string{"www"}, nil)
+	if n := c.Add(AXFR, []string{"www.example.com", "api.example.com"}); n != 2 {
+		t.Errorf("Add = %d, want both doubled names added", n)
+	}
+	if got, want := c.Entries(), []string{"www", "www.example.com", "api.example.com"}; !slices.Equal(got, want) {
+		t.Errorf("Entries = %v, want %v", got, want)
+	}
+	if got := c.SourcesOf("www.example.com"); slices.Contains(got, AXFR) {
+		t.Errorf("SourcesOf(www.example.com) = %v, want no axfr: the transfer gave www.example.com.example.com", got)
+	}
+	if got := c.SourcesOf("www.example.com.example.com"); !slices.Contains(got, AXFR) {
+		t.Errorf("SourcesOf(www.example.com.example.com) = %v, want axfr", got)
+	}
+}

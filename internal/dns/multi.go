@@ -232,6 +232,12 @@ func (c *healthConn) Read(p []byte) (int, error) {
 	case len(c.hdr) == 6:
 		c.done = true
 		c.h.noteRead(c.hdr[2:], nil)
+	case err != nil && errors.Is(err, io.EOF):
+		// The server closed the connection before a reply header: on a
+		// stream that is a failure, as a reset is (#604). noteRead keeps
+		// io.EOF neutral for its other callers.
+		c.done = true
+		c.h.fail()
 	case err != nil:
 		c.done = true
 		c.h.noteRead(nil, err)

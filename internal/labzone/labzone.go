@@ -20,7 +20,7 @@
 //	blog     CNAME    ghost.example.net.     # absolute target (trailing dot)
 //	*.dev    A        192.0.2.99
 //	mail     MX       10 mx1                 # preference and host (relative or absolute)
-//	@        TXT      "v=spf1 -all"          # the rest of the line; quotes are optional, and keep a # and repeated spaces
+//	@        TXT      "v=spf1 -all"          # the rest of the line; quotes are optional, keep a # and repeated spaces, and several quoted strings join
 //	@        HTTPS    1 . alpn=h2,h3 port=443 # priority, host ("." or a name), alpn and port
 //	sub      NS       ns1.gone.example.net.  # a delegated subzone
 //	slow     TIMEOUT                         # never answered
@@ -54,6 +54,7 @@ import (
 	"github.com/TMHSDigital/subenum/internal/dns"
 	"github.com/TMHSDigital/subenum/internal/dnssecwire"
 	"github.com/TMHSDigital/subenum/internal/dnsserver"
+	"github.com/TMHSDigital/subenum/internal/wordlist"
 	"golang.org/x/net/dns/dnsmessage"
 )
 
@@ -471,12 +472,40 @@ var recordTypes = []recordType{
 		if e.cname != "" {
 			return fmt.Errorf("%s: a CNAME cannot be combined with other records", owner)
 		}
-		if len(value) >= 2 && strings.HasPrefix(value, `"`) && strings.HasSuffix(value, `"`) {
-			value = value[1 : len(value)-1]
+		text, err := txtValue(value)
+		if err != nil {
+			return fmt.Errorf("%s: %w", owner, err)
 		}
-		e.txt = append(e.txt, value)
+		e.txt = append(e.txt, text)
 		return nil
 	}},
+}
+
+// txtValue is the text of a TXT value: unquoted as written, or one or more
+// quoted strings, joined as RFC 1035 joins a record's strings, the way a
+// zone file writes a long value such as a DKIM key (#604). A quote anywhere
+// else is an error, not served as part of the text.
+func txtValue(value string) (string, error) {
+	if !strings.HasPrefix(value, `"`) {
+		if strings.Contains(value, `"`) {
+			return "", fmt.Errorf("TXT %s: quote every string of the text, or none", value)
+		}
+		return value, nil
+	}
+	var b strings.Builder
+	for rest := value; rest != ""; {
+		s, ok := strings.CutPrefix(rest, `"`)
+		if !ok {
+			return "", fmt.Errorf("TXT %s: quote every string of the text, or none", value)
+		}
+		text, after, ok := strings.Cut(s, `"`)
+		if !ok {
+			return "", fmt.Errorf(`TXT %s: a " is never closed`, value)
+		}
+		b.WriteString(text)
+		rest = strings.TrimLeft(after, " \t")
+	}
+	return b.String(), nil
 }
 
 // addHost appends a record whose value is a host name, relative to the
@@ -628,6 +657,11 @@ func cnameTarget(value string) (string, error) {
 		if label == "" || len(label) > 63 || strings.ContainsAny(label, "*@ ") {
 			return "", fmt.Errorf("bad CNAME target %q", value)
 		}
+		// A target in the zone is a name the scan may be led to, so it
+		// follows the scanner's label rule as owner names do (#604).
+		if !strings.HasSuffix(value, ".") && !wordlist.ValidLabel(label) {
+			return "", fmt.Errorf("bad CNAME target %q: not a name a scan can query", value)
+		}
 	}
 	return value, nil
 }
@@ -652,6 +686,11 @@ func parseName(s string) (string, bool, error) {
 	for _, label := range strings.Split(s, ".") {
 		if label == "" || len(label) > 63 || strings.ContainsAny(label, "*@ ") {
 			return "", false, fmt.Errorf("bad name %q", s)
+		}
+		// A name the scanner's label rule refuses can never be queried, so
+		// the lab score would count it missed whatever the settings (#604).
+		if !wordlist.ValidLabel(label) {
+			return "", false, fmt.Errorf("bad name %q: not a name a scan can query", s)
 		}
 	}
 	return s, wild, nil

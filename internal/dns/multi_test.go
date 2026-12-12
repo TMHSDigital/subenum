@@ -239,6 +239,31 @@ func TestHealthConnReadsTheRCodeOnce(t *testing.T) {
 	}
 }
 
+// TestHealthConnCountsAHangUp covers #604: a stream server that closes the
+// connection before any reply header has failed that lookup, and a member
+// that keeps doing it is benched.
+func TestHealthConnCountsAHangUp(t *testing.T) {
+	h := &serverHealth{}
+	for range benchAfter {
+		c := &healthConn{Conn: &pieces{}, h: h}
+		if _, err := c.Read(make([]byte, 64)); !errors.Is(err, io.EOF) {
+			t.Fatalf("Read error = %v, want io.EOF", err)
+		}
+	}
+	if !h.benched(time.Now()) {
+		t.Errorf("after %d hang-ups: fails %d, want the member benched", benchAfter, h.fails)
+	}
+	// After a whole header, the end of the stream says nothing more.
+	h = &serverHealth{}
+	c := &healthConn{Conn: &pieces{chunks: [][]byte{{0, 12, 0, 1, 0x81, 0}}}, h: h}
+	buf := make([]byte, 64)
+	_, _ = c.Read(buf)
+	_, _ = c.Read(buf)
+	if h.fails != 0 {
+		t.Errorf("an answer then the end of the stream: fails %d, want 0", h.fails)
+	}
+}
+
 // TestMultiDialerBenchesFailedDials covers #556: a member that cannot be
 // reached is benched after benchAfter failed dials, and a dial abandoned
 // with its lookup counts for nothing.
