@@ -438,7 +438,7 @@ subenum man > /usr/local/share/man/man1/subenum.1
 | `2` | Invalid flags or arguments |
 | `3` | `-dL`: some targets failed while others completed |
 | `4` | `-diff`: names were added or removed (or, with `-diff-records`, changed); `subenum diff`: the two files differ |
-| `130` / `143` | Interrupted by SIGINT (`Ctrl+C`) / SIGTERM; partial results are kept and `-resume` continues ([Resuming](https://tmhsdigital.github.io/subenum/scanning.html#interrupting-and-resuming)) |
+| `130` / `143` / `129` | Interrupted by SIGINT (`Ctrl+C`) / SIGTERM / SIGHUP (Unix: a closed terminal or dropped SSH session); partial results are kept and `-resume` continues ([Resuming](https://tmhsdigital.github.io/subenum/scanning.html#interrupting-and-resuming)) |
 
 ## Reading the results
 

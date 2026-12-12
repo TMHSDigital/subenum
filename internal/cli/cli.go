@@ -55,7 +55,8 @@ const (
 )
 
 // Exit codes, documented in the README and in -h (#82). A signal exits with
-// the shell convention 128+signum: 130 for SIGINT, 143 for SIGTERM.
+// the shell convention 128+signum: 129 for SIGHUP, 130 for SIGINT, 143 for
+// SIGTERM.
 const (
 	exitOK      = 0
 	exitFailure = 1 // a scan, the wordlist, the domain list or the output file failed
@@ -70,6 +71,8 @@ const exitCodesHelp = `Exit codes:
   2    invalid flags or arguments
   3    -dL: some targets failed while others completed
   4    -diff: names were added or removed (or, with -diff-records, changed) since the previous run; subenum diff: the files differ
+  129  hung up (SIGHUP, a closed terminal or dropped SSH session, Unix only);
+       partial results are kept as for 130
   130  interrupted (SIGINT, Ctrl+C); partial results are kept (in the resume
        state when the -o file is also the -diff baseline, left unchanged)
   143  terminated (SIGTERM); partial results are kept as for 130

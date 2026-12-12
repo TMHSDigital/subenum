@@ -661,14 +661,15 @@ func (s *session) setProgress() {
 	}
 }
 
-// handleSignals cancels the run on an interrupt or SIGTERM and records the
-// exit code for it. The returned stop ends the signal handling.
+// handleSignals cancels the run on an interrupt, SIGTERM or (on Unix) SIGHUP
+// and records the exit code for it. The returned stop ends the signal
+// handling.
 func (s *session) handleSignals(ctx context.Context, cancel context.CancelFunc) (stop func()) {
 	sigCh := make(chan os.Signal, 1)
 	if s.a.signals != nil {
 		sigCh = s.a.signals // tests deliver an interrupt on any OS
 	}
-	signal.Notify(sigCh, os.Interrupt, syscall.SIGTERM)
+	signal.Notify(sigCh, append([]os.Signal{os.Interrupt, syscall.SIGTERM}, hangupSignals()...)...)
 	if s.a.signalReady != nil {
 		close(s.a.signalReady)
 	}
@@ -679,10 +680,14 @@ func (s *session) handleSignals(ctx context.Context, cancel context.CancelFunc) 
 			// Restore default handling so a second Ctrl+C force-quits a run
 			// that is stuck draining (for example on a blocked stdout pipe).
 			signal.Stop(sigCh)
-			if sig == syscall.SIGTERM {
+			switch sig {
+			case syscall.SIGTERM:
 				out.Info("SIGTERM received, shutting down gracefully...")
 				s.signalCode.Store(143)
-			} else {
+			case syscall.SIGHUP:
+				out.Info("SIGHUP received (terminal closed), shutting down gracefully...")
+				s.signalCode.Store(129)
+			default:
 				out.Info("Interrupt received, shutting down gracefully (Ctrl+C again to force quit)...")
 				s.signalCode.Store(130)
 			}

@@ -39,6 +39,7 @@ Flags may appear before or after the domain. The domain is normalized to its hos
 | `2` | Invalid arguments or configuration |
 | `3` | Some `-dL` targets failed |
 | `4` | `-diff` found added or removed names (or, with `-diff-records`, changed records); `subenum diff` found differences |
+| `129` | Hung up (SIGHUP: a closed terminal or dropped SSH session; Unix only) |
 | `130` | Interrupted (Ctrl+C) |
 | `143` | Terminated (SIGTERM) |
 

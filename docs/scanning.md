@@ -44,7 +44,7 @@ With `-dL`, each domain is scanned in turn as an independent scan: `-max-queries
 
 ## Interrupting and resuming
 
-Press `Ctrl+C` at any time to abort. In-flight queries drain, partial results are flushed, and the process exits with code 130 (143 for SIGTERM, as sent by `docker stop` or systemd). Interrupted lookups are not counted as resolver failures.
+Press `Ctrl+C` at any time to abort. In-flight queries drain, partial results are flushed, and the process exits with code 130 (143 for SIGTERM, as sent by `docker stop` or systemd; 129 for SIGHUP, as sent on Unix when the terminal closes or an SSH session drops). Interrupted lookups are not counted as resolver failures.
 
 subenum also saves where it stopped to `subenum-resume.json` (or the path given with `-state`): the original command line, a checksum of each input file, the position in the wordlist per target, and the results found so far. Continue with:
 
