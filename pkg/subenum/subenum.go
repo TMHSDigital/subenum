@@ -838,10 +838,13 @@ func (c Config) options() (scan.Options, error) {
 	if err != nil {
 		return scan.Options{}, err
 	}
-	if c.ServiceNames && !slices.Contains(types, "SRV") {
+	// The rules that combine settings are shared with the CLI, the TUI and
+	// the MCP tools (#581); the wording is the library's.
+	combo := scan.Combination{Types: types, ServiceNames: c.ServiceNames, PTR: c.PTR}
+	switch err := combo.CheckTypes(); {
+	case errors.Is(err, scan.ErrServiceNamesNeedSRV):
 		return scan.Options{}, errors.New(`subenum: ServiceNames needs "SRV" among Types`)
-	}
-	if c.PTR && types != nil && !slices.Contains(types, "A") && !slices.Contains(types, "AAAA") {
+	case errors.Is(err, scan.ErrPTRNeedsAddresses):
 		return scan.Options{}, errors.New(`subenum: PTR needs "A" or "AAAA" among Types, whose addresses it looks up`)
 	}
 
@@ -850,7 +853,8 @@ func (c Config) options() (scan.Options, error) {
 		words = DefaultWords()
 	}
 	entries, _, _ := wordlist.Build(words, domain)
-	if len(entries) == 0 && len(c.Sources) == 0 && !c.ServiceNames {
+	combo.NoWordlist, combo.Sources = len(entries) == 0, len(c.Sources) > 0
+	if combo.CheckNames() != nil {
 		return scan.Options{}, ErrNoWords
 	}
 	var deep []string
