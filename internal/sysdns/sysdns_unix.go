@@ -10,7 +10,8 @@ import (
 // resolvConf is the file read; tests do not change it.
 const resolvConf = "/etc/resolv.conf"
 
-// Server returns the system resolver's address as ip:53.
+// Server returns the system resolvers, up to three nameservers of
+// resolv.conf, as a -dns-server list of ip:53 (#591).
 func Server() (string, error) {
 	f, err := os.Open(resolvConf)
 	if err != nil {

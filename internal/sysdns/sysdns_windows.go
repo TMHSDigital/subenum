@@ -11,8 +11,8 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// Server returns the first DNS server of the preferred network adapter that
-// is up, as ip:53.
+// Server returns the DNS servers of the network adapters that are up, the
+// preferred adapter's first, as a -dns-server list of ip:53 (#591).
 func Server() (string, error) {
 	size := uint32(15000)
 	var buf []byte
@@ -31,35 +31,35 @@ func Server() (string, error) {
 	return "", errors.New("reading the network adapters' DNS servers: the list kept growing")
 }
 
-// firstServer returns the first DNS server of the adapter that is up with
-// the lowest interface metric, the one Windows prefers. The site-local
-// fec0:0:0:ffff::1-3 addresses Windows lists when IPv6 has no server
-// configured are skipped, as Go's own resolver skips them.
+// firstServer returns the DNS servers of the adapters that are up as a
+// -dns-server list (see pick): those of the adapter with the lowest
+// interface metric, the one Windows prefers, first, each adapter's in its
+// own order. The site-local fec0:0:0:ffff::1-3 addresses Windows lists
+// when IPv6 has no server configured are skipped, as Go's own resolver
+// skips them.
 func firstServer(a *windows.IpAdapterAddresses) (string, error) {
-	best, bestMetric := "", uint32(0)
+	var cands []candidate
 	for ; a != nil; a = a.Next {
 		if a.OperStatus != windows.IfOperStatusUp {
 			continue
 		}
 		for d := a.FirstDnsServerAddress; d != nil; d = d.Next {
 			ip := d.Address.IP()
-			if ip == nil || ip.IsUnspecified() || isDefaultSiteLocal(ip) {
+			if ip == nil || isDefaultSiteLocal(ip) {
 				continue
 			}
 			metric := a.Ipv4Metric
 			if ip.To4() == nil {
 				metric = a.Ipv6Metric
 			}
-			if best == "" || metric < bestMetric {
-				best, bestMetric = net.JoinHostPort(ip.String(), "53"), metric
-			}
-			break // the adapter's first server is the one it uses
+			cands = append(cands, candidate{ip: ip, metric: metric})
 		}
 	}
-	if best == "" {
+	list := pick(cands)
+	if list == "" {
 		return "", errors.New("no network adapter that is up has a DNS server")
 	}
-	return best, nil
+	return list, nil
 }
 
 // isDefaultSiteLocal reports whether ip is fec0:0:0:ffff::1, ::2 or ::3.
