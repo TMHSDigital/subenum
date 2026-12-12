@@ -151,7 +151,8 @@ func TestSavedConfigFile(t *testing.T) {
   "stats": "run.json",
   "follow_records": true,
   "srv": true,
-  "ptr": true
+  "ptr": true,
+  "hide_lab_score": true
 }`},
 		"normalized, hidden and blank rows": {sparse, `{
   "domain": "example.com",

@@ -459,8 +459,8 @@ func TestTUIOptionsFromFlags(t *testing.T) {
 	if opts.Settings["simulate-zone"] != "lab1-first-scan" || !slices.Contains(opts.Labs, "lab1-first-scan") || opts.LabWords == "" || stderr.Len() != 0 {
 		t.Errorf("-simulate-zone lab1: Settings %v, labs %v, stderr %q", opts.Settings, opts.Labs, stderr.String())
 	}
-	addr, stop, err := opts.StartLab("lab1-first-scan")
-	if err != nil || addr == "" {
+	addr, zone, stop, err := opts.StartLab("lab1-first-scan")
+	if err != nil || addr == "" || zone == nil {
 		t.Fatalf("StartLab: %q, %v", addr, err)
 	}
 	stop()

@@ -1,6 +1,7 @@
 package labzone
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 )
@@ -101,4 +102,35 @@ func (z *Zone) Score(origin string, found []string, outside func(name string) bo
 	}
 	slices.Sort(s.Undefined)
 	return s
+}
+
+// Lines is the score as the lines the CLI and the TUI show at the end of a
+// lab target (#529, #593): found of defined, then the names missed with the
+// record types that find them, the names the scenario makes fail, and the
+// results it does not define, each relative to origin.
+func (s Score) Lines(origin string) []string {
+	rel := func(name string) string { return strings.TrimSuffix(name, "."+origin) }
+	lines := []string{fmt.Sprintf("Lab score for %s: found %d of the %d names the scenario defines", origin, s.Found, s.Defined)}
+	if len(s.Missed) > 0 {
+		var missed []string
+		for _, m := range s.Missed {
+			missed = append(missed, fmt.Sprintf("%s (%s)", rel(m.Name), strings.Join(m.Types, ", ")))
+		}
+		lines = append(lines, "  missed: "+strings.Join(missed, ", "))
+	}
+	if len(s.Failing) > 0 {
+		var failing []string
+		for _, n := range s.Failing {
+			failing = append(failing, rel(n))
+		}
+		lines = append(lines, "  made to fail by the scenario: "+strings.Join(failing, ", "))
+	}
+	if len(s.Undefined) > 0 {
+		var undefined []string
+		for _, n := range s.Undefined {
+			undefined = append(undefined, rel(n))
+		}
+		lines = append(lines, "  reported but not in the scenario: "+strings.Join(undefined, ", "))
+	}
+	return lines
 }

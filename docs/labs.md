@@ -50,8 +50,10 @@ Lab score for lab.example: found 5 of the 6 names the scenario defines
 
 It lists the names missed with the record types that find each, the names the
 scenario makes fail, and results it does not define (false positives).
-`-stats` records it under each target's `lab` key. A teacher who wants students
-to work it out first can hide it with `-lab-score=false`.
+`-stats` records it under each target's `lab` key. The TUI shows it on the
+finished scan screen and records it in the Stats File. A teacher who wants
+students to work it out first can hide it with `-lab-score=false`, or the TUI's
+**Hide Lab Score** toggle.
 
 Each lab ends with questions. The answers are folded underneath; try first.
 

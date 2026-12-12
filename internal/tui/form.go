@@ -14,6 +14,7 @@ import (
 	"charm.land/lipgloss/v2"
 
 	"github.com/TMHSDigital/subenum/internal/dns"
+	"github.com/TMHSDigital/subenum/internal/labzone"
 	"github.com/TMHSDigital/subenum/internal/output"
 	"github.com/TMHSDigital/subenum/internal/passive"
 	"github.com/TMHSDigital/subenum/internal/scan"
@@ -25,8 +26,9 @@ import (
 // Form fields in tab order. Each constant is both the field's position on the
 // form and its index into formFields, formModel.inputs and formModel.toggles.
 const (
-	fieldDomain = iota
-	fieldLab    // -simulate-zone: a built-in lab scenario, or none (#528)
+	fieldDomain       = iota
+	fieldLab          // -simulate-zone: a built-in lab scenario, or none (#528)
+	fieldHideLabScore // -lab-score=false: leave out the lab's score (#593)
 	fieldWordlist
 	fieldNoWordlist // -no-wordlist: test only the names the other fields add (#527)
 	fieldHosts      // -hosts: full host names to resolve instead of a wordlist (#531)
@@ -100,6 +102,9 @@ type formField struct {
 	// gate is the toggle that must be ON for this field to be shown and
 	// reachable. Zero means always shown (fieldDomain is never a toggle).
 	gate int
+	// negate is set for a toggle that is ON when its flag is false, such as
+	// Hide Lab Score for -lab-score (#593).
+	negate bool
 }
 
 // formFields is indexed by the field constants.
@@ -108,6 +113,8 @@ var formFields = [fieldCount]formField{
 		saved: func(c *savedConfig) any { return &c.Domain }},
 	fieldLab: {label: "Lab Scenario", flag: "simulate-zone", kind: choiceField,
 		saved: func(c *savedConfig) any { return &c.Lab }},
+	fieldHideLabScore: {label: "Hide Lab Score", flag: "lab-score", negate: true, kind: toggleField,
+		saved: func(c *savedConfig) any { return &c.HideLabScore }},
 	fieldWordlist: {label: "Wordlist", flag: "w", kind: textField, placeholder: "empty = bundled top-5000 list",
 		saved: func(c *savedConfig) any { return &c.Wordlist }},
 	fieldHosts: {label: "Hosts File", flag: "hosts", kind: textField, placeholder: "optional, full host names instead of a wordlist",
@@ -222,7 +229,8 @@ func (f formField) set(c *savedConfig, v string) {
 	case *int:
 		*p, _ = strconv.Atoi(v)
 	case *bool:
-		*p, _ = strconv.ParseBool(v)
+		b, err := strconv.ParseBool(v)
+		*p = err == nil && b != f.negate
 	}
 }
 
@@ -334,7 +342,7 @@ func (m *formModel) isToggle() bool {
 // shown reports whether field f is on the form: its gate, if any, is ON,
 // and a lab does not fix or rule it out (#528).
 func (m *formModel) shown(f int) bool {
-	return m.gateOn(f) && !m.labFixed(f)
+	return m.gateOn(f) && !m.labFixed(f) && (f != fieldHideLabScore || m.lab() != "")
 }
 
 // gateOn reports whether field f's gate, if any, is ON.
@@ -508,6 +516,9 @@ func (m formModel) rows() []string {
 		case labOff[f] && m.lab() != "":
 			rows = append(rows, dimmedRow.Render(fmt.Sprintf("  %-22s(off in lab mode)", spec.name()+":")))
 			continue
+		case f == fieldHideLabScore && m.lab() == "":
+			rows = append(rows, dimmedRow.Render(fmt.Sprintf("  %-22s(choose a %s)", spec.name()+":", formFields[fieldLab].name())))
+			continue
 		}
 		if !m.shown(f) {
 			gate := formFields[spec.gate].name()
@@ -615,7 +626,9 @@ func (m *formModel) remembered() savedConfig {
 	var sc savedConfig
 	for f, spec := range formFields {
 		if spec.kind == toggleField {
-			spec.set(&sc, strconv.FormatBool(m.toggles[f]))
+			if p, ok := spec.saved(&sc).(*bool); ok {
+				*p = m.toggles[f] // the toggle's state, not its flag's value
+			}
 			continue
 		}
 		v := strings.TrimSpace(m.inputs[f].Value())
@@ -878,22 +891,24 @@ func (m *formModel) validate() (formValues, string) {
 			MaxDuration:     maxDuration,
 			RatePerResolver: ratePerResolver,
 		},
-		wordlist:   wl,
-		lab:        lab,
-		noWordlist: m.toggles[fieldNoWordlist],
-		hosts:      hosts,
-		targets:    targets,
-		sources:    sources,
-		resolvers:  resolvers,
-		permute:    m.toggles[fieldPermute],
-		axfr:       m.toggles[fieldAXFR],
-		nsecWalk:   m.toggles[fieldNSECWalk],
-		srv:        m.toggles[fieldSRV],
-		ptr:        m.toggles[fieldPTR],
-		outputFile: outputFile,
-		statsFile:  statsFile,
-		format:     format,
-		saved:      saved,
+		wordlist: wl,
+		lab:      lab,
+		// As -lab-score=false (#593).
+		hideLabScore: m.toggles[fieldHideLabScore],
+		noWordlist:   m.toggles[fieldNoWordlist],
+		hosts:        hosts,
+		targets:      targets,
+		sources:      sources,
+		resolvers:    resolvers,
+		permute:      m.toggles[fieldPermute],
+		axfr:         m.toggles[fieldAXFR],
+		nsecWalk:     m.toggles[fieldNSECWalk],
+		srv:          m.toggles[fieldSRV],
+		ptr:          m.toggles[fieldPTR],
+		outputFile:   outputFile,
+		statsFile:    statsFile,
+		format:       format,
+		saved:        saved,
 	}
 	if err := v.Validate(); err != nil {
 		return formValues{}, scan.Render(err.Error(), settingLabel)
@@ -919,22 +934,26 @@ type formValues struct {
 	// Options holds the engine settings. Entries and Seed are set per pass by
 	// options, Pool and Deadline by beginScan; MaxDuration 0 means unlimited.
 	scan.Options
-	wordlist   string
-	lab        string   // the built-in lab scenario to serve and scan, or "" (#528)
-	hosts      string   // -hosts file: full host names instead of a wordlist (#531)
-	targets    []string // the domains to scan, in order; Domain is the one scanning (#531)
-	noWordlist bool     // test only the names sources, zone queries and service names add (#527)
-	sources    []string // passive sources asked before the scan, in passive.Known order
-	resolvers  string   // resolver pool file; "" means the single DNS server
-	permute    bool     // a second pass over permutations of the names found
-	axfr       bool     // ask the zone's name servers for a zone transfer first (#418)
-	nsecWalk   bool     // walk a plain-NSEC zone's chain first (#418)
-	srv        bool     // also look up the built-in service names, as -srv (#476)
-	ptr        bool     // a PTR pass after the scan, as -ptr (#476)
-	outputFile string
-	statsFile  string // the run-quality report file, as -stats; "" for none (#418)
-	format     output.Format
-	saved      savedConfig // what saveConfig writes for the next session
+	wordlist string
+	lab      string // the built-in lab scenario to serve and scan, or "" (#528)
+	// hideLabScore leaves the lab score out, as -lab-score=false (#593);
+	// labZone is the lab's scenario to score against, set once it is served.
+	hideLabScore bool
+	labZone      *labzone.Zone
+	hosts        string   // -hosts file: full host names instead of a wordlist (#531)
+	targets      []string // the domains to scan, in order; Domain is the one scanning (#531)
+	noWordlist   bool     // test only the names sources, zone queries and service names add (#527)
+	sources      []string // passive sources asked before the scan, in passive.Known order
+	resolvers    string   // resolver pool file; "" means the single DNS server
+	permute      bool     // a second pass over permutations of the names found
+	axfr         bool     // ask the zone's name servers for a zone transfer first (#418)
+	nsecWalk     bool     // walk a plain-NSEC zone's chain first (#418)
+	srv          bool     // also look up the built-in service names, as -srv (#476)
+	ptr          bool     // a PTR pass after the scan, as -ptr (#476)
+	outputFile   string
+	statsFile    string // the run-quality report file, as -stats; "" for none (#418)
+	format       output.Format
+	saved        savedConfig // what saveConfig writes for the next session
 }
 
 // zoneLookup reports whether the scan starts by asking the domain's name

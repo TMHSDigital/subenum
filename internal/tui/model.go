@@ -17,6 +17,7 @@ import (
 	"github.com/TMHSDigital/subenum/data"
 	"github.com/TMHSDigital/subenum/internal/candidates"
 	"github.com/TMHSDigital/subenum/internal/dns"
+	"github.com/TMHSDigital/subenum/internal/labzone"
 	"github.com/TMHSDigital/subenum/internal/output"
 	"github.com/TMHSDigital/subenum/internal/passes"
 	"github.com/TMHSDigital/subenum/internal/passive"
@@ -78,6 +79,8 @@ type Model struct {
 	// labStop shuts down the running lab's local server once its scan is
 	// left; nil outside a lab (#528).
 	labStop func()
+	// labFound is every name the lab scan found, for its score (#593).
+	labFound []string
 
 	// Several targets (#531): ti is the one scanning, doneTargets the
 	// summaries of those before it, anyFailed whether one of them failed.
@@ -111,8 +114,9 @@ type Options struct {
 	// order (#528).
 	Labs []string
 	// StartLab serves a lab scenario for lab.example from a loopback DNS
-	// server, returning its address and a function that shuts it down.
-	StartLab func(name string) (addr string, stop func(), err error)
+	// server, returning its address, the scenario's zone (for the lab
+	// score, #593) and a function that shuts it down.
+	StartLab func(name string) (addr string, zone *labzone.Zone, stop func(), err error)
 	// LabWords is the lab wordlist, which a lab scans when the Wordlist
 	// field is empty, as -simulate-zone does without -w.
 	LabWords string
@@ -324,11 +328,14 @@ func loadWordlistCmd(ctx context.Context, vals formValues, o Options) tea.Cmd {
 			if o.StartLab == nil {
 				return wordlistLoadedMsg{ctx: ctx, cfg: vals, labErr: errors.New("this build has no lab scenarios")}
 			}
-			addr, stop, err := o.StartLab(vals.lab)
+			addr, zone, stop, err := o.StartLab(vals.lab)
 			if err != nil {
 				return wordlistLoadedMsg{ctx: ctx, cfg: vals, labErr: err}
 			}
 			vals.DNSServer, vals.ZoneServer, labStop = addr, addr, stop
+			if !vals.hideLabScore {
+				vals.labZone = zone
+			}
 		}
 		entries, skipped, err := loadWordlist(vals, o)
 		pool, poolErr := loadPool(vals)
@@ -492,6 +499,7 @@ func (m Model) startTarget(ctx context.Context, loaded wordlistLoadedMsg) (tea.M
 	m.vals, m.final = vals, scan.Event{}
 	m.lookups, m.cands, m.foundBy = loaded.lookups, loaded.cands, map[string]int{}
 	m.entries, m.extra, m.names, m.pool, m.deadline, m.zone = entries, loaded.extra, nil, pool, time.Time{}, loaded.zone
+	m.labFound = nil
 
 	m.state = stateScan
 	m.labStop = loaded.labStop
@@ -792,6 +800,9 @@ func (m *Model) record(r scan.Result, followed bool) {
 			m.names = append(m.names, r.Subdomain)
 		}
 	}
+	if m.vals.labZone != nil {
+		m.labFound = append(m.labFound, r.Subdomain) // every pass's, as the CLI scores (#593)
+	}
 	if m.scanView.ptr && m.scanView.stage != stagePTR {
 		m.ptrRecords = append(m.ptrRecords, r.Records)
 		m.ptrFound = append(m.ptrFound, r.Subdomain)
@@ -994,6 +1005,11 @@ func (m *Model) finishOutput(final scan.Event) {
 	}
 	m.final = final
 	summary := m.summary(final)
+	if s := summary.Targets[len(summary.Targets)-1].Lab; s != nil {
+		for _, line := range s.Lines(m.vals.Domain) {
+			m.scanView.addMessage(dimStyle.Render(line))
+		}
+	}
 	if m.out != nil {
 		m.out.Summary(summary)
 	}
@@ -1114,14 +1130,22 @@ func (m *Model) finalizeOutput(finish bool) error {
 func (m *Model) summary(final scan.Event) output.Summary {
 	targets := append(slices.Clone(m.doneTargets), m.summaryTarget(final))
 	// As the CLI's, with the resolver pool's accounting (#367).
-	return report.Build(report.Run{
+	return report.Build(m.reportRun(), targets, m.pool, time.Since(m.started))
+}
+
+// reportRun is the run part of the run-quality report, as the CLI's: a lab
+// run names its scenario, so the report does not read as a live scan of the
+// lab's loopback server (#593).
+func (m *Model) reportRun() report.Run {
+	return report.Run{
 		Version:   m.opts.Version,
 		Started:   m.started,
 		Simulated: m.vals.Simulate,
 		Seed:      m.seed,
 		Resolver:  dns.DisplayServer(m.vals.DNSServer),
+		Zone:      m.vals.lab,
 		RateLimit: m.vals.Rate,
-	}, targets, m.pool, time.Since(m.started))
+	}
 }
 
 // summaryTarget is the scanning target's part of the run-quality report.
@@ -1150,7 +1174,19 @@ func (m *Model) summaryTarget(final scan.Event) output.TargetSummary {
 	t.PTRFound = m.foundBy[candidates.PTR]
 	t.RecordsFound = m.foundBy[candidates.Records]
 	report.Inputs(&t) // a failed source lowers the verdict (#563)
+	t.Lab = m.labScore()
 	return t
+}
+
+// labScore scores a lab scan that ran against the names its scenario
+// defines, as the CLI's -lab-score does; nil outside a lab, with Hide Lab
+// Score, or for a scan that stopped before testing anything (#593).
+func (m *Model) labScore() *labzone.Score {
+	if m.vals.labZone == nil || m.scanView.stopped {
+		return nil
+	}
+	score := m.vals.labZone.Score(m.vals.Domain, m.labFound, scan.Excluder(m.vals.Exclude))
+	return &score
 }
 
 // moreTargets reports whether the run goes on to another target after the
@@ -1220,14 +1256,7 @@ func (m Model) targetLoaded(msg wordlistLoadedMsg) (tea.Model, tea.Cmd) {
 // results file and the report hold the targets before it (#531).
 func (m *Model) finishRun() {
 	m.scanView.done = true
-	summary := report.Build(report.Run{
-		Version:   m.opts.Version,
-		Started:   m.started,
-		Simulated: m.vals.Simulate,
-		Seed:      m.seed,
-		Resolver:  dns.DisplayServer(m.vals.DNSServer),
-		RateLimit: m.vals.Rate,
-	}, m.doneTargets, m.pool, time.Since(m.started))
+	summary := report.Build(m.reportRun(), m.doneTargets, m.pool, time.Since(m.started))
 	if m.out != nil {
 		m.out.Summary(summary)
 	}

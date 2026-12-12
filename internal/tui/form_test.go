@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -388,6 +389,7 @@ func TestFormViewRows(t *testing.T) {
 	want := []string{
 		"▸ Domain*:            > e.g. example.com, a,b list or @domains.txt",
 		"  Lab Scenario:       none",
+		"  Hide Lab Score:       (choose a Lab Scenario)",
 		"  Wordlist:           > empty = bundled top-5000 list",
 		"  No Wordlist:        OFF",
 		"  Hosts File:         > optional, full host names instead of a wordlist",
@@ -524,7 +526,7 @@ func TestWithSettingsSeedsEveryFlaggedField(t *testing.T) {
 		}
 		v := "7"
 		if spec.kind == toggleField {
-			v = "true"
+			v = strconv.FormatBool(!spec.negate) // the value that turns it ON
 		}
 		m := newFormModel(withSettings(savedConfig{}, map[string]string{flag: v}))
 		for g := range formFields {

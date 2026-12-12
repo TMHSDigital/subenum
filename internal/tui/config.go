@@ -60,6 +60,8 @@ type savedConfig struct {
 	// Lab is -simulate-zone, the Lab Scenario field: a built-in scenario's
 	// name, or "" for none (#528).
 	Lab string `json:"lab,omitempty"`
+	// HideLabScore is -lab-score=false, the Hide Lab Score toggle (#593).
+	HideLabScore bool `json:"hide_lab_score,omitempty"`
 }
 
 // durationText is how a max duration is saved: "" for none, so the form

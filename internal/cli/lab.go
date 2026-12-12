@@ -86,28 +86,8 @@ func startLabZone(f *cliFlags, targets []string, out *output.Writer) (zone *labz
 // that find them, the names the scenario makes fail, and the results it
 // does not define.
 func printLabScore(target string, s *labzone.Score, out *output.Writer) {
-	rel := func(name string) string { return strings.TrimSuffix(name, "."+target) }
-	out.Info("Lab score for %s: found %d of the %d names the scenario defines", target, s.Found, s.Defined)
-	if len(s.Missed) > 0 {
-		var missed []string
-		for _, m := range s.Missed {
-			missed = append(missed, fmt.Sprintf("%s (%s)", rel(m.Name), strings.Join(m.Types, ", ")))
-		}
-		out.Info("  missed: %s", strings.Join(missed, ", "))
-	}
-	if len(s.Failing) > 0 {
-		var failing []string
-		for _, n := range s.Failing {
-			failing = append(failing, rel(n))
-		}
-		out.Info("  made to fail by the scenario: %s", strings.Join(failing, ", "))
-	}
-	if len(s.Undefined) > 0 {
-		var undefined []string
-		for _, n := range s.Undefined {
-			undefined = append(undefined, rel(n))
-		}
-		out.Info("  reported but not in the scenario: %s", strings.Join(undefined, ", "))
+	for _, line := range s.Lines(target) {
+		out.Info("%s", line)
 	}
 }
 
@@ -126,10 +106,10 @@ func loadBuiltinZone(scenario string) (*labzone.Zone, error) {
 
 // startTUILab serves a built-in scenario for the TUI's Lab Scenario field
 // (#528), as -simulate-zone does for the command line.
-func startTUILab(name string) (addr string, stop func(), err error) {
-	srv, _, err := serveLab(name)
+func startTUILab(name string) (addr string, zone *labzone.Zone, stop func(), err error) {
+	srv, zone, err := serveLab(name)
 	if err != nil {
-		return "", nil, err
+		return "", nil, nil, err
 	}
-	return srv.Addr, srv.Close, nil
+	return srv.Addr, zone, srv.Close, nil
 }

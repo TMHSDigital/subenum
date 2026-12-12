@@ -61,13 +61,14 @@ func TestFormTabOrderWrapsAndSkipsGatedFields(t *testing.T) {
 		}
 	}
 	for _, f := range order {
-		if f == fieldHitRate || f == fieldDepth {
+		if f == fieldHitRate || f == fieldDepth || f == fieldHideLabScore {
 			t.Fatalf("tab visited gated field %d with its toggle off: %v", f, order)
 		}
 	}
-	// Every field less the 2 gated ones: that many tabs are back on the domain.
-	if order[fieldCount-3] != fieldDomain {
-		t.Fatalf("tab order %v does not wrap to the domain after %d steps", order, fieldCount-2)
+	// Every field less the 3 gated ones (Hide Lab Score needs a Lab
+	// Scenario): that many tabs are back on the domain.
+	if order[fieldCount-4] != fieldDomain {
+		t.Fatalf("tab order %v does not wrap to the domain after %d steps", order, fieldCount-3)
 	}
 
 	// Backwards from the domain wraps to the last field.
@@ -93,8 +94,9 @@ func TestFormTabVisitsGatedFieldsWhenEnabled(t *testing.T) {
 		m, _ = m.Update(keyTab)
 		seen[m.focus] = true
 	}
-	if len(seen) != fieldCount || !seen[fieldHitRate] || !seen[fieldDepth] {
-		t.Fatalf("visited %d fields, want all %d including Hit Rate and Depth", len(seen), fieldCount)
+	// Hide Lab Score is offered only with a Lab Scenario (#593).
+	if len(seen) != fieldCount-1 || !seen[fieldHitRate] || !seen[fieldDepth] {
+		t.Fatalf("visited %d fields, want all %d but Hide Lab Score, including Hit Rate and Depth", len(seen), fieldCount-1)
 	}
 }
 
@@ -279,15 +281,15 @@ func TestFormFitsShortTerminal(t *testing.T) {
 	if v := strings.Join(formLines(m), "\n"); !strings.Contains(v, "more fields") || strings.Contains(v, "Retry Inconclusive") {
 		t.Errorf("the fields below the window are not announced:\n%s", v)
 	}
-	// Every field less the 2 gated ones: that many tabs are back on the domain.
-	for range fieldCount - 2 {
+	// Every field less the 3 gated ones: that many tabs are back on the domain.
+	for range fieldCount - 3 {
 		m, _ = m.Update(keyTab)
 		check("tab to " + formFields[m.focus].name())
 	}
 	if m.focus != fieldDomain {
 		t.Fatalf("focus = %d after a full round, want the domain", m.focus)
 	}
-	for range fieldCount - 2 {
+	for range fieldCount - 3 {
 		m, _ = m.Update(keyShiftTab)
 		check("shift+tab to " + formFields[m.focus].name())
 	}

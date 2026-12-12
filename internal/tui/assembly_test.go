@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -154,13 +155,13 @@ func TestLabScenario(t *testing.T) {
 		Version:  "test",
 		Labs:     []string{"lab1-first-scan", "lab2-wildcard"},
 		LabWords: "www\nmail\nnope\n",
-		StartLab: func(string) (string, func(), error) {
+		StartLab: func(string) (string, *labzone.Zone, func(), error) {
 			srv, err := dnsserver.Listen(dnsserver.Options{}, zone.Handler([]string{labDomain}))
 			if err != nil {
-				return "", nil, err
+				return "", nil, nil, err
 			}
 			started++
-			return srv.Addr, func() { stopped++; srv.Close() }, nil
+			return srv.Addr, zone, func() { stopped++; srv.Close() }, nil
 		},
 	}
 	m := New(opts)
@@ -202,6 +203,15 @@ func TestLabScenario(t *testing.T) {
 	if started != 1 || stopped != 0 {
 		t.Errorf("during the scan: started %d, stopped %d", started, stopped)
 	}
+	// The report names the scenario, as the CLI's does, and carries the lab
+	// score, which the finished screen shows too (#593).
+	sum := done.summary(done.final)
+	if sum.Zone != "lab1-first-scan" || len(sum.Targets) != 1 || sum.Targets[0].Lab == nil || sum.Targets[0].Lab.Found != 2 {
+		t.Errorf("report zone %q, targets %+v; want the scenario and a lab score with 2 found", sum.Zone, sum.Targets)
+	}
+	if want := "Lab score for lab.example: found 2 of the"; !strings.Contains(strings.Join(sv.messages, "\n"), want) {
+		t.Errorf("finished screen lacks %q: %v", want, sv.messages)
+	}
 	back, _ := done.Update(tea.KeyPressMsg{Code: 'r', Text: "r"})
 	if stopped != 1 || back.(Model).form.lab() != "lab1-first-scan" || len(back.(Model).form.labs) != 2 {
 		t.Errorf("after r: stopped %d, lab %q", stopped, back.(Model).form.lab())
@@ -211,5 +221,42 @@ func TestLabScenario(t *testing.T) {
 	m.form.inputs[fieldLab].SetValue("lab99")
 	if _, errStr := m.form.validate(); !strings.Contains(errStr, "not a built-in scenario") {
 		t.Errorf("unknown lab: %q", errStr)
+	}
+}
+
+// TestHideLabScore covers #593: -lab-score=false seeds the Hide Lab Score
+// toggle, which is offered only with a Lab Scenario, and a lab served with it
+// ON has no zone to score against.
+func TestHideLabScore(t *testing.T) {
+	redirectConfig(t)
+	if sc := withSettings(savedConfig{}, map[string]string{"lab-score": "false"}); !sc.HideLabScore {
+		t.Error("-lab-score=false did not turn Hide Lab Score on")
+	}
+	if sc := withSettings(savedConfig{HideLabScore: true}, map[string]string{"lab-score": "true"}); sc.HideLabScore {
+		t.Error("-lab-score=true did not turn Hide Lab Score off")
+	}
+	zone, err := labzone.Load(filepath.Join("..", "..", "examples", "labs", "lab1-first-scan.zone"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := New(Options{Version: "test", Labs: []string{"lab1-first-scan"}, LabWords: "www\n",
+		StartLab: func(string) (string, *labzone.Zone, func(), error) { return "127.0.0.1:1", zone, func() {}, nil }})
+	if m.form.shown(fieldHideLabScore) {
+		t.Error("Hide Lab Score is offered without a Lab Scenario")
+	}
+	m.form.inputs[fieldLab].SetValue("lab1-first-scan")
+	if !m.form.shown(fieldHideLabScore) {
+		t.Error("Hide Lab Score is not offered with a Lab Scenario")
+	}
+	for _, hide := range []bool{false, true} {
+		m.form.toggles[fieldHideLabScore] = hide
+		vals, errStr := m.form.validate()
+		if errStr != "" || vals.hideLabScore != hide {
+			t.Fatalf("validate: %q, hideLabScore %v, want %v", errStr, vals.hideLabScore, hide)
+		}
+		loaded := loadWordlistCmd(context.Background(), vals, m.opts)().(wordlistLoadedMsg)
+		if got := loaded.cfg.labZone != nil; got == hide {
+			t.Errorf("Hide Lab Score %v: zone to score against %v", hide, got)
+		}
 	}
 }
