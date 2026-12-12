@@ -1,0 +1,223 @@
+name: Release install
+
+# Installs a published release every way the README documents, as a user
+# would, and runs it (#582): the action's release download (an explicit
+# version, and the empty default that installs the release action.yml ships
+# with), go install, Homebrew and Scoop from this repository's formula and
+# bucket, and the GHCR image with its provenance. Nothing is published.
+# go.yml calls it once a tag's release and image are public, so a broken
+# archive, attestation, manifest or image fails that run instead of reaching
+# users unseen; the weekly run checks the latest release still installs.
+on:
+  workflow_call:
+    inputs:
+      tag:
+        description: Release tag to install; empty for the latest release.
+        type: string
+        required: false
+        default: ""
+  schedule:
+    - cron: "41 5 * * 2"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag to install; empty for the latest release.
+        type: string
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  # The tag every job installs: the caller's, else the latest release, which
+  # skips drafts and prereleases.
+  tag:
+    timeout-minutes: 5
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+      prerelease: ${{ steps.tag.outputs.prerelease }}
+    steps:
+    - name: Resolve the release
+      id: tag
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        TAG: ${{ inputs.tag }}
+      run: |
+        set -euo pipefail
+        if [ -z "$TAG" ]; then
+          TAG=$(gh release view --repo "${GITHUB_REPOSITORY}" --json tagName --jq .tagName)
+        fi
+        pre=$(gh release view "$TAG" --repo "${GITHUB_REPOSITORY}" --json isPrerelease --jq .isPrerelease)
+        echo "Installing $TAG (prerelease: $pre)" | tee -a "$GITHUB_STEP_SUMMARY"
+        echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+        echo "prerelease=$pre" >> "$GITHUB_OUTPUT"
+
+  # The action's two release paths on every runner OS (#325). Each use
+  # downloads the archive, checks it against checksums.txt and its
+  # attestation, and puts the binary on PATH; with no Go set up, the scan can
+  # only run that binary. -simulate sends no queries and needs no zone file
+  # from this checkout, whose format can be newer than the release. The
+  # scheduled run asks for "latest"; the empty version installs action.yml's
+  # ACTION_RELEASE: on a tag run the tag itself, on main the latest release
+  # (a test keeps it on CITATION.cff's version).
+  action:
+    needs: tag
+    timeout-minutes: 15
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ ubuntu-latest, macos-latest, windows-latest ]
+    env:
+      TAG: ${{ needs.tag.outputs.tag }}
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      with:
+        persist-credentials: false
+
+    - name: Scan with the release
+      id: tagged
+      uses: ./
+      with:
+        version: ${{ inputs.tag || 'latest' }}
+        domain: lab.example
+        args: -simulate
+
+    - name: Check the release scanned
+      shell: bash
+      run: |
+        set -euo pipefail
+        test "${{ steps.tagged.outputs.verdict }}" = complete
+        test "${{ steps.tagged.outputs.found }}" -ge 1
+        test -s "${{ steps.tagged.outputs.results }}"
+        got=$(subenum -version)
+        if [ "$got" != "subenum $TAG" ]; then
+          echo "::error::the action installed '$got', want subenum $TAG"
+          exit 1
+        fi
+
+    - name: Scan with the action's own release
+      id: default
+      uses: ./
+      with:
+        domain: lab.example
+        args: -simulate
+
+    - name: Check the default scanned
+      shell: bash
+      run: |
+        set -euo pipefail
+        test "${{ steps.default.outputs.verdict }}" = complete
+        test -s "${{ steps.default.outputs.results }}"
+        subenum -version
+
+  go-install:
+    needs: tag
+    timeout-minutes: 10
+    runs-on: ubuntu-latest
+    env:
+      TAG: ${{ needs.tag.outputs.tag }}
+    steps:
+    - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+      with:
+        go-version: stable
+        check-latest: true
+        cache: false
+
+    - name: go install
+      shell: bash
+      working-directory: ${{ runner.temp }}
+      run: |
+        set -euo pipefail
+        go install "github.com/TMHSDigital/subenum@${TAG}"
+        bin="$(go env GOPATH)/bin/subenum"
+        got=$("$bin" -version)
+        if [ "$got" != "subenum $TAG" ]; then
+          echo "::error::go install gave '$got', want subenum $TAG"
+          exit 1
+        fi
+        "$bin" -simulate -seed 1 lab.example > /dev/null
+
+  # brew and scoop read Formula/ and bucket/ on the default branch, which the
+  # release job updates after publishing; a version behind the tag means that
+  # step failed (#598). Prereleases get no manifests.
+  packages:
+    needs: tag
+    if: needs.tag.outputs.prerelease != 'true'
+    timeout-minutes: 20
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ macos-latest, windows-latest ]
+    env:
+      TAG: ${{ needs.tag.outputs.tag }}
+    steps:
+    - name: brew install
+      if: runner.os == 'macOS'
+      shell: bash
+      env:
+        HOMEBREW_NO_AUTO_UPDATE: "1"
+      run: |
+        set -euo pipefail
+        brew tap TMHSDigital/subenum "https://github.com/${GITHUB_REPOSITORY}"
+        brew install TMHSDigital/subenum/subenum
+        got=$(subenum -version)
+        if [ "$got" != "subenum $TAG" ]; then
+          echo "::error::brew installed '$got', want subenum $TAG; did the release job's manifest update fail?"
+          exit 1
+        fi
+        subenum -simulate -seed 1 lab.example > /dev/null
+        test -f "$(brew --prefix)/share/man/man1/subenum.1"
+
+    # The same pinned, hash-checked installer as go.yml's packages job; a
+    # test keeps the two pins equal.
+    - name: scoop install
+      if: runner.os == 'Windows'
+      shell: pwsh
+      env:
+        SCOOP_INSTALLER_COMMIT: e983215f03f87e63e341337fe106fb5fc9c35bd1
+        SCOOP_INSTALLER_SHA256: 4d2e09ddc6deba5268dc8125f5234c16327cc3f39b104172e91fe3838ac9c639
+      run: |
+        $installer = Join-Path $env:RUNNER_TEMP 'install.ps1'
+        Invoke-WebRequest "https://raw.githubusercontent.com/ScoopInstaller/Install/$env:SCOOP_INSTALLER_COMMIT/install.ps1" -OutFile $installer
+        $hash = (Get-FileHash $installer -Algorithm SHA256).Hash
+        if ($hash -ne $env:SCOOP_INSTALLER_SHA256) { throw "Scoop installer SHA-256 is $hash, want $env:SCOOP_INSTALLER_SHA256" }
+        & $installer -RunAsAdmin
+        $env:PATH = "$env:USERPROFILE\scoop\shims;$env:PATH"
+        scoop bucket add subenum "https://github.com/$env:GITHUB_REPOSITORY"
+        if ($LASTEXITCODE -ne 0) { exit 1 }
+        scoop install subenum/subenum
+        if ($LASTEXITCODE -ne 0) { exit 1 }
+        $out = subenum -version
+        if ($LASTEXITCODE -ne 0) { exit 1 }
+        if ("$out" -ne "subenum $env:TAG") { Write-Error "scoop installed '$out', want subenum $env:TAG; did the release job's manifest update fail?"; exit 1 }
+        subenum -simulate -seed 1 lab.example | Out-Null
+        if ($LASTEXITCODE -ne 0) { exit 1 }
+
+  image:
+    needs: tag
+    timeout-minutes: 10
+    runs-on: ubuntu-latest
+    env:
+      TAG: ${{ needs.tag.outputs.tag }}
+    steps:
+    - name: Run and verify the image
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        OWNER: ${{ github.repository_owner }}
+      run: |
+        set -euo pipefail
+        image="ghcr.io/${OWNER,,}/subenum:${TAG#v}"
+        got=$(docker run --rm "$image" -version)
+        if [ "$got" != "subenum $TAG" ]; then
+          echo "::error::$image reports '$got', want subenum $TAG"
+          exit 1
+        fi
+        docker run --rm "$image" -simulate -w /home/nonroot/examples/sample_wordlist.txt example.com > /dev/null
+        gh attestation verify "oci://$image" --repo "${GITHUB_REPOSITORY}" \
+          --signer-workflow "${GITHUB_REPOSITORY}/.github/workflows/go.yml"

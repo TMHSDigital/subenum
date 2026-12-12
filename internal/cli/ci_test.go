@@ -129,3 +129,69 @@ func TestPackagesChecksLatestRelease(t *testing.T) {
 		}
 	}
 }
+
+// TestReleaseInstallRunsEachRelease covers #582: no CI job installed a new
+// release the documented ways before users did. go.yml's tag run must call
+// release-install.yml once the release and image are public, and that
+// workflow must also run on a schedule and cover each install path, with
+// the same Scoop installer pin as go.yml's packages job.
+func TestReleaseInstallRunsEachRelease(t *testing.T) {
+	goYML := filepath.Join(".github", "workflows", "go.yml")
+	verify := workflowJob(t, goYML, "verify-release")
+	for _, want := range []string{
+		"needs: [ release, publish-image ]",
+		"if: startsWith(github.ref, 'refs/tags/v')",
+		"uses: ./.github/workflows/release-install.yml",
+		"tag: ${{ github.ref_name }}",
+	} {
+		if !strings.Contains(verify, want) {
+			t.Errorf("go.yml's verify-release job lacks %q", want)
+		}
+	}
+
+	path := filepath.Join(".github", "workflows", "release-install.yml")
+	contents, err := os.ReadFile(path) //nolint:gosec // a repo file
+	if err != nil {
+		t.Fatal(err)
+	}
+	wf := strings.ReplaceAll(string(contents), "\r\n", "\n")
+	for _, want := range []string{
+		"workflow_call:",
+		"schedule:",
+		"version: ${{ inputs.tag || 'latest' }}",
+		`go install "github.com/TMHSDigital/subenum@${TAG}"`,
+		"brew install TMHSDigital/subenum/subenum",
+		"scoop install subenum/subenum",
+		`docker run --rm "$image" -version`,
+		`gh attestation verify "oci://$image"`,
+	} {
+		if !strings.Contains(wf, want) {
+			t.Errorf("%s lacks %q", path, want)
+		}
+	}
+	// The action's empty default: a use of ./ with no version input.
+	action := workflowJob(t, path, "action")
+	defaultUse := false
+	for _, step := range strings.Split(action, "\n    - ")[1:] {
+		if strings.Contains(step, "uses: ./\n") && !strings.Contains(step, "version:") {
+			defaultUse = true
+		}
+	}
+	if !defaultUse {
+		t.Errorf("%s's action job never uses the action with an empty version", path)
+	}
+
+	for _, key := range []string{"SCOOP_INSTALLER_COMMIT: ", "SCOOP_INSTALLER_SHA256: "} {
+		pin := func(text string) string {
+			_, rest, ok := strings.Cut(text, key)
+			if !ok {
+				t.Fatalf("no %q", key)
+			}
+			value, _, _ := strings.Cut(rest, "\n")
+			return strings.TrimSpace(value)
+		}
+		if got, want := pin(wf), pin(workflowJob(t, goYML, "packages")); got != want {
+			t.Errorf("%s pins %s%s, go.yml's packages job %s", path, key, got, want)
+		}
+	}
+}

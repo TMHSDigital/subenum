@@ -67,6 +67,7 @@ subenum/
 │   │   ├── devcontainer.yml    # Builds the dev container and runs checks in it
 │   │   ├── fuzz.yml            # Weekly (and on-demand) run of every fuzz target
 │   │   ├── pages.yml           # GitHub Pages deployment
+│   │   ├── release-install.yml # Installs each new release, and weekly the latest, the documented ways
 │   │   ├── scorecard.yml       # OpenSSF Scorecard
 │   │   └── vulncheck.yml       # Weekly govulncheck on the release and Docker builder toolchains, and the pins a newer release has passed
 │   ├── SECURITY.md             # Vulnerability disclosure policy

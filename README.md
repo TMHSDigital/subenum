@@ -599,6 +599,7 @@ subenum/
 │   │   ├── devcontainer.yml    # Builds the dev container and runs checks in it
 │   │   ├── fuzz.yml            # Fuzz tests
 │   │   ├── vulncheck.yml       # Weekly govulncheck and pin-freshness report
+│   │   ├── release-install.yml # Installs each new release, and weekly the latest, the documented ways
 │   │   └── pages.yml           # GitHub Pages deployment
 │   ├── SECURITY.md             # Vulnerability disclosure policy
 │   ├── CONTRIBUTING.md, CODE_OF_CONDUCT.md, FUNDING.yml
