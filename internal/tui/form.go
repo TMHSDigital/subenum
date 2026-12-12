@@ -129,7 +129,7 @@ var formFields = [fieldCount]formField{
 		saved: func(c *savedConfig) any { return &c.HitRate }},
 	fieldDNSServer: {label: "DNS Server", flag: "dns-server", kind: textField, placeholder: "e.g. 8.8.8.8:53, or system", def: validate.DefaultDNSServer,
 		saved: func(c *savedConfig) any { return &c.DNSServer }},
-	fieldResolvers: {label: "Resolver Pool", flag: "r", kind: textField, placeholder: "optional, file of resolver addresses",
+	fieldResolvers: {label: "Resolver Pool", flag: "r", kind: textField, placeholder: "optional, file or comma-separated resolvers",
 		saved: func(c *savedConfig) any { return &c.Resolvers }},
 	fieldRatePerResolver: {setting: scan.SettingRatePerRes, kind: textField, placeholder: "0 = unlimited", def: "0",
 		saved: func(c *savedConfig) any { return &c.RatePerResolver }},
@@ -841,6 +841,10 @@ func (m *formModel) validate() (formValues, string) {
 	}
 	// The run-quality report, written when the scan ends, as -stats (#418).
 	statsFile := path(fieldStats)
+	poolFile := resolvers // an inline list of resolvers names no file
+	if _, inline := dns.InlineResolvers(resolvers); inline {
+		poolFile = ""
+	}
 	// As the CLI's checks (#378, #539): two outputs on one file, or an
 	// output on a file the scan reads, lose one of them when the scan ends
 	// (#576).
@@ -859,7 +863,7 @@ func (m *formModel) validate() (formValues, string) {
 	if err := output.CheckInputs(outputs, []output.NamedFile{
 		{Name: "Domain", Path: domainFile},
 		{Name: formFields[fieldWordlist].name(), Path: wl},
-		{Name: formFields[fieldResolvers].name(), Path: resolvers},
+		{Name: formFields[fieldResolvers].name(), Path: poolFile},
 	}); err != nil {
 		return formValues{}, err.Error()
 	}

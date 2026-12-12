@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"os"
 	"strings"
 	"sync"
 	"time"
@@ -192,6 +193,55 @@ func NewPoolFromLines(lines []string, timeout time.Duration, perSecond int) (*Po
 	p := NewPool(addrs, timeout)
 	p.SetRatePerResolver(perSecond)
 	return p, nil
+}
+
+// PoolFileError is LoadPool's error when the resolver file cannot be read,
+// so a caller can tell it from a list that does not parse.
+type PoolFileError struct{ Err error }
+
+func (e *PoolFileError) Error() string { return e.Err.Error() }
+func (e *PoolFileError) Unwrap() error { return e.Err }
+
+// LoadPool builds the pool a -r value names: a comma-separated list of
+// resolvers or a single address (see InlineResolvers), else a file of them
+// read with read. An unreadable file is a *PoolFileError; a list that names
+// no resolver is ErrNoResolvers, prefixed with spec. The CLI's -r and the
+// TUI's Resolver Pool both load their pool here, so they take the same
+// values (#491, #595).
+func LoadPool(spec string, read func(path string) ([]string, error), timeout time.Duration, perSecond int) (*Pool, error) {
+	lines, inline := InlineResolvers(spec)
+	if !inline {
+		var err error
+		if lines, err = read(spec); err != nil {
+			return nil, &PoolFileError{Err: err}
+		}
+	}
+	pool, err := NewPoolFromLines(lines, timeout, perSecond)
+	if errors.Is(err, ErrNoResolvers) {
+		err = fmt.Errorf("%s %w", spec, err)
+	}
+	return pool, err
+}
+
+// InlineResolvers returns the resolvers of a -r value that is a list rather
+// than a file (#491): no file of that name exists, and the value holds a
+// comma or is a single resolver address itself (1.1.1.1, tls://9.9.9.9). A
+// file always wins, so existing names keep working; anything else is read
+// as a file, and a missing one is reported as before. "-" is standard input.
+func InlineResolvers(v string) ([]string, bool) {
+	if v == "" || v == "-" {
+		return nil, false
+	}
+	if _, err := os.Stat(v); err == nil {
+		return nil, false
+	}
+	parts := strings.Split(v, ",")
+	if len(parts) == 1 {
+		if _, err := ParseResolverList(parts); err != nil {
+			return nil, false
+		}
+	}
+	return parts, true
 }
 
 // CloseIdleConnections closes the sockets every member keeps for reuse, as

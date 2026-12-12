@@ -483,7 +483,7 @@ func inputDigests(f cliFlags) (map[string]string, error) {
 		words = append(words, f.permuteWords.paths...)
 	}
 	resolvers := f.resolvers
-	if _, inline := inlineResolvers(resolvers); inline {
+	if _, inline := dns.InlineResolvers(resolvers); inline {
 		resolvers = "" // a list on the command line, not a file (#491)
 	}
 	paths := slices.Concat(words, []string{f.hostsFile, f.domainList, f.excludeFile, resolvers, simZone, f.seedsFile, f.diff})
@@ -728,7 +728,7 @@ func displaySetting(name, v string) string {
 	case "dns-server":
 		return dns.DisplayServer(v)
 	case "r":
-		if parts, inline := inlineResolvers(v); inline {
+		if parts, inline := dns.InlineResolvers(v); inline {
 			for i, p := range parts {
 				parts[i] = dns.DisplayServer(strings.TrimSpace(p))
 			}

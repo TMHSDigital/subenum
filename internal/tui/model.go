@@ -448,13 +448,11 @@ func loadPool(vals formValues) (*dns.Pool, error) {
 	if vals.resolvers == "" || vals.Simulate {
 		return nil, nil
 	}
-	lines, err := wordlist.ReadLines(vals.resolvers)
-	if err != nil {
-		return nil, fmt.Errorf("cannot read resolver pool: %w", err)
-	}
-	pool, err := dns.NewPoolFromLines(lines, vals.Timeout, vals.RatePerResolver)
-	if errors.Is(err, dns.ErrNoResolvers) {
-		err = fmt.Errorf("%s %w", vals.resolvers, err)
+	// The CLI's loader, so the field takes what -r does: a file, or an
+	// inline list such as 1.1.1.1,8.8.8.8 (#491, #595).
+	pool, err := dns.LoadPool(vals.resolvers, wordlist.ReadLines, vals.Timeout, vals.RatePerResolver)
+	if fe := (*dns.PoolFileError)(nil); errors.As(err, &fe) {
+		return nil, fmt.Errorf("cannot read resolver pool: %w", fe.Err)
 	}
 	if err != nil {
 		return nil, fmt.Errorf("resolver pool: %w", err)

@@ -26,7 +26,7 @@ Flags and a domain given with `-tui` fill the form, so a prepared command line o
 - **Hosts File** is `-hosts`: full host names to look up instead of a wordlist, each under the target it belongs to. It rules out a Wordlist file, No Wordlist and Recursive.
 - **DNS Server** takes what `-dns-server` does, `system` included: the operating system's resolver, read when the scan starts. A comma-separated list of up to three servers is used in turn.
 - **Wordlist is optional:** leave the field empty to scan with the bundled top-5000 list, as a missing `-w` does on the command line.
-- **Resolver Pool** and **Rate/Resolver** are `-r` and `-rate-per-resolver`; the pool is not used with Simulate on.
+- **Resolver Pool** and **Rate/Resolver** are `-r` and `-rate-per-resolver`: the pool is a file of resolvers or, as with `-r`, a comma-separated list such as `1.1.1.1,8.8.8.8`. It is not used with Simulate on.
 - **Auto Rate**, **Max Duration** (blank for none, or a duration such as `20m`) and **Retry Inconclusive** are `-auto-rate`, `-max-duration` and `-retry-inconclusive`.
 - **Sources** takes what `-sources` does (any of `ct`, `wayback`, `certspotter` and `otx`; `-ct` fills in `ct`): the sources are asked while the wordlist loads, their names are scanned with the wordlist's, and a source that fails is a warning on the scan screen, not a failed scan; they are not asked with Simulate on.
 - **Permute** is `-permute`: when the scan finishes, a second pass scans permutations of the names found, and its results are marked on the scan screen.

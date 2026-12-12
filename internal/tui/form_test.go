@@ -397,7 +397,7 @@ func TestFormViewRows(t *testing.T) {
 		"  Simulate:           OFF",
 		"  Hit Rate (%):         (enable Simulate)",
 		"  DNS Server:         > 8.8.8.8:53",
-		"  Resolver Pool:      > optional, file of resolver addresses",
+		"  Resolver Pool:      > optional, file or comma-separated resolvers",
 		"  Rate/Resolver:      > 0",
 		"  Concurrency:        > 100",
 		"  Timeout (ms):       > 1000",
@@ -483,6 +483,16 @@ func TestResolverPoolField(t *testing.T) {
 	pool, err := loadPool(vals)
 	if err != nil || pool == nil || len(pool.Stats()) != 2 {
 		t.Fatalf("loadPool = %v, %v; want a two-resolver pool", pool, err)
+	}
+
+	// An inline list, as -r takes, is a pool too, and so is one address
+	// (#491, #595).
+	for spec, n := range map[string]int{"127.0.0.1:53,127.0.0.2:53": 2, "127.0.0.3:53": 1} {
+		v := vals
+		v.resolvers = spec
+		if pool, err := loadPool(v); err != nil || pool == nil || len(pool.Stats()) != n {
+			t.Errorf("%s: loadPool = %v, %v; want a %d-resolver pool", spec, pool, err, n)
+		}
 	}
 
 	// Simulation sends no DNS queries, so no pool is built, as with -r.

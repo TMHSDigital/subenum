@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- The TUI's Resolver Pool field, and `-tui -r` with it, takes an inline list such as `1.1.1.1,8.8.8.8` or a single address, as `-r` does, instead of failing with "cannot read resolver pool: open 1.1.1.1,8.8.8.8"; both now load the pool through one shared loader (#595).
 - A TUI lab run's Stats File and JSONL summary name the scenario under `zone`, as `-stats` does, instead of reading as a live scan of the lab's `127.0.0.1` server, and carry the lab score under `lab`; the finished scan screen shows the score too. A new **Hide Lab Score** toggle, seeded by `-lab-score=false`, leaves it out (#593).
 - The TUI form refuses an Output File and Stats File that name the same file, and an Output File or Stats File that names the Wordlist, the Resolver Pool or the Domain field's `@file`, as the command line does, instead of losing the results to the stats report or replacing the input with the results when the scan ends (#576).
 - A `subenum -tui` scan stopped by SIGTERM (`kill`, `docker stop`, systemd) or a SIGINT sent with `kill` keeps the results found so far in the Output File and exits 143 or 130, as the command line does, instead of exiting 0 with the previous file unchanged and a hidden temp file left beside it (#572).

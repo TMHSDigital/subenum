@@ -174,7 +174,7 @@ type cliFlags struct {
 	// the takeover-prone provider list (#219).
 	providersFile string
 	providersOnly bool
-	resolvers     string        // -r: file of resolver addresses for a pool
+	resolvers     string        // -r: file of resolver addresses for a pool, or an inline list (#491)
 	ratePerRes    int           // -rate-per-resolver: per-member cap for the -r pool (#196)
 	diff          string        // -diff: previous results file to compare against
 	diffRecords   bool          // -diff-records: also report names whose records changed (#189)
@@ -596,17 +596,10 @@ func loadPool(f cliFlags, in *runtimeInputs, out *output.Writer) (*dns.Pool, int
 		out.Info("%s", report.SimulationNote("-r is", false))
 		return nil, exitOK
 	}
-	lines, inline := inlineResolvers(f.resolvers)
-	if !inline {
-		var err error
-		if lines, err = in.readLines(f.resolvers); err != nil {
-			out.Error("reading -r resolver list: %v", err)
-			return nil, exitFailure
-		}
-	}
-	pool, err := dns.NewPoolFromLines(lines, time.Duration(f.timeoutMs)*time.Millisecond, f.ratePerRes)
-	if errors.Is(err, dns.ErrNoResolvers) {
-		err = fmt.Errorf("%s %w", f.resolvers, err)
+	pool, err := dns.LoadPool(f.resolvers, in.readLines, time.Duration(f.timeoutMs)*time.Millisecond, f.ratePerRes)
+	if fe := (*dns.PoolFileError)(nil); errors.As(err, &fe) {
+		out.Error("reading -r resolver list: %v", fe.Err)
+		return nil, exitFailure
 	}
 	if err != nil {
 		out.Error("-r: %v", err)
@@ -614,27 +607,6 @@ func loadPool(f cliFlags, in *runtimeInputs, out *output.Writer) (*dns.Pool, int
 	}
 	out.Info("Resolver pool: %d resolvers; every hit is re-validated against %s", pool.Size(), dns.DisplayServer(f.dnsServer))
 	return pool, exitOK
-}
-
-// inlineResolvers returns the resolvers of a -r value that is a list rather
-// than a file (#491): no file of that name exists, and the value holds a
-// comma or is a single resolver address itself (1.1.1.1, tls://9.9.9.9). A
-// file always wins, so existing names keep working; anything else is read
-// as a file, and a missing one is reported as before.
-func inlineResolvers(v string) ([]string, bool) {
-	if v == "" || v == wordlist.Stdin {
-		return nil, false
-	}
-	if _, err := os.Stat(v); err == nil {
-		return nil, false
-	}
-	parts := strings.Split(v, ",")
-	if len(parts) == 1 {
-		if _, err := dns.ParseResolverList(parts); err != nil {
-			return nil, false
-		}
-	}
-	return parts, true
 }
 
 // logPoolHealth prints each pool resolver's accounting at the end of a run.
@@ -863,7 +835,7 @@ func checkOutputFiles(f cliFlags, outputs []outputTarget) error {
 	// run ends, the input lost (#539). -seeds, -hosts and -diff are left
 	// out: writing the results back over them is a workflow (#297, #513).
 	inputs := []output.NamedFile{{Name: "-dL", Path: f.domainList}, {Name: "-exclude-file", Path: f.excludeFile}}
-	if _, inline := inlineResolvers(f.resolvers); !inline {
+	if _, inline := dns.InlineResolvers(f.resolvers); !inline {
 		inputs = append(inputs, output.NamedFile{Name: "-r", Path: f.resolvers})
 	}
 	for _, w := range []struct {
