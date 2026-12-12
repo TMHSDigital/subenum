@@ -137,8 +137,34 @@ func TestTransferFromHostileServers(t *testing.T) {
 		addr := tcpServer(t, func(id uint16, conn net.Conn) {
 			writeFramed(conn, msgWith(t, dnsmessage.Header{ID: id, Response: true}, []rr{soa, www}))
 		})
-		if _, err := Transfer(context.Background(), addr, "example.test", 5*time.Second); err == nil || errors.Is(err, ErrTransferRefused) {
-			t.Errorf("err = %v, want a failed transfer, not names or a refusal", err)
+		// #569: the server allowed the transfer, so the names read before
+		// the cut are kept and the transfer reads as allowed but stopped.
+		names, err := Transfer(context.Background(), addr, "example.test", 5*time.Second)
+		if !errors.Is(err, ErrTransferTruncated) || !errors.Is(err, io.EOF) {
+			t.Errorf("err = %v, want ErrTransferTruncated wrapping io.EOF", err)
+		}
+		if !slices.Equal(names, []string{"www.example.test"}) {
+			t.Errorf("names = %v, want the name read before the cut", names)
+		}
+	})
+	t.Run("deadline mid-stream keeps the names", func(t *testing.T) {
+		// #569: a large zone still streaming at the deadline was reported
+		// as an error, and every name it had sent was dropped.
+		hold := make(chan struct{})
+		t.Cleanup(func() { close(hold) })
+		addr := tcpServer(t, func(id uint16, conn net.Conn) {
+			writeFramed(conn, msgWith(t, dnsmessage.Header{ID: id, Response: true}, []rr{soa}))
+			for i := range 20 {
+				writeFramed(conn, msgWith(t, dnsmessage.Header{ID: id, Response: true}, []rr{{fmt.Sprintf("h%d.example.test.", i), dnsmessage.TypeA}}))
+			}
+			<-hold // still "streaming" when the deadline comes
+		})
+		names, err := Transfer(context.Background(), addr, "example.test", 500*time.Millisecond)
+		if !errors.Is(err, ErrTransferTruncated) || !errors.Is(err, context.DeadlineExceeded) {
+			t.Errorf("err = %v, want ErrTransferTruncated wrapping the deadline", err)
+		}
+		if len(names) != 20 {
+			t.Errorf("kept %d names, want 20", len(names))
 		}
 	})
 	t.Run("message cap without the closing SOA", func(t *testing.T) {

@@ -31,7 +31,8 @@ const (
 const MaxTransferNames = 100_000
 
 // ErrTransferTruncated is returned by Transfer, with the names read so far,
-// when the zone has more names than a transfer keeps.
+// when the zone has more names than a transfer keeps, or when an allowed
+// transfer is cut off before its closing SOA.
 var ErrTransferTruncated = errors.New("zone transfer truncated")
 
 // rcodeNotAuth is NOTAUTH (RFC 2845), which some servers send to refuse a
@@ -47,7 +48,9 @@ var ErrTransferRefused = errors.New("zone transfer refused")
 // trailing dot, sorted, without duplicates, and without the apex itself.
 // Every record's owner counts, whatever its type. timeout bounds the whole
 // transfer, connection included. A zone with more names than a transfer
-// keeps returns the names so far and an error wrapping ErrTransferTruncated.
+// keeps returns the names so far and an error wrapping ErrTransferTruncated,
+// and so does a transfer cut off after its opening SOA by the timeout, a
+// cancel or a read error (that error is wrapped too).
 func Transfer(ctx context.Context, server, zone string, timeout time.Duration) ([]string, error) {
 	zone = strings.ToLower(strings.TrimSuffix(zone, "."))
 	ctx, cancel := context.WithTimeout(ctx, timeout)
@@ -78,6 +81,15 @@ func Transfer(ctx context.Context, server, zone string, timeout time.Duration) (
 	for range axfrMaxMessages {
 		msg, err := readStreamMessage(conn)
 		if err != nil {
+			if ctx.Err() != nil {
+				err = ctx.Err()
+			}
+			if soas >= 1 {
+				// The server allowed the transfer and the stream was cut
+				// off by the deadline, a cancel or the network (#569): the
+				// names already read are the zone's, so keep them.
+				return sortedNames(names), fmt.Errorf("%w: cut off after %d names: %w", ErrTransferTruncated, len(names), err)
+			}
 			if ctx.Err() != nil {
 				return nil, fmt.Errorf("zone transfer from %s: %w", server, ctx.Err())
 			}
