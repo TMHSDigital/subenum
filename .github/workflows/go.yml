@@ -235,9 +235,14 @@ jobs:
         domain: lab.example
         # One flag per line: every line must reach subenum (the takeover
         # check below needs -type CNAME from the second line, #363).
+        # -attempts 3: the lab server is reached over loopback UDP, which
+        # can drop a query in a burst of 100 workers on a busy runner; with
+        # the default single attempt that lookup times out, and the checks
+        # below need every lookup answered (#611).
         args: |
           -simulate-zone examples/labs/lab1-first-scan.zone
           -type A,CNAME
+          -attempts 3
         sarif: takeovers.sarif
 
     - name: Check the first scan
@@ -263,7 +268,10 @@ jobs:
       with:
         version: source
         domain: lab.example
-        args: -simulate-zone examples/labs/lab1-first-scan.zone -type A,CNAME
+        # A removed name whose check query is dropped and times out is
+        # counted unverified, not removed (2998 of 3001 once, #611), so the
+        # check gets retries too.
+        args: -simulate-zone examples/labs/lab1-first-scan.zone -type A,CNAME -attempts 3
         previous: previous.jsonl
 
     - name: Check the diff
