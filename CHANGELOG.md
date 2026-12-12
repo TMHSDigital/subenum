@@ -23,6 +23,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `-diff`'s check of the names missing from a run stops sending queries when `-max-duration` runs out, as the scan does, instead of running on by about `-t` times the queries per name divided by `-rate`; the names it did not get to are counted unverified (#594).
 - An `-axfr` zone transfer that a server allowed but that was cut off before its end, by the transfer timeout, Ctrl-C or a connection reset, keeps the names it received and reports the server as allowing AXFR ("allowed AXFR of ..., but it was stopped: ... cut off after N names"), as a transfer stopped at the name cap already did, instead of reporting a transfer error and dropping every name (#569).
 - The reliability guard also judges the last 200 lookups, so a resolver that starts refusing or timing out late in a long scan stops it within about 40 failures ("aborting scan: N% of the last 200 queries failed ..."), instead of after a quarter as many failures as there were successes before (#570).
+- The CNAME a result reports is the end of the alias chain again, as before 0.11.0 (`www` -> `cdn.example.com` -> `d1.cloudfront.net` reports `d1.cloudfront.net`), instead of its first hop, so takeover hints (`provider:<name>`, `dangling:<name>`), `-diff-records` and SARIF see where a multi-hop chain ends. With A or AAAA also asked the end comes from their answers at no extra query; `-type CNAME` alone sends one more CNAME query per hop (#573).
 
 ## [0.16.1] - 2026-12-12
 

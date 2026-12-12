@@ -230,6 +230,10 @@ func TestCNAMESkipsRepliesToOtherQueries(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			srv, queries := scriptedUDP(t, func(h dnsmessage.Header, q dnsmessage.Question) [][]byte {
+				if q.Name.String() == right {
+					// The chain's next hop (#573): no further alias.
+					return [][]byte{cnameMsg(t, dnsmessage.Header{ID: h.ID, Response: true}, q, q.Name, "")}
+				}
 				return [][]byte{tc.bad(h, q), cnameMsg(t, dnsmessage.Header{ID: h.ID, Response: true}, q, q.Name, right)}
 			})
 			r := NewResolver(5*time.Second, srv.LocalAddr().String())
@@ -238,8 +242,8 @@ func TestCNAMESkipsRepliesToOtherQueries(t *testing.T) {
 			if outcome != OutcomeFound || len(recs) != 1 || recs[0] != (Record{Type: "CNAME", Value: "right.example.net"}) {
 				t.Errorf("outcome %v, records %v; want CNAME right.example.net", outcome, recs)
 			}
-			if n := queries.Load(); n != 1 {
-				t.Errorf("%d queries on the wire, want 1", n)
+			if n := queries.Load(); n != 2 {
+				t.Errorf("%d queries on the wire, want 2 (the name, then its alias)", n)
 			}
 		})
 	}

@@ -14,13 +14,18 @@ import (
 	"golang.org/x/net/dns/dnsmessage"
 )
 
-// maxCNAMEChain bounds how many aliases lookupCNAME follows in one answer.
+// maxCNAMEChain bounds how many aliases lookupCNAME follows in one answer,
+// and how many more CNAME queries it sends to follow a chain.
 const maxCNAMEChain = 16
 
 // lookupCNAME sends one CNAME query for name and returns the end of the alias
-// chain in the answer, or name itself when it has no CNAME (#249). Go's
-// LookupCNAME sends A and AAAA queries and then the CNAME query, which made
-// -type A,AAAA,CNAME cost five queries a name instead of three.
+// chain in the answer, or name itself when it has no CNAME (#249). Go's LookupCNAME sends A
+// and AAAA queries and then the CNAME query, which made -type A,AAAA,CNAME
+// cost five queries a name instead of three.
+//
+// A resolver answers a CNAME query with the name's own alias only, the first
+// hop of a chain (RFC 1034 4.3.2), so lookupType follows the chain from there
+// (followCNAME, #573).
 //
 // The query goes through resolver.Dial, the same path as Go's own lookups, so
 // the rate budget, the query counter, REFUSED detection and the UDP, TCP, DoT
@@ -50,6 +55,66 @@ func lookupCNAME(ctx context.Context, resolver *net.Resolver, name string) (stri
 	return target, nil
 }
 
+// followCNAME follows the alias chain of name from target, its end so far,
+// with one more CNAME query per hop, charged as a retry is, and returns
+// where it ends: a name with no
+// alias, one that does not exist (a dangling chain), or the last hop known
+// when a query fails or the chain loops or runs past maxCNAMEChain.
+func followCNAME(ctx context.Context, resolver *net.Resolver, name, target string) string {
+	seen := map[string]bool{strings.ToLower(strings.TrimSuffix(name, ".")): true}
+	for range maxCNAMEChain {
+		key := strings.ToLower(strings.TrimSuffix(target, "."))
+		if seen[key] {
+			break // name itself (no alias), or a loop
+		}
+		seen[key] = true
+		qname, err := dnsmessage.NewName(key + ".")
+		if err != nil {
+			break
+		}
+		msg, err := rawLookup(ctx, resolver, key, qname, dnsmessage.TypeCNAME)
+		if err != nil {
+			break
+		}
+		next := canonicalName(msg, key+".")
+		if strings.EqualFold(strings.TrimSuffix(next, "."), key) || !validTarget(next) {
+			break
+		}
+		target = next
+	}
+	return target
+}
+
+// chainKey carries a *chainEnd: under it, lookupAddrs notes the end of the
+// alias chain its answer holds, and lookupCNAME does not follow the chain
+// itself (#573).
+type chainKey struct{}
+
+// chainEnd is the end of a name's alias chain as an A or AAAA answer gives
+// it, for ResolveTypes to report as the CNAME.
+type chainEnd struct {
+	mu  sync.Mutex
+	end string
+}
+
+func (c *chainEnd) set(end string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.end == "" {
+		c.end = end
+	}
+}
+
+// get returns the end noted, "" when none was or c is nil.
+func (c *chainEnd) get() string {
+	if c == nil {
+		return ""
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.end
+}
+
 // validTarget reports whether name, which may end in a dot, is a host name
 // in presentation form: labels of 1 to 63 letters, digits, hyphens or
 // underscores, 253 bytes at most. dnsmessage hands back a name's raw bytes,
@@ -70,7 +135,8 @@ func validTarget(name string) bool {
 
 // rawLookup sends one qtype query for name over resolver.Dial, asking again
 // over TCP when the UDP answer is truncated, and returns a NOERROR answer.
-// Any other RCODE comes back as the *net.DNSError Go's resolver would give.
+// Any other RCODE comes back as the *net.DNSError Go's resolver would give;
+// an NXDOMAIN answer is returned beside its error, for the alias chain in it.
 // With a -dns-server list, an answer with a failure RCODE is asked once
 // more, of another member, as Go's resolver does for the lookups it sends
 // itself (#566).
@@ -96,7 +162,7 @@ func rawLookup(ctx context.Context, resolver *net.Resolver, name string, qname d
 	switch msg.RCode {
 	case dnsmessage.RCodeSuccess:
 	case dnsmessage.RCodeNameError:
-		return nil, &net.DNSError{Err: "no such host", Name: name, IsNotFound: true}
+		return msg, &net.DNSError{Err: "no such host", Name: name, IsNotFound: true}
 	default:
 		// SERVFAIL, REFUSED and the rest, as Go reports them; fixErr names
 		// REFUSED from the RCODE the connection saw.
@@ -322,6 +388,13 @@ func lookupAddrs(ctx context.Context, resolver *net.Resolver, name, t string) ([
 		qtype = dnsmessage.TypeAAAA
 	}
 	msg, err := rawLookup(ctx, resolver, name, qname, qtype)
+	if c, ok := ctx.Value(chainKey{}).(*chainEnd); ok && msg != nil {
+		// The answer holds the whole alias chain, even when its end has no
+		// address or does not exist (#573).
+		if end := canonicalName(msg, name); !strings.EqualFold(end, name) && validTarget(end) {
+			c.set(end)
+		}
+	}
 	if err != nil {
 		return nil, err
 	}

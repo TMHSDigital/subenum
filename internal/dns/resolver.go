@@ -373,7 +373,9 @@ func fqdn(domain string) string {
 // queriesPerType is how many DNS queries one lookup of each type puts on the
 // wire when the first answer is definitive. CNAME is one query of its own
 // (lookupCNAME), not Go's LookupCNAME, which also sends A and AAAA (#249);
-// HTTPS is one query of its own too (lookupHTTPS, #438).
+// HTTPS is one query of its own too (lookupHTTPS, #438). Following an alias
+// chain costs CNAME one more query per hop when neither A nor AAAA is asked
+// (#573).
 // These slots are reserved before the lookup's timeout starts; anything sent
 // beyond them (Go's retries, a TCP retry after truncation) is charged as it
 // is dialed (see NewResolver).
@@ -446,6 +448,13 @@ func (l Lookup) ResolveTypes(ctx context.Context, domain string) ([]Record, time
 			sendAt[i] = first.Add(step * time.Duration(k-1))
 		}
 	}
+	// With A or AAAA asked too, their answers hold the whole alias chain,
+	// so the CNAME reported is its end at no extra query (#573).
+	var chain *chainEnd
+	if slices.Contains(types, "CNAME") && (slices.Contains(types, "A") || slices.Contains(types, "AAAA")) {
+		chain = &chainEnd{}
+		ctx = context.WithValue(ctx, chainKey{}, chain)
+	}
 	answers := make([]answer, len(types))
 	if len(types) == 1 {
 		answers[0].recs, answers[0].err = l.lookupOne(ctx, domain, types[0], sendAt[0])
@@ -466,6 +475,13 @@ func (l Lookup) ResolveTypes(ctx context.Context, domain string) ([]Record, time
 			continue
 		}
 		records = append(records, a.recs...)
+	}
+	if end := chain.get(); end != "" {
+		for i, r := range records {
+			if r.Type == "CNAME" {
+				records[i].Value = strings.TrimSuffix(end, ".")
+			}
+		}
 	}
 	return records, time.Since(start), worstErr
 }
@@ -535,6 +551,11 @@ func lookupType(ctx context.Context, resolver *net.Resolver, name, domain, t str
 		cname, err := lookupCNAME(ctx, resolver, name)
 		if err != nil {
 			return nil, err
+		}
+		// Under ResolveTypes with A or AAAA asked too, their answers give
+		// the chain's end; otherwise it is followed here (#573).
+		if _, ok := ctx.Value(chainKey{}).(*chainEnd); !ok && resolver != nil && resolver.Dial != nil {
+			cname = followCNAME(ctx, resolver, name, cname)
 		}
 		// lookupCNAME returns the domain itself when there is no CNAME chain.
 		if cname != "" && !strings.EqualFold(strings.TrimSuffix(cname, "."), strings.TrimSuffix(domain, ".")) {
