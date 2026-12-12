@@ -270,3 +270,70 @@ func TestSettingsPrefillTheForm(t *testing.T) {
 		t.Errorf("DNS server field = %q", got)
 	}
 }
+
+// TestTUISignalMidScanKeepsResults covers #572: when a signal ends the
+// program while a scan runs (Bubble Tea turns SIGTERM into a quit the model
+// never sees), the results found so far replace the Output File, no hidden
+// temp file is left, and the exit code is the CLI's 143, or 130 for SIGINT.
+func TestTUISignalMidScanKeepsResults(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		err  error
+		want int
+	}{
+		{"SIGTERM", nil, 143},
+		{"SIGINT", tea.ErrInterrupted, 130},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := t.TempDir() // keep saveConfig away from the real user config dir
+			t.Setenv("APPDATA", cfg)
+			t.Setenv("XDG_CONFIG_HOME", cfg)
+			t.Setenv("HOME", cfg)
+			dir := t.TempDir()
+			path := filepath.Join(dir, "out.txt")
+			if err := os.WriteFile(path, []byte("PREVIOUS\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			vals := formValues{
+				Options: scan.Options{Config: scan.Config{
+					Domain: "example.com", DNSServer: "8.8.8.8:53", Concurrency: 1, Timeout: time.Second, Attempts: 1,
+					HitRate: 100, Types: []string{"A"}, Depth: 1, Simulate: true,
+				}},
+				outputFile: path, format: output.FormatText,
+			}
+			m := New(Options{Version: "test"})
+			next, _ := m.beginScan(wordlistLoadedMsg{cfg: vals, entries: []string{"www", "api", "mail"}})
+			m = next.(Model)
+			if m.state != stateScan {
+				t.Fatalf("scan did not start: %s", m.form.err)
+			}
+			// Take events until the first result is written, then stop.
+			for {
+				msg := listenForEvents(m.events)()
+				next, _ := m.updateScan(msg)
+				m = next.(Model)
+				if ev, ok := msg.(eventMsg); ok && ev.Kind == scan.EventResult {
+					break
+				}
+			}
+			if code := endProgram(m, tc.err); code != tc.want {
+				t.Errorf("exit code %d, want %d", code, tc.want)
+			}
+			data, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(string(data), ".example.com") || strings.Contains(string(data), "PREVIOUS") {
+				t.Errorf("Output File holds %q, want the results found before the signal", data)
+			}
+			entries, _ := os.ReadDir(dir)
+			if len(entries) != 1 {
+				var names []string
+				for _, e := range entries {
+					names = append(names, e.Name())
+				}
+				t.Errorf("directory holds %v, want only out.txt", names)
+			}
+		})
+	}
+}

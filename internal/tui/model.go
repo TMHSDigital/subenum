@@ -142,13 +142,44 @@ func (o Options) prefill(saved savedConfig) savedConfig {
 
 // Start runs the TUI and returns an exit code: 1 if the TUI itself failed,
 // the last scan failed (#55) or its results file could not be written
-// (#155), else 0.
+// (#155), 143 or 130 if a signal stopped a scan midway (#572), else 0.
 func Start(opts Options) int {
 	p := tea.NewProgram(New(opts)) // View asks for the alternate screen
-	final, err := p.Run()
-	if m, ok := final.(Model); ok {
-		m.stopLab()
+	return endProgram(p.Run())
+}
+
+// endProgram tidies up after the program ends and returns the exit code.
+// Bubble Tea turns SIGTERM into a quit and SIGINT (a kill, not the
+// terminal's ctrl+c, which is a key press) into ErrInterrupted, without the
+// model seeing either. The model itself never quits while a scan runs, so a
+// scan still running here was stopped by a signal: it is cancelled and the
+// results found so far are kept in the Output File, as the CLI keeps them,
+// with the CLI's exit code (#572).
+func endProgram(final tea.Model, err error) int {
+	m, ok := final.(Model)
+	if !ok {
+		if err != nil {
+			return 1
+		}
+		return exitCode(final)
 	}
+	m.stopLab()
+	if m.state == stateScan && !m.scanView.done {
+		if m.loadCancel != nil {
+			m.loadCancel()
+		}
+		if m.cancel != nil {
+			m.cancel()
+		}
+		_ = m.finalizeOutput(true)
+		if errors.Is(err, tea.ErrInterrupted) {
+			return 130
+		}
+		if err == nil {
+			return 143
+		}
+	}
+	_ = m.finalizeOutput(false) // no hidden temp file is left behind
 	if err != nil {
 		return 1
 	}
