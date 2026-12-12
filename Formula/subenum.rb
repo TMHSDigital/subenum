@@ -34,6 +34,7 @@ class Subenum < Formula
     zsh_completion.install "completions/_subenum"
     fish_completion.install "completions/subenum.fish"
     man1.install "man/subenum.1"
+    doc.install "THIRD_PARTY_LICENSES"
   end
 
   test do

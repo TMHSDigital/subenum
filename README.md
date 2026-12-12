@@ -242,7 +242,7 @@ go build -buildvcs=false -o subenum
 <details>
 <summary><strong>Pre-built binaries, and verifying them</strong></summary>
 
-Download the archive for your platform from the [Releases](https://github.com/TMHSDigital/subenum/releases) page: `subenum_<version>_<os>_<arch>.tar.gz` (`.zip` on Windows). Each archive holds the static binary, `LICENSE`, `THIRD_PARTY_LICENSES` (the licence notices of the Go standard library and the modules linked into the binary; v0.11.0 and later), `README.md`, `CHANGELOG.md`, shell completions (`completions/`) and the man page (`man/`).
+Download the archive for your platform from the [Releases](https://github.com/TMHSDigital/subenum/releases) page: `subenum_<version>_<os>_<arch>.tar.gz` (`.zip` on Windows). Each archive holds the static binary, `LICENSE`, `THIRD_PARTY_LICENSES` (the licence notices of the Go standard library, the modules linked into the binary and the embedded SecLists wordlist; v0.11.0 and later), `README.md`, `CHANGELOG.md`, shell completions (`completions/`) and the man page (`man/`).
 
 Platforms: Linux (amd64, arm64, 386) &middot; macOS (amd64, arm64) &middot; Windows (amd64, arm64) &middot; FreeBSD (amd64, arm64)
 

@@ -625,6 +625,7 @@ jobs:
         subenum -version
         subenum -simulate -seed 1 -w examples/sample_wordlist.txt example.com > /dev/null
         test -f "$(brew --prefix)/share/man/man1/subenum.1"
+        test -f "$(brew --prefix subenum)/share/doc/subenum/THIRD_PARTY_LICENSES"
 
     # The installer get.scoop.sh serves, from a pinned commit and checked
     # against its SHA-256 before it runs as administrator (#525).

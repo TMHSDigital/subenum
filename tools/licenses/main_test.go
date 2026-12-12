@@ -43,12 +43,12 @@ func TestWrite(t *testing.T) {
 	goroot := writeFiles(t, map[string]string{"LICENSE": "Go BSD\r\n", "PATENTS": "grant\n"})
 	a := writeFiles(t, map[string]string{"LICENSE": "MIT A\n\n"})
 	var buf bytes.Buffer
-	err := write(&buf, "go1.26.11", goroot, []module{{Path: "example.com/a", Version: "v1.2.3", Dir: a}})
+	err := write(&buf, "go1.26.11", goroot, []module{{Path: "example.com/a", Version: "v1.2.3", Dir: a}}, []dataNotice{{Name: "data/words.txt", Text: "MIT W"}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	out := buf.String()
-	for _, want := range []string{"Go standard library go1.26.11", "Go BSD\n", "grant\n", "example.com/a v1.2.3", "MIT A\n"} {
+	for _, want := range []string{"Go standard library go1.26.11", "Go BSD\n", "grant\n", "example.com/a v1.2.3", "MIT A\n", "data/words.txt (embedded data)", "MIT W\n"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("output lacks %q:\n%s", want, out)
 		}
@@ -61,7 +61,7 @@ func TestWrite(t *testing.T) {
 	}
 
 	none := writeFiles(t, map[string]string{"README.md": "x"})
-	err = write(&bytes.Buffer{}, "go", goroot, []module{{Path: "example.com/none", Dir: none}})
+	err = write(&bytes.Buffer{}, "go", goroot, []module{{Path: "example.com/none", Dir: none}}, nil)
 	if err == nil || !strings.Contains(err.Error(), "example.com/none") {
 		t.Errorf("module without a licence: err = %v, want an error naming it", err)
 	}
@@ -90,8 +90,36 @@ func TestRepoModules(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := write(&bytes.Buffer{}, "go", goroot, mods); err != nil {
+	if err := write(&bytes.Buffer{}, "go", goroot, mods, nil); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// TestBundledData covers #602: the notices file carries the MIT notice
+// of the SecLists wordlist embedded in the binary, read from the file's
+// own header, and a data file without a header is an error.
+func TestBundledData(t *testing.T) {
+	data, err := dataNotices(filepath.Join("..", ".."), bundledData)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var buf bytes.Buffer
+	if err := write(&buf, "go", writeFiles(t, map[string]string{"LICENSE": "Go BSD\n"}), nil, data); err != nil {
+		t.Fatal(err)
+	}
+	out := buf.String()
+	for _, want := range []string{"data/subdomains-5k.txt (embedded data)", "SecLists", "MIT License", "Copyright (c) 2018 Daniel Miessler", "THE SOFTWARE IS PROVIDED \"AS IS\""} {
+		if !strings.Contains(out, want) {
+			t.Errorf("notices lack %q:\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, "\nwww\n") || strings.Contains(out, "# ") {
+		t.Errorf("notices copy more than the comment block, or keep its markers:\n%s", out)
+	}
+
+	bare := writeFiles(t, map[string]string{"words.txt": "www\nmail\n"})
+	if _, err := dataNotices(bare, []string{"words.txt"}); err == nil || !strings.Contains(err.Error(), "words.txt") {
+		t.Errorf("data file without a notice: err = %v, want an error naming it", err)
 	}
 }
 
