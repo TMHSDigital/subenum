@@ -98,8 +98,12 @@ func TestDispatcherFollowBound(t *testing.T) {
 		t.Fatalf("queued %d, dropped %d, remaining %d; want %d, 5 and %d", d.followQueued, d.followDropped, d.remaining, MaxFollowed, 1+MaxFollowed)
 	}
 	events := make(chan Event, 4)
-	d.finish(context.Background(), &counters{}, events)
+	var stats counters
+	d.finish(context.Background(), &stats, events)
 	close(events)
+	if got := stats.snapshot().FollowDropped; got != 5 {
+		t.Errorf("Stats.FollowDropped = %d, want 5 (#568)", got)
+	}
 	var notice *Event
 	for ev := range events {
 		if ev.Kind == EventNotice && ev.Notice == NoticeSkip {

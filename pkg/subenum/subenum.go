@@ -339,6 +339,18 @@ type Stats struct {
 	// no candidate was left to test (#563).
 	SourcesFailed []string
 
+	// Work left untested that the scan only announced as an Event notice
+	// (#568); each makes Verdict at least degraded. BranchesSkipped counts
+	// the found names of a Recursive scan whose wildcard check was
+	// inconclusive, so the names under them were not tested; FollowDropped
+	// the FollowRecords targets past the scan's limit that were not looked
+	// up; Unfiltered is set when the target's wildcard check failed and
+	// Force scanned without filtering, so results may hold wildcard
+	// answers.
+	BranchesSkipped int64
+	FollowDropped   int64
+	Unfiltered      bool
+
 	PoolHits    int64 // names a ResolverPool member reported
 	Confirmed   int64 // of those, the ones Resolver confirmed
 	Unconfirmed int64 // of those, the ones Resolver said do not exist
@@ -1082,6 +1094,10 @@ func engineStats(s Stats) scan.Stats {
 		ParentQueries: s.ParentQueries,
 		RootDone:      s.WordsDone,
 
+		BranchesSkipped: s.BranchesSkipped,
+		FollowDropped:   s.FollowDropped,
+		Unfiltered:      s.Unfiltered,
+
 		PoolHits:    s.PoolHits,
 		Confirmed:   s.Confirmed,
 		Unconfirmed: s.Unconfirmed,
@@ -1118,6 +1134,10 @@ func stats(s scan.Stats) Stats {
 		ParentChecks:  s.ParentChecks,
 		ParentQueries: s.ParentQueries,
 		WordsDone:     s.RootDone,
+
+		BranchesSkipped: s.BranchesSkipped,
+		FollowDropped:   s.FollowDropped,
+		Unfiltered:      s.Unfiltered,
 
 		PoolHits:    s.PoolHits,
 		Confirmed:   s.Confirmed,

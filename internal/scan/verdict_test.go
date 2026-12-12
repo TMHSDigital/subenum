@@ -25,6 +25,10 @@ func TestStatsVerdict(t *testing.T) {
 		{"guard abort", Stats{NXDomain: 10, Timeout: 190, Aborted: true}, false, VerdictUnreliable, "reliability guard"},
 		{"capped", Stats{NXDomain: 10, Skipped: 90}, false, VerdictDegraded, "90 candidates"},
 		{"interrupted", Stats{NXDomain: 10}, true, VerdictDegraded, "interrupted"},
+		// #568: untested work a notice announced lowers the verdict.
+		{"branch skipped", Stats{NXDomain: 1000, BranchesSkipped: 2}, false, VerdictDegraded, "2 recursive branches not expanded"},
+		{"follow dropped", Stats{NXDomain: 1000, FollowDropped: 7}, false, VerdictDegraded, "7 record targets"},
+		{"unfiltered", Stats{NXDomain: 1000, Unfiltered: true}, false, VerdictDegraded, "without wildcard filtering"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			v, reason := tc.s.Verdict(tc.interrupted)

@@ -1230,6 +1230,7 @@ func TestRunWildcardProbeFailureInRecursion(t *testing.T) {
 	events := make(chan Event, 256)
 	go Run(context.Background(), cfg, events)
 	var notices []string
+	var done *Event
 	results := 0
 	for ev := range events {
 		switch ev.Kind {
@@ -1239,10 +1240,19 @@ func TestRunWildcardProbeFailureInRecursion(t *testing.T) {
 			notices = append(notices, ev.Message)
 		case EventError:
 			t.Fatalf("unexpected error: %s", ev.Message)
+		case EventDone:
+			done = &ev
 		}
 	}
 	if results != 1 {
 		t.Fatalf("results = %d, want 1 (dev only; the unverified branch must not expand)", results)
+	}
+	// #568: the untested branch is counted, and the verdict says so.
+	if done == nil || done.Stats.BranchesSkipped != 1 {
+		t.Fatalf("done %+v, want BranchesSkipped 1", done)
+	}
+	if v, reason := done.Stats.Verdict(false); v != VerdictDegraded {
+		t.Errorf("verdict %s (%s), want degraded", v, reason)
 	}
 	skipped := false
 	for _, m := range notices {
@@ -1250,6 +1260,34 @@ func TestRunWildcardProbeFailureInRecursion(t *testing.T) {
 	}
 	if !skipped {
 		t.Fatalf("notices = %v, want a skip notice for dev.example.com", notices)
+	}
+}
+
+// TestRunForceUnfilteredDegrades covers #568: with Force, a root wildcard
+// check that fails lets the scan run without filtering. That was only a
+// notice; the verdict now says the results may hold wildcard answers.
+func TestRunForceUnfilteredDegrades(t *testing.T) {
+	addr, stop := startUDPDNSAction(t, func(name string) dnsAction {
+		if isProbeLabel(name, "example.com") {
+			return dnsAction{drop: true}
+		}
+		return dnsAction{ip: [4]byte{192, 0, 2, 7}, hit: name == "example.com" || name == "www.example.com"}
+	})
+	defer stop()
+	timeout := 100 * time.Millisecond
+	cfg := Config{
+		Domain: "example.com", Entries: []string{"www", "mail"}, Concurrency: 2,
+		Timeout: timeout, Attempts: 1, Types: []string{"A"}, Force: true,
+		Resolver: dns.NewResolver(timeout, addr), DNSServer: addr,
+	}
+	events := make(chan Event, 64)
+	go Run(t.Context(), cfg, events)
+	done, _, _ := collect(events)
+	if done == nil || !done.Stats.Unfiltered {
+		t.Fatalf("done %+v, want Unfiltered", done)
+	}
+	if v, reason := done.Stats.Verdict(false); v != VerdictDegraded || !strings.Contains(reason, "without wildcard filtering") {
+		t.Errorf("verdict %s (%s), want degraded: no wildcard filtering", v, reason)
 	}
 }
 

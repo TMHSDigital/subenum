@@ -164,6 +164,9 @@ func withoutRepeat(ev scan.Event) scan.Event {
 	s.Other = max(s.Other-r.Other, 0)
 	s.WildcardFiltered = max(s.WildcardFiltered-r.WildcardFiltered, 0)
 	s.Excluded = max(s.Excluded-r.Excluded, 0)
+	// The resumed pass gates every found parent and queues every record
+	// target again, so it counts their skips anew (#568).
+	s.BranchesSkipped, s.FollowDropped = 0, 0
 	ev.Processed = max(ev.Processed-(r.Processed-r.Found), 0)
 	if len(r.Inconclusive) > 0 {
 		s.Inconclusive = slices.DeleteFunc(slices.Clone(s.Inconclusive), func(name string) bool {

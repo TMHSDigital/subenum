@@ -71,7 +71,16 @@ type TargetSummary struct {
 	// StoppedBy names the budget that skipped candidates: "queries"
 	// (-max-queries) or "duration" (-max-duration, #190). Empty when none did.
 	StoppedBy string `json:"stopped_by,omitempty"`
-	Takeover  int64  `json:"takeover_candidates,omitempty"` // results with a takeover hint
+	// BranchesSkipped counts the found parents of a -recursive scan whose
+	// wildcard check was inconclusive, so their children were not tested;
+	// FollowDropped the -follow-records targets past the limit that were
+	// not looked up; Unfiltered is set when -force scanned without wildcard
+	// filtering because the root's wildcard check failed. Each makes the
+	// verdict at least degraded (#568).
+	BranchesSkipped int64 `json:"branches_skipped,omitempty"`
+	FollowDropped   int64 `json:"follow_dropped,omitempty"`
+	Unfiltered      bool  `json:"unfiltered,omitempty"`
+	Takeover        int64 `json:"takeover_candidates,omitempty"` // results with a takeover hint
 	// Internal counts results with a loopback, private, link-local,
 	// unspecified or CGNAT address (#218).
 	Internal int64 `json:"internal_addresses,omitempty"`

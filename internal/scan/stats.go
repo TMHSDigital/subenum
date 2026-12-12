@@ -36,6 +36,16 @@ type Stats struct {
 	// too (#406).
 	ParentChecks  int64 `json:"ParentChecks"`
 	ParentQueries int64 `json:"ParentQueries"`
+	// Work left untested that only a notice used to report (#568); each
+	// makes the verdict at least degraded. BranchesSkipped counts the found
+	// parents of a recursive scan whose wildcard check was inconclusive, so
+	// their children were not tested (a real wildcard branch is not
+	// counted); FollowDropped the FollowRecords targets past MaxFollowed
+	// that were not looked up; Unfiltered is set when the root's wildcard
+	// check failed and Force scanned without a fingerprint to filter with.
+	BranchesSkipped int64 `json:"BranchesSkipped"`
+	FollowDropped   int64 `json:"FollowDropped"`
+	Unfiltered      bool  `json:"Unfiltered"`
 	// RootDone is the resume point: every wordlist entry before this index
 	// has been fully looked up (#73). Entries at or after it may also be
 	// done; resuming repeats at most one chunk (maxChunk jobs) per worker,
@@ -135,6 +145,7 @@ func (s Stats) failures() int64 {
 // run's parts, a permutation pass after the main one). How the scan ended
 // and where it stood (RootDone, Aborted, Expired, Wildcard, Fingerprint,
 // FinalRate, Repeat, Pending) are left as s has them: the caller picks.
+// Unfiltered is set when either part ran without wildcard filtering.
 func (s Stats) AddCounts(o Stats) Stats {
 	s.Found += o.Found
 	s.NXDomain += o.NXDomain
@@ -153,6 +164,9 @@ func (s Stats) AddCounts(o Stats) Stats {
 	s.Partial += o.Partial
 	s.ParentChecks += o.ParentChecks
 	s.ParentQueries += o.ParentQueries
+	s.BranchesSkipped += o.BranchesSkipped
+	s.FollowDropped += o.FollowDropped
+	s.Unfiltered = s.Unfiltered || o.Unfiltered
 	s.Retried += o.Retried
 	s.Recovered += o.Recovered
 	s.Inconclusive = append(append([]string(nil), s.Inconclusive...), o.Inconclusive...)
@@ -178,6 +192,8 @@ type counters struct {
 	rootDone         atomic.Int64
 	retried          atomic.Int64
 	recovered        atomic.Int64
+	branchesSkipped  atomic.Int64
+	followDropped    atomic.Int64
 	aborted          atomic.Bool
 	expired          atomic.Bool
 }
@@ -218,6 +234,8 @@ func (c *counters) snapshot() Stats {
 		RootDone:         c.rootDone.Load(),
 		Retried:          c.retried.Load(),
 		Recovered:        c.recovered.Load(),
+		BranchesSkipped:  c.branchesSkipped.Load(),
+		FollowDropped:    c.followDropped.Load(),
 		Aborted:          c.aborted.Load(),
 		Expired:          c.expired.Load(),
 	}

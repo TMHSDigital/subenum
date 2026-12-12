@@ -467,6 +467,7 @@ func Run(ctx context.Context, cfg Config, events chan<- Event) {
 	snap := st.stats.snapshot()
 	snap.QueriesSent = queriesSent.Load()
 	snap.Wildcard = wildcardRoot
+	snap.Unfiltered = pre.unfiltered
 	snap.Fingerprint = fingerprint.records()
 	st.finishPending(&snap, &repeat)
 	if st.parent != nil {
@@ -504,6 +505,8 @@ type preflightResult struct {
 	wildcardRoot bool
 	fp           *fingerprint
 	checked      bool
+	// unfiltered: the check failed and Force scans without filtering (#568).
+	unfiltered bool
 }
 
 // preflightOutcome says whether the scan may go on after preflight.
@@ -594,6 +597,7 @@ func preflight(ctx context.Context, cfg *Config, maxDepth int, events chan<- Eve
 			events <- Event{Kind: EventNotice, Notice: NoticeWildcard, Message: "WARNING: wildcard detection failed (" + err.Error() + "); scanning without wildcard filtering because of {force}"}
 		}
 		res.checked = err == nil
+		res.unfiltered = err != nil
 		res.fp.add(probed)
 		if isWildcard {
 			res.wildcardRoot = true
@@ -848,6 +852,7 @@ func (s *scanState) expandable(ctx context.Context, parent string) bool {
 		return false
 	}
 	if err != nil {
+		s.stats.branchesSkipped.Add(1) // its children go untested (#568)
 		s.events <- Event{Kind: EventNotice, Notice: NoticeSkip, Message: "skipping recursive expansion of " + parent + ": wildcard check failed: " + err.Error()}
 		return false
 	}

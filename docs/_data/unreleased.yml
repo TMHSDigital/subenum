@@ -13,4 +13,7 @@ action: []
 # pkg/subenum identifiers
 library:
   - SourcesFailed
+  - BranchesSkipped
+  - FollowDropped
+  - Unfiltered
   - NoticeResolver

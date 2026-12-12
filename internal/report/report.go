@@ -123,6 +123,7 @@ func target(domain string, status Status, errMsg string, done bool, final scan.E
 	case st.Skipped > 0:
 		t.StoppedBy = "queries"
 	}
+	t.BranchesSkipped, t.FollowDropped, t.Unfiltered = st.BranchesSkipped, st.FollowDropped, st.Unfiltered
 	t.Takeover = st.Takeover
 	t.ParentChecks, t.ParentQueries = st.ParentChecks, st.ParentQueries
 	t.Internal = st.Internal

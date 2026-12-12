@@ -98,6 +98,7 @@ Text output is one name per line. `-show-records` appends the records as ` TYPE=
 | `queries_sent` | integer | always | This target's queries, its `-permute` pass included. |
 | `skipped_by_cap` | integer | always | Candidates a budget left untested. |
 | `stopped_by` | string | when set | `queries` (`-max-queries`) or `duration` (`-max-duration`). |
+| `branches_skipped`, `follow_dropped`, `unfiltered` | integer, integer, boolean | when set | Work left untested: `-recursive` names not expanded because their wildcard check was inconclusive, `-follow-records` targets past the 10,000-name limit, and a `-force` scan run without wildcard filtering because the wildcard check failed. Each makes the verdict at least `degraded`. |
 | `takeover_candidates`, `internal_addresses` | integer | when set | Results with a takeover hint, or with a non-public address. |
 | `retried`, `recovered` | integer | when set | `-retry-inconclusive`: names looked up again, and those that then answered. |
 | `rate_backoffs`, `final_rate` | integer | when set | `-auto-rate`: times it halved the rate, and the rate it ended at. |

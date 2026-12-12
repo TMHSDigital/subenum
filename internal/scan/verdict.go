@@ -52,6 +52,12 @@ func (s Stats) Verdict(interrupted bool) (verdict, reason string) {
 		return VerdictDegraded, fmt.Sprintf("time budget ({max_duration}) reached; %d candidates not tested", s.Skipped)
 	case s.Skipped > 0:
 		return VerdictDegraded, fmt.Sprintf("{max_queries} reached; %d candidates not tested", s.Skipped)
+	case s.Unfiltered:
+		return VerdictDegraded, "the wildcard check failed and {force} scanned without wildcard filtering; results may hold wildcard answers"
+	case s.BranchesSkipped > 0:
+		return VerdictDegraded, fmt.Sprintf("%d recursive branches not expanded: their wildcard check failed", s.BranchesSkipped)
+	case s.FollowDropped > 0:
+		return VerdictDegraded, fmt.Sprintf("%d record targets past the first %d not looked up", s.FollowDropped, MaxFollowed)
 	case unknown > 0:
 		return VerdictComplete, detail + ", under 1%"
 	}

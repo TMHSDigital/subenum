@@ -832,6 +832,7 @@ func (d *dispatcher) finish(ctx context.Context, stats *counters, events chan<- 
 	stats.skipped.Store(int64(d.skipped))
 	stats.rootDone.Store(int64(d.watermark))
 	stats.excluded.Store(int64(d.excluded))
+	stats.followDropped.Store(int64(d.followDropped))
 	d.expired = d.expired && d.skipped > 0
 	stats.expired.Store(d.expired)
 	if d.followDropped > 0 {
