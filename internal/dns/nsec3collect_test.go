@@ -79,12 +79,22 @@ func nsec3Server(t *testing.T, h func(q dnsserver.Query, n int64) dnsserver.Repl
 // spanReply denies q's name with one fresh NSEC3 record proving a one-step
 // span empty, so the ring never closes.
 func spanReply(dnsserver.Query) dnsserver.Reply {
+	return dnsserver.Reply{RCode: dnsmessage.RCodeNameError, NSEC3: []dnsserver.NSEC3{spanRecord("example.test")}}
+}
+
+// spanRecord is a random NSEC3 record of zone whose next hash is one step
+// after its owner. The owner's last bit is clear so the step never wraps
+// round (#611): a record whose next sorts before its owner is the ring's
+// last, and proves empty everything above the owner and below the next,
+// leaving no name to ask about.
+func spanRecord(zone string) dnsserver.NSEC3 {
 	var rec dnsserver.NSEC3
-	rec.Zone = "example.test"
+	rec.Zone = zone
 	_, _ = rand.Read(rec.Hash[:])
+	rec.Hash[dnssecwire.HashSize-1] &^= 1
 	rec.Next = rec.Hash
 	rec.Next[dnssecwire.HashSize-1]++
-	return dnsserver.Reply{RCode: dnsmessage.RCodeNameError, NSEC3: []dnsserver.NSEC3{rec}}
+	return rec
 }
 
 // TestCollectNSEC3Stops covers #554: every bound that ends a collection
@@ -178,14 +188,9 @@ func TestCollectNSEC3KeepsADenialsRecords(t *testing.T) {
 	addr, _ := nsec3Server(t, func(dnsserver.Query, int64) dnsserver.Reply {
 		recs := make([]dnsserver.NSEC3, 10)
 		for i := range recs {
-			recs[i].Zone = "example.test"
+			recs[i] = spanRecord("example.test")
 			if i < 2 {
 				recs[i].Zone = "other.test"
-			}
-			_, _ = rand.Read(recs[i].Hash[:])
-			recs[i].Next = recs[i].Hash
-			recs[i].Next[dnssecwire.HashSize-1]++
-			if i < 2 {
 				mu.Lock()
 				outside = append(outside, recs[i].Hash)
 				mu.Unlock()
