@@ -122,12 +122,12 @@ jobs:
         retention-days: 14
 
     # Every generated completion script must parse in the shell it targets
-    # (#117); pwsh is preinstalled on the runner.
+    # (#117); pwsh is preinstalled on the runner. apt-install.sh retries a
+    # mirror's passing hiccup (#598).
     - name: Check completion scripts
       if: matrix.go == 'stable'
       run: |
-        sudo apt-get update -qq
-        sudo apt-get install -y -qq --no-install-recommends zsh fish
+        .github/scripts/apt-install.sh zsh fish
         dir=$(mktemp -d)
         go run . generate-assets "$dir"
         .github/scripts/check-completions.sh "$dir/completions"
@@ -571,14 +571,15 @@ jobs:
     - name: Check completions and man page
       shell: bash
       run: |
-        sudo apt-get update -qq
-        sudo apt-get install -y -qq --no-install-recommends zsh fish groff
+        .github/scripts/apt-install.sh zsh fish groff
         tar -xzf dist/subenum_*_linux_amd64.tar.gz -C "$RUNNER_TEMP"
         .github/scripts/check-completions.sh "$RUNNER_TEMP/completions" "$RUNNER_TEMP/man/subenum.1"
 
   # Installs the committed Homebrew formula and Scoop manifest (#62) from this
   # checkout, the way a user would from the repository, and runs the binary,
   # so a broken manifest or generator shows up before a release rewrites them.
+  # It also fails while the manifests lag the latest release, so a failed
+  # manifest update in the release job cannot go unnoticed (#598).
   packages:
     timeout-minutes: 20
     needs: build
@@ -604,6 +605,14 @@ jobs:
       run: |
         set -euo pipefail
         tag=$(sed -n 's/^  version "\(.*\)"$/v\1/p' Formula/subenum.rb)
+        # The latest release, which skips drafts and prereleases, is what
+        # brew and scoop users should get. The diff below then holds the
+        # bucket to the same tag (#598).
+        latest=$(gh release view --repo "${GITHUB_REPOSITORY}" --json tagName --jq .tagName)
+        if [ "$tag" != "$latest" ]; then
+          echo "::error file=Formula/subenum.rb::the Homebrew and Scoop manifests are at $tag but the latest release is $latest; rerun the release job's manifest step for $latest, or run .github/scripts/package-manifests.sh $latest with its checksums.txt and push the result"
+          exit 1
+        fi
         gh release download "$tag" --repo "${GITHUB_REPOSITORY}" -p checksums.txt -D "${RUNNER_TEMP}"
         bash .github/scripts/package-manifests.sh "$tag" "${RUNNER_TEMP}/checksums.txt"
         git diff --exit-code -- Formula bucket
@@ -758,7 +767,8 @@ jobs:
     # and point at the release's archives, so they are written only once the
     # release is public. GITHUB_TOKEN pushes do not start workflows, so this
     # commit does not run CI again. A failure is a warning: the release is
-    # already out, and the step can be rerun or the script run by hand.
+    # already out, and the step can be rerun or the script run by hand. The
+    # packages job fails on every later push until it is (#598).
     - name: Update Homebrew and Scoop manifests
       continue-on-error: true
       env:

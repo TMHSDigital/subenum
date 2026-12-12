@@ -603,7 +603,7 @@ subenum/
 │   ├── SECURITY.md             # Vulnerability disclosure policy
 │   ├── CONTRIBUTING.md, CODE_OF_CONDUCT.md, FUNDING.yml
 │   ├── ISSUE_TEMPLATE/         # bug_report.yml, feature_request.yml, config.yml
-│   ├── scripts/                # check-links.py, release-notes.sh, package-manifests.sh, pin-freshness.sh, assert-static.sh, check-completions.sh
+│   ├── scripts/                # check-links.py, release-notes.sh, package-manifests.sh, pin-freshness.sh, assert-static.sh, check-completions.sh, apt-install.sh
 │   └── PULL_REQUEST_TEMPLATE.md
 ├── data/
 │   ├── subdomains-5k.txt       # Bundled default wordlist, embedded by data.go

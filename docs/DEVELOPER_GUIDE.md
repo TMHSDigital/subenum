@@ -74,7 +74,7 @@ subenum/
 │   │   ├── bug_report.yml      # Structured bug report form
 │   │   ├── feature_request.yml # Feature proposal form
 │   │   └── config.yml          # Issue chooser settings
-│   ├── scripts/                # check-links.py, release-notes.sh, package-manifests.sh, pin-freshness.sh, assert-static.sh, check-completions.sh
+│   ├── scripts/                # check-links.py, release-notes.sh, package-manifests.sh, pin-freshness.sh, assert-static.sh, check-completions.sh, apt-install.sh
 │   ├── CODE_OF_CONDUCT.md      # Contributor Covenant v2.1
 │   ├── CONTRIBUTING.md         # Points to docs/CONTRIBUTING.md
 │   ├── FUNDING.yml
