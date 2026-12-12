@@ -226,6 +226,11 @@ func (s *session) parse() (code int, done bool) {
 		return tui.Start(tuiOptions(f, fs, positionals, defaults, diag)), true
 	}
 
+	if f.printConfig || f.verbose {
+		for _, msg := range defaults.unknownEnv(fs) {
+			diag.Notice("Note: %s", msg)
+		}
+	}
 	if f.printConfig {
 		defaults.printConfig(a.stdout, fs, printConfigNotes(f))
 		return exitOK, true
@@ -384,6 +389,7 @@ func (s *session) configure() (domain string, code int, ok bool) {
 		return "", exitUsage, false
 	}
 
+	yieldDefaults(f, s.positionals, fs, s.in.defaults, out)
 	if !validateArgs(*f, s.positionals, fs, out) {
 		return "", exitUsage, false
 	}

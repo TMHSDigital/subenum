@@ -10,6 +10,7 @@ import (
 
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -110,6 +111,7 @@ type defaultsLoader struct {
 	path    string              // config file; "" means none
 	chosen  bool                // named by -config or $SUBENUM_CONFIG: it must exist (#531, #583)
 	getenv  func(string) string // os.Getenv, or a fake in tests
+	environ func() []string     // os.Environ; nil skips the unknown-name check
 	sources map[string]string   // flag name -> source
 	values  map[string]string   // flag name -> raw value applied
 }
@@ -120,13 +122,13 @@ type defaultsLoader struct {
 // per-user file is optional.
 func newDefaultsLoader() *defaultsLoader {
 	if path := os.Getenv(configEnv); path != "" {
-		return &defaultsLoader{path: path, chosen: true, getenv: os.Getenv}
+		return &defaultsLoader{path: path, chosen: true, getenv: os.Getenv, environ: os.Environ}
 	}
 	var path string
 	if dir, err := os.UserConfigDir(); err == nil {
 		path = filepath.Join(dir, "subenum", "config.json")
 	}
-	return &defaultsLoader{path: path, getenv: os.Getenv}
+	return &defaultsLoader{path: path, getenv: os.Getenv, environ: os.Environ}
 }
 
 // envName maps a flag to its environment variable: dns-server -> SUBENUM_DNS_SERVER.
@@ -181,6 +183,11 @@ func (d *defaultsLoader) apply(fs *flag.FlagSet) error {
 				errs = append(errs, fmt.Errorf("%w: %s: unexpected data after the settings object", errConfig, d.path))
 				break
 			}
+			// A map keeps the last of two equal keys, so a pasted or
+			// merged file would drop the first value without a word (#600).
+			for _, name := range duplicateKeys(data) {
+				errs = append(errs, fmt.Errorf("%w: %s sets %q more than once", errConfig, d.path, name))
+			}
 			names := make([]string, 0, len(cfg))
 			for name := range cfg {
 				names = append(names, name)
@@ -223,6 +230,105 @@ func (d *defaultsLoader) apply(fs *flag.FlagSet) error {
 		}
 	})
 	return errors.Join(errs...)
+}
+
+// duplicateKeys returns the keys the settings object in data gives more
+// than once, sorted. data has already decoded as one object.
+func duplicateKeys(data []byte) []string {
+	dec := json.NewDecoder(bytes.NewReader(data))
+	if _, err := dec.Token(); err != nil { // the opening {
+		return nil
+	}
+	seen := map[string]bool{}
+	var dups []string
+	for dec.More() {
+		tok, err := dec.Token()
+		if err != nil {
+			return dups
+		}
+		key, _ := tok.(string)
+		if seen[key] && !slices.Contains(dups, key) {
+			dups = append(dups, key)
+		}
+		seen[key] = true
+		var skip json.RawMessage
+		if err := dec.Decode(&skip); err != nil {
+			return dups
+		}
+	}
+	sort.Strings(dups)
+	return dups
+}
+
+// otherEnv are SUBENUM_ variables that are not settings but are read
+// elsewhere: the config file's path, and the live-network test switch.
+// SUBENUM_VERSION is left alone, as apply leaves it (#539).
+var otherEnv = map[string]bool{configEnv: true, "SUBENUM_VERSION": true, "SUBENUM_NETWORK_TESTS": true}
+
+// unknownEnv describes each SUBENUM_ variable in the environment that names
+// no setting, such as SUBENUM_DNSSERVER, with the setting it was probably
+// meant to be (#600). They are not errors: a workflow may own SUBENUM_
+// names of its own.
+func (d *defaultsLoader) unknownEnv(fs *flag.FlagSet) []string {
+	if d == nil || d.environ == nil {
+		return nil
+	}
+	known := map[string]bool{}
+	fs.VisitAll(func(fl *flag.Flag) { known[envName(fl.Name)] = true })
+	var out []string
+	for _, kv := range d.environ() {
+		name, _, _ := strings.Cut(kv, "=")
+		if !strings.HasPrefix(name, "SUBENUM_") || known[name] || otherEnv[name] {
+			continue
+		}
+		msg := name + " names no setting and is ignored"
+		if guess := closestEnv(name, known); guess != "" {
+			msg += fmt.Sprintf(" (did you mean %s?)", guess)
+		}
+		out = append(out, msg)
+	}
+	sort.Strings(out)
+	return out
+}
+
+// closestEnv returns the setting variable name is most likely a misspelling
+// of, or "" if none is close: the same name without its underscores
+// (SUBENUM_DNSSERVER), or one at most two edits away.
+func closestEnv(name string, known map[string]bool) string {
+	squash := func(s string) string { return strings.ReplaceAll(strings.TrimPrefix(s, "SUBENUM_"), "_", "") }
+	best, bestDist := "", 3
+	for k := range known {
+		dist := editDistance(squash(name), squash(k))
+		if dist < bestDist || (dist == bestDist && k < best) {
+			best, bestDist = k, dist
+		}
+	}
+	// A short name is a couple of edits from almost anything.
+	if bestDist > 0 && len(squash(name)) < 5 {
+		return ""
+	}
+	return best
+}
+
+// editDistance is the Levenshtein distance between a and b.
+func editDistance(a, b string) int {
+	prev := make([]int, len(b)+1)
+	for j := range prev {
+		prev[j] = j
+	}
+	for i := 1; i <= len(a); i++ {
+		cur := make([]int, len(b)+1)
+		cur[0] = i
+		for j := 1; j <= len(b); j++ {
+			cost := 1
+			if a[i-1] == b[j-1] {
+				cost = 0
+			}
+			cur[j] = min(prev[j]+1, cur[j-1]+1, prev[j-1]+cost)
+		}
+		prev = cur
+	}
+	return prev[len(b)]
 }
 
 // source reports where a flag's effective value came from: flag, env,

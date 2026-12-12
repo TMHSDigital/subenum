@@ -467,3 +467,68 @@ func TestSettingNamesAgreeAcrossFrontEnds(t *testing.T) {
 		}
 	}
 }
+
+// TestTypedFlagBeatsConflictingDefault covers #600: a config-file or
+// SUBENUM_* default that conflicts with a flag typed on the command line is
+// dropped for the run, with a note naming it, instead of refusing the run.
+func TestTypedFlagBeatsConflictingDefault(t *testing.T) {
+	words := writeFile(t, "words.txt", "www\n")
+	hosts := writeFile(t, "hosts.txt", "www.lab.example\n")
+	domains := writeFile(t, "d.txt", "lab.example\n")
+	for _, tc := range []struct {
+		name, cfg string
+		args      []string
+		dropped   string
+	}{
+		{"config hosts, typed -w", `{"hosts": "` + filepath.ToSlash(hosts) + `"}`, []string{"-w", words}, `"hosts" in the config file`},
+		{"config dL, typed domain", `{"dL": "` + filepath.ToSlash(domains) + `"}`, []string{"-w", words}, `"dL" in the config file`},
+		{"config recursive, typed -hosts", `{"recursive": true}`, []string{"-hosts", hosts}, `"recursive" in the config file`},
+		{"config no-wordlist, typed -w", `{"no-wordlist": true, "srv": true, "type": "A,SRV"}`, []string{"-w", words}, `"no-wordlist" in the config file`},
+		{"config no-wordlist, typed -hosts", `{"no-wordlist": true, "srv": true, "type": "A,SRV"}`, []string{"-hosts", hosts}, `"no-wordlist" in the config file`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := writeFile(t, "config.json", tc.cfg)
+			args := append([]string{"-config", cfg}, tc.args...)
+			code, out := runCLIMerged(t, append(args, "-simulate", "-hit-rate", "100", "-seed", "1", "lab.example")...)
+			if code != exitOK || !strings.Contains(out, "Note: "+tc.dropped+" is ignored for this run") || !strings.Contains(out, "www.lab.example") {
+				t.Errorf("exit %d, want the run to go ahead without %s\n%s", code, tc.dropped, out)
+			}
+		})
+	}
+	// Two values at the same level still conflict.
+	cfg := writeFile(t, "both.json", `{"recursive": true, "hosts": "`+filepath.ToSlash(hosts)+`"}`)
+	if code, out := runCLIMerged(t, "-config", cfg, "-simulate", "lab.example"); code != exitUsage || !strings.Contains(out, "-recursive cannot be used with -hosts") {
+		t.Errorf("recursive and hosts both in the config file: exit %d, want a usage error\n%s", code, out)
+	}
+}
+
+// TestConfigDuplicateKeysAndUnknownEnv covers #600: a config file that gives
+// a setting twice is an error instead of keeping the last value, and
+// -print-config and -v name a SUBENUM_ variable that matches no setting.
+func TestConfigDuplicateKeysAndUnknownEnv(t *testing.T) {
+	cfg := writeFile(t, "dup.json", `{"rate": 10, "t": 500, "rate": 5000, "rate": 7}`)
+	if code, out := runCLIMerged(t, "-config", cfg, "-simulate", "example.com"); code != exitUsage || !strings.Contains(out, `sets "rate" more than once`) || strings.Count(out, "more than once") != 1 {
+		t.Errorf("duplicate key: exit %d, want one usage error naming rate\n%s", code, out)
+	}
+	if got := duplicateKeys([]byte(`{"a": {"a": 1, "a": 2}, "b": [1, 2], "c": 3}`)); len(got) != 0 {
+		t.Errorf("nested keys counted as duplicates: %v", got)
+	}
+
+	t.Setenv("SUBENUM_DNSSERVER", "10.0.0.53")
+	t.Setenv("SUBENUM_RATE", "20")
+	d := &defaultsLoader{getenv: func(string) string { return "" }, environ: func() []string {
+		return []string{"SUBENUM_DNSSERVER=10.0.0.53", "SUBENUM_RATE=20", "SUBENUM_RATELIMIT=20", "SUBENUM_MY_OWN_THING=1", "SUBENUM_CONFIG=x", "SUBENUM_VERSION=1", "PATH=/bin"}
+	}}
+	_, _, fs, _ := parseFlags(nil)
+	want := []string{
+		"SUBENUM_DNSSERVER names no setting and is ignored (did you mean SUBENUM_DNS_SERVER?)",
+		"SUBENUM_MY_OWN_THING names no setting and is ignored",
+		"SUBENUM_RATELIMIT names no setting and is ignored",
+	}
+	if got := d.unknownEnv(fs); !slices.Equal(got, want) {
+		t.Errorf("unknownEnv:\n got %q\nwant %q", got, want)
+	}
+	if _, out := runCLIMerged(t, "-print-config"); !strings.Contains(out, "Note: SUBENUM_DNSSERVER names no setting") || strings.Contains(out, "Note: SUBENUM_RATE ") {
+		t.Errorf("-print-config did not name the misspelled variable:\n%s", out)
+	}
+}

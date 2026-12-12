@@ -431,6 +431,53 @@ func validateArgs(f cliFlags, positionals []string, fs *flag.FlagSet, out *outpu
 	return true
 }
 
+// yieldDefaults lets a flag typed on the command line win over a
+// config-file or SUBENUM_* default it conflicts with (#116, #600): the
+// default is dropped for this run, with a note naming it, so a standing
+// "dL" or "recursive" does not refuse a one-off <domain> or -hosts run.
+// Only two values from the same level are a conflict, which validateArgs
+// reports.
+func yieldDefaults(f *cliFlags, positionals []string, fs *flag.FlagSet, d *defaultsLoader, out *output.Writer) {
+	isDefault := func(name string) bool {
+		src := d.source(fs, name)
+		return src == sourceEnv || src == sourceConfig
+	}
+	drop := func(name, by string, reset func()) {
+		out.Info("Note: %s is ignored for this run: %s on the command line replaces it", d.describe(fs, name), by)
+		reset()
+	}
+	typedW := f.wordlists.chosen && !f.wordlists.replace
+	typedHosts := f.hostsFile != "" && !isDefault("hosts")
+	if f.domainList != "" && isDefault("dL") && len(positionals) > 0 {
+		drop("dL", "the <domain> argument", func() { f.domainList = "" })
+	}
+	if f.hostsFile != "" && isDefault("hosts") {
+		for _, c := range []struct {
+			name string
+			set  bool
+		}{
+			{"-w", typedW},
+			{"-recursive", f.recursive && !isDefault("recursive")},
+			{"-no-wordlist", f.noWordlist && !isDefault("no-wordlist")},
+		} {
+			if c.set {
+				drop("hosts", c.name, func() { f.hostsFile = "" })
+				break
+			}
+		}
+	}
+	if f.recursive && isDefault("recursive") && typedHosts {
+		drop("recursive", "-hosts", func() { f.recursive = false })
+	}
+	if f.noWordlist && isDefault("no-wordlist") && (typedW || typedHosts) {
+		by := "-w"
+		if !typedW {
+			by = "-hosts"
+		}
+		drop("no-wordlist", by, func() { f.noWordlist = false })
+	}
+}
+
 // validPermuteOnly checks -permute-only (#376): the -seeds names are its only
 // input, so it refuses every flag that adds candidates to the main pass it
 // skips. A -w or -recursive-w from the config file or SUBENUM_* is a default
