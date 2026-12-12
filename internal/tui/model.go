@@ -1102,7 +1102,10 @@ func (m *Model) summaryTarget(final scan.Event) output.TargetSummary {
 	case m.scanView.aborted:
 		status = report.StatusInterrupted
 	}
-	t := report.Target(m.vals.Domain, status, "", true, final, settingLabel)
+	// A scan that stopped before testing its candidates did not run to
+	// completion: its zero counts are no verdict, as on the command line
+	// (#575).
+	t := report.Target(m.vals.Domain, status, m.scanView.errText, !m.scanView.stopped, final, settingLabel)
 	lookups := make([]passive.Lookup, len(m.lookups))
 	for i, l := range m.lookups {
 		lookups[i] = l.Lookup
