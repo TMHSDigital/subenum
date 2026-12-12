@@ -36,6 +36,23 @@ func TestDispatcherFirst(t *testing.T) {
 		}
 	}
 
+	// #574: a First candidate that is a multi-label entry is counted once
+	// when a budget stops a recursive scan without -exclude.
+	for _, cfg := range []Config{
+		{Entries: []string{"a", "b.x"}, First: []int{1}, MaxQueries: 1, Recursive: true},
+		{Entries: []string{"a", "b.x", "c", "d"}, First: []int{1}, MaxQueries: 2, Recursive: true},
+		{Entries: []string{"a", "b.x", "c", "d"}, First: []int{1}, MaxQueries: 2, Recursive: true, Exclude: []string{"zz.example.com"}},
+	} {
+		d := testDispatcher(cfg, 2)
+		got := drain(d)
+		if len(got) == 0 || got[0] != "b.x.example.com" {
+			t.Errorf("%+v: tested %v, want b.x first", cfg, got)
+		}
+		if n := len(cfg.Entries); d.admitted+d.skipped+d.excluded != n {
+			t.Errorf("%+v: admitted %d skipped %d excluded %d, want %d in all", cfg, d.admitted, d.skipped, d.excluded, n)
+		}
+	}
+
 	// A resumed scan ignores First indexes before where it resumes.
 	d = testDispatcher(Config{Entries: []string{"a", "b", "c"}, First: []int{0, 2}, ResumeFrom: 1}, 1)
 	if got := drain(d); !slices.Equal(got, []string{"c.example.com", "b.example.com"}) {

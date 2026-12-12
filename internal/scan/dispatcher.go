@@ -601,6 +601,9 @@ func (d *dispatcher) countUnbuiltRepeats() {
 		repeats := 0
 		first, _ := slices.BinarySearch(walk, e.next)
 		for _, i := range walk[first:] {
+			if _, done := d.firstDone[i]; done && e.depth == 1 {
+				continue // tested first: firstsAhead takes it off (#477, #574)
+			}
 			entry := entries.at(i)
 			if name := entry + "." + e.parent; !d.firstVisit(entry, name, e.depth) || d.followed(name, e.depth) {
 				repeats++
