@@ -8,6 +8,7 @@ import (
 	"io"
 	"math/rand/v2"
 	"net"
+	"os"
 	"sort"
 	"strings"
 	"time"
@@ -81,8 +82,13 @@ func Transfer(ctx context.Context, server, zone string, timeout time.Duration) (
 	for range axfrMaxMessages {
 		msg, err := readStreamMessage(conn)
 		if err != nil {
-			if ctx.Err() != nil {
+			switch {
+			case ctx.Err() != nil:
 				err = ctx.Err()
+			case errors.Is(err, os.ErrDeadlineExceeded):
+				// The connection's deadline is the transfer's own, and it
+				// can fire just before ctx reports it.
+				err = context.DeadlineExceeded
 			}
 			if soas >= 1 {
 				// The server allowed the transfer and the stream was cut
