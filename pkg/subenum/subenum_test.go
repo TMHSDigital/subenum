@@ -862,3 +862,36 @@ func TestAutoRateNotice(t *testing.T) {
 		t.Errorf("notices = %v, want a %v", got, subenum.NoticeRate)
 	}
 }
+
+// TestKindAndNoticeNames covers #606: every Kind and Notice has its own
+// name, so a constant added without one fails here instead of printing
+// "unknown" or "none" in a consumer's logs. KindDone and NoticeResolver
+// are the last constants; one past them must fall back.
+func TestKindAndNoticeNames(t *testing.T) {
+	seen := map[string]subenum.Kind{}
+	for k := subenum.KindResult; k <= subenum.KindDone; k++ {
+		name := k.String()
+		if name == "unknown" {
+			t.Errorf("Kind %d has no name", int(k))
+		}
+		if prev, ok := seen[name]; ok {
+			t.Errorf("Kind %d and %d are both %q", int(prev), int(k), name)
+		}
+		seen[name] = k
+	}
+	if got := (subenum.KindDone + 1).String(); got != "unknown" {
+		t.Errorf("KindDone+1 = %q; a new Kind needs a name in Kind.String and this test's last constant", got)
+	}
+
+	seenN := map[string]subenum.Notice{subenum.NoticeNone.String(): subenum.NoticeNone}
+	for n := subenum.NoticeWildcard; n <= subenum.NoticeResolver; n++ {
+		name := n.String()
+		if prev, ok := seenN[name]; ok {
+			t.Errorf("Notice %d and %d are both %q", int(prev), int(n), name)
+		}
+		seenN[name] = n
+	}
+	if got := (subenum.NoticeResolver + 1).String(); got != "none" {
+		t.Errorf("NoticeResolver+1 = %q; a new Notice needs a name in Notice.String and this test's last constant", got)
+	}
+}

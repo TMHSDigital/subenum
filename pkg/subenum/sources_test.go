@@ -287,6 +287,7 @@ func TestBuiltinSourceLabels(t *testing.T) {
 		"ct":          subenum.CertificateTransparency(),
 		"wayback":     subenum.WaybackMachine(),
 		"certspotter": subenum.CertSpotter(),
+		"otx":         subenum.OTX(),
 	} {
 		n, ok := src.(interface{ Name() string })
 		if src == nil || !ok || n.Name() != want {
