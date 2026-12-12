@@ -127,7 +127,7 @@ func WalkNSEC(ctx context.Context, server, zone string, o WalkOptions) (res Walk
 		}
 		for attempt := 1; ; attempt++ {
 			if werr := o.Limiter.Wait(ctx); werr != nil {
-				res.Stop = werr.Error()
+				res.Stop, res.Resume = interrupted(ctx, werr, owner)
 				return res
 			}
 			res.Queries++
@@ -142,6 +142,12 @@ func WalkNSEC(ctx context.Context, server, zone string, o WalkOptions) (res Walk
 			return res
 		}
 		if err != nil {
+			if ctx.Err() != nil || errors.Is(err, ErrPastDeadline) {
+				// Cancelled mid-step, or out of time for the TCP retry
+				// (#578): the step can be asked again later.
+				res.Stop, res.Resume = interrupted(ctx, err, owner)
+				return res
+			}
 			res.Stop = err.Error()
 			if retryable(ctx, err) {
 				res.Resume = owner
@@ -167,6 +173,20 @@ func WalkNSEC(ctx context.Context, server, zone string, o WalkOptions) (res Walk
 			names[rel] = struct{}{}
 		}
 	}
+}
+
+// interrupted is the Stop and Resume of a walk whose wait for a rate slot or
+// whose step failed with err: a cancellation, or a send deadline the
+// limiter reports as ErrPastDeadline (the time budget), keeps owner as the
+// resume point (#578); any other error is only the stop.
+func interrupted(ctx context.Context, err error, owner string) (stop, resume string) {
+	switch {
+	case ctx.Err() != nil:
+		return ctx.Err().Error(), owner
+	case errors.Is(err, ErrPastDeadline):
+		return "the time budget ran out", owner
+	}
+	return err.Error(), ""
 }
 
 // errWalkLimit ends a step whose truncated answer would need a query past

@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -219,4 +220,40 @@ func TestWalkNSECResumesAfterItsTimeBudget(t *testing.T) {
 	if res := WalkNSEC(ctx, srv.Addr, "example.test", WalkOptions{Timeout: time.Second, After: "corp.example.test"}); res.Resume != "corp.example.test" || res.Queries != 0 {
 		t.Errorf("cancelled walk = %+v, want its starting point kept as the resume point and no query", res)
 	}
+}
+
+// TestWalkNSECCancelledMidWalkKeepsResume covers #578: a walk cancelled
+// while it waits for a rate slot, or while a step's query is in flight,
+// still says where it stopped, so a later run can go on from there.
+func TestWalkNSECCancelledMidWalkKeepsResume(t *testing.T) {
+	t.Parallel()
+	t.Run("during a rate wait", func(t *testing.T) {
+		srv, _ := chainServer(t, testChain, nil)
+		ctx, cancel := context.WithCancel(context.Background())
+		time.AfterFunc(300*time.Millisecond, cancel)
+		res := WalkNSEC(ctx, srv.Addr, "example.test", WalkOptions{Timeout: 5 * time.Second, Limiter: NewRateLimiter(2)})
+		if res.Stop != context.Canceled.Error() || res.Resume == "" {
+			t.Fatalf("walk = %+v, want a cancel as the stop and a resume point", res)
+		}
+		rest := WalkNSEC(context.Background(), srv.Addr, "example.test", WalkOptions{Timeout: 5 * time.Second, After: res.Resume})
+		all := slices.Sorted(slices.Values(slices.Concat(res.Names, rest.Names)))
+		if want := []string{"a.corp", "api", "corp", "vpn.corp", "www"}; rest.Stop != "" || !slices.Equal(all, want) {
+			t.Errorf("the two walks listed %v (second stop %q), want %v", all, rest.Stop, want)
+		}
+	})
+	t.Run("during a step", func(t *testing.T) {
+		var n atomic.Int64
+		srv := dnstest.Start(t, func(dnstest.Query) dnstest.Reply {
+			if n.Add(1) > 1 {
+				return dnstest.Dropped // the second step's query is never answered
+			}
+			return dnstest.Reply{RCode: 3, NSEC: []dnstest.NSEC{{Owner: "example.test", Next: "api.example.test"}}}
+		})
+		ctx, cancel := context.WithCancel(context.Background())
+		time.AfterFunc(300*time.Millisecond, cancel)
+		res := WalkNSEC(ctx, srv.Addr, "example.test", WalkOptions{Timeout: 5 * time.Second})
+		if res.Stop != context.Canceled.Error() || res.Resume != "api.example.test" {
+			t.Errorf("walk = %+v, want a cancel as the stop and api.example.test as the resume point", res)
+		}
+	})
 }
