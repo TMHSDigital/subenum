@@ -63,6 +63,15 @@ func TestExcludeAddsAcrossSources(t *testing.T) {
 	}
 }
 
+// TestConfigFileWithBOM covers #585: a config file that starts with a UTF-8
+// byte order mark, as Windows PowerShell 5.1 writes one, loads.
+func TestConfigFileWithBOM(t *testing.T) {
+	cfg := writeFile(t, "bom.json", "\xef\xbb\xbf{\"rate\": 10}")
+	if code, out := runCLIMerged(t, "-config", cfg, "-print-config"); code != exitOK || !strings.Contains(out, `rate           = "10"`) || !strings.Contains(out, "(config)") || strings.Contains(out, "invalid") {
+		t.Errorf("config file with a BOM: exit %d\n%s", code, out)
+	}
+}
+
 // TestConfigEnvNeedsAFile covers #583: a file SUBENUM_CONFIG names must
 // exist, as one -config names must; a typo is a usage error, not a scan on
 // built-in defaults. -print-config still runs and warns.

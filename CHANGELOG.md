@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- A config file that starts with a UTF-8 byte order mark, as Windows PowerShell 5.1's `Set-Content -Encoding utf8` and some editors write, loads instead of failing every scan with "invalid character 'ï' looking for beginning of value" (#585).
 - A command-line `-exclude` adds to the config file's `exclude` and to `SUBENUM_EXCLUDE` instead of replacing them, and every `-exclude` given applies, so a one-off exclusion no longer brings the standing out-of-scope names back into scope, where they were queried and expanded (#584).
 - A `SUBENUM_CONFIG` that names a missing file is a usage error ("invalid configuration: reading <file>: ..."), as a missing `-config` file is, instead of a scan on built-in defaults that dropped the file's `exclude` scope, `rate` and resolvers without a word; `-version`, `-print-config` and `-tui` only warn. Only the per-user config file is optional (#583).
 - The TUI's Resolver Pool field, and `-tui -r` with it, takes an inline list such as `1.1.1.1,8.8.8.8` or a single address, as `-r` does, instead of failing with "cannot read resolver pool: open 1.1.1.1,8.8.8.8"; both now load the pool through one shared loader (#595).

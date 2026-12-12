@@ -165,6 +165,9 @@ func (d *defaultsLoader) apply(fs *flag.FlagSet) error {
 			errs = append(errs, fmt.Errorf("%w: reading %s: %w", errConfig, d.path, err))
 		default:
 			var cfg map[string]any
+			// Windows PowerShell 5.1's -Encoding utf8 and some editors
+			// write a byte order mark, as the wordlist reader allows (#585).
+			data = bytes.TrimPrefix(data, []byte("\xef\xbb\xbf"))
 			// UseNumber keeps 1000000 as "1000000", not float64's "1e+06".
 			dec := json.NewDecoder(bytes.NewReader(data))
 			dec.UseNumber()
