@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -32,8 +33,10 @@ func TestFileCommitSyncsBeforeRename(t *testing.T) {
 	if err := WriteFile(path, []byte("new\n")); !errors.Is(err, syncErr) {
 		t.Fatalf("WriteFile with a failing sync = %v, want the sync error", err)
 	}
-	if len(synced) != 1 || filepath.Dir(synced[0]) != dir {
-		t.Fatalf("synced %v, want the one temporary file in %s", synced, dir)
+	// CreateFile resolves symlinks (macOS's /var, Windows short names), so
+	// compare the temporary file's name, not its directory.
+	if len(synced) != 1 || !strings.HasPrefix(filepath.Base(synced[0]), ".results.txt.") || !strings.HasSuffix(synced[0], ".tmp") {
+		t.Fatalf("synced %v, want the one temporary file for results.txt", synced)
 	}
 	if got, _ := os.ReadFile(path); string(got) != "old\n" {
 		t.Errorf("target after a failed sync = %q, want it unchanged", got)
