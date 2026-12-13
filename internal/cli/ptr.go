@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/TMHSDigital/subenum/internal/candidates"
+	"github.com/TMHSDigital/subenum/internal/checkpoint"
 	"github.com/TMHSDigital/subenum/internal/dns"
 	"github.com/TMHSDigital/subenum/internal/output"
 	"github.com/TMHSDigital/subenum/internal/passes"
@@ -122,8 +123,8 @@ func runPTRPass(ctx context.Context, s *session, target string, spent int64, ent
 	}
 	var refound refoundCount
 	res.pass, refound = s.runPass(ctx, scanPass{domain: target, entries: cands, maxQueries: left, flat: true, wildcard: wildcard}, s.emitPTR)
-	if refound.names > 0 && res.pass.done {
-		res.pass.final = withoutRefound(res.pass.final, refound)
+	if refound.Names() > 0 && res.pass.done {
+		res.pass.final = checkpoint.WithoutRefound(res.pass.final, refound)
 	}
 	return res
 }

@@ -111,6 +111,7 @@ subenum/
 │   ├── cli/                    # The command: flags, session, config, diff, resume, permute, labs, MCP, and its tests
 │   ├── axfr/                   # Zone transfer attempts shared by -axfr and subenum.ProbeZone
 │   ├── candidates/             # A target's candidate set, source attribution and -permute seeds (CLI and TUI)
+│   ├── checkpoint/             # How far a stopped scan got, and how its parts' counts join, for resuming it
 │   ├── cliargs/                # Flags anywhere on the command line (subenum and wordlist-gen)
 │   ├── ct/
 │   │   ├── ct.go               # Certificate Transparency (crt.sh) client for -ct

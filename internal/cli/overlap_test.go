@@ -211,7 +211,7 @@ func TestE2EResumeLeavesOutLookupFetchedAhead(t *testing.T) {
 	if err := json.Unmarshal(data, &st); err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := st.target("b.test").sourceNames("ct"); ok {
+	if _, ok := st.target("b.test").SourceNames("ct"); ok {
 		t.Errorf("the lookup fetched ahead was saved: %s", data)
 	}
 	code, out = runCLIMergedWith(t, runArgs{sourceURLs: urls, args: []string{"-resume", path}})

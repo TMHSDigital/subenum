@@ -21,6 +21,7 @@ import (
 	"golang.org/x/net/dns/dnsmessage"
 
 	"github.com/TMHSDigital/subenum/internal/candidates"
+	"github.com/TMHSDigital/subenum/internal/checkpoint"
 	"github.com/TMHSDigital/subenum/internal/dns"
 	"github.com/TMHSDigital/subenum/internal/dnsserver"
 	"github.com/TMHSDigital/subenum/internal/dnstest"
@@ -359,10 +360,10 @@ func TestWithoutRefoundDropsFlags(t *testing.T) {
 		{Subdomain: "b.example.com", Internal: "private", Partial: true},
 		{Subdomain: "c.example.com"},
 	} {
-		n.add(r)
+		n.Add(r)
 	}
 	ev := scan.Event{Found: 5, Processed: 9, Total: 9, Stats: scan.Stats{Found: 5, Takeover: 2, Internal: 1, Partial: 1}}
-	got := withoutRefound(ev, n)
+	got := checkpoint.WithoutRefound(ev, n)
 	want := scan.Event{Found: 2, Processed: 6, Total: 6, Stats: scan.Stats{Found: 2, Takeover: 1}}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("withoutRefound = %+v, want %+v", got, want)
@@ -982,13 +983,13 @@ func TestSaveResumeStateKeepsFailedSources(t *testing.T) {
 		t.Fatal(err)
 	}
 	tg := &st.Targets[0]
-	if names, ok := tg.sourceNames("ct"); !ok || len(names) != 0 {
+	if names, ok := tg.SourceNames("ct"); !ok || len(names) != 0 {
 		t.Errorf("failed ct source replays %v (saved %v), want no names and no new fetch", names, ok)
 	}
-	if names, ok := tg.sourceNames("wayback"); !ok || len(names) != 1 || names[0] != "old-shop" {
+	if names, ok := tg.SourceNames("wayback"); !ok || len(names) != 1 || names[0] != "old-shop" {
 		t.Errorf("wayback replays %v (saved %v), want [old-shop]", names, ok)
 	}
-	if _, ok := tg.sourceNames("dns"); ok {
+	if _, ok := tg.SourceNames("dns"); ok {
 		t.Error("a source the run never asked reads as saved")
 	}
 }
@@ -1031,10 +1032,10 @@ func TestSaveResumeStateRetriesLookupsCutShort(t *testing.T) {
 			t.Fatal(err)
 		}
 		tg := &st.Targets[0]
-		if _, ok := tg.sourceNames("ct"); ok != tc.pinned {
+		if _, ok := tg.SourceNames("ct"); ok != tc.pinned {
 			t.Errorf("%s: failed ct source saved as final = %v, want %v", name, ok, tc.pinned)
 		}
-		if names, ok := tg.sourceNames("wayback"); !ok || len(names) != 1 {
+		if names, ok := tg.SourceNames("wayback"); !ok || len(names) != 1 {
 			t.Errorf("%s: wayback replays %v (saved %v), want [old-shop]", name, names, ok)
 		}
 		if tg.AXFRDone != tc.pinned {
@@ -1086,7 +1087,7 @@ func TestE2EResumeRefetchesInterruptedSource(t *testing.T) {
 	if err := json.Unmarshal(data, &st); err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := st.target("example.com").sourceNames("ct"); ok {
+	if _, ok := st.target("example.com").SourceNames("ct"); ok {
 		t.Errorf("the interrupted lookup was saved as final: %s", data)
 	}
 
@@ -1139,7 +1140,7 @@ func TestSaveResumeStateRecordsFinishedPermutePass(t *testing.T) {
 	if !reflect.DeepEqual(*p, want) {
 		t.Errorf("saved pass = %+v, want %+v", *p, want)
 	}
-	if ev := p.event(); !reflect.DeepEqual(ev, final) {
+	if ev := p.Event(); !reflect.DeepEqual(ev, final) {
 		t.Errorf("replayed event = %+v, want %+v", ev, final)
 	}
 }
@@ -1393,7 +1394,7 @@ func setOne(v reflect.Value) {
 // saved or the resumed run must survive the merge; RootDone, and Aborted and
 // Expired (how the scan ended, #294), are taken from the resumed run alone.
 func TestMergeStatsCoversEveryField(t *testing.T) {
-	zero := mergeStats(scan.Stats{}, scan.Stats{})
+	zero := checkpoint.MergeStats(scan.Stats{}, scan.Stats{})
 	st := reflect.TypeOf(scan.Stats{})
 	for i := range st.NumField() {
 		name := st.Field(i).Name
@@ -1420,7 +1421,7 @@ func TestMergeStatsCoversEveryField(t *testing.T) {
 			default:
 				t.Fatalf("scan.Stats.%s: unhandled kind %s", name, v.Kind())
 			}
-			if got := mergeStats(a, b); reflect.DeepEqual(got, zero) {
+			if got := checkpoint.MergeStats(a, b); reflect.DeepEqual(got, zero) {
 				t.Errorf("mergeStats drops scan.Stats.%s from the %s run", name, side)
 			}
 		}

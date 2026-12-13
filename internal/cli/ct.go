@@ -28,7 +28,7 @@ func passiveNames(ctx context.Context, sources []string, target string, saved *r
 	var at []int       // their places in res
 	for i, name := range sources {
 		res[i].Source = name
-		if names, ok := saved.sourceNames(name); ok {
+		if names, ok := saved.SourceNames(name); ok {
 			res[i].Names, res[i].Fetched = names, true
 			continue
 		}
@@ -51,21 +51,6 @@ func passiveNames(ctx context.Context, sources []string, target string, saved *r
 		}
 	}
 	return res
-}
-
-// sourceNames returns the names an interrupted run fetched from source, if
-// it did. State files from before -sources keep CT names in CT/CTFetched.
-func (t *resumeTarget) sourceNames(source string) ([]string, bool) {
-	if t == nil {
-		return nil, false
-	}
-	if names, ok := t.Sources[source]; ok {
-		return names, true
-	}
-	if source == "ct" && t.CTFetched {
-		return t.CT, true
-	}
-	return nil, false
 }
 
 // sourceByName returns the lookup of one source, if it ran.

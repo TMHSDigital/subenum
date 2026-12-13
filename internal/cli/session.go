@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/TMHSDigital/subenum/internal/candidates"
+	"github.com/TMHSDigital/subenum/internal/checkpoint"
 	"github.com/TMHSDigital/subenum/internal/dns"
 	"github.com/TMHSDigital/subenum/internal/labzone"
 	"github.com/TMHSDigital/subenum/internal/output"
@@ -729,7 +730,7 @@ func (s *session) emitResult(ev scan.Event, permutation bool) {
 // -ptr hit (#436); nil sources are worked out from the event.
 func (s *session) emitFrom(ev scan.Event, permutation bool, sources []string) {
 	if s.cur.restored[ev.Result.Subdomain] {
-		s.cur.refound.add(ev.Result)
+		s.cur.refound.Add(ev.Result)
 		return
 	}
 	res := output.Result{Result: ev.Result, Permutation: permutation, Sources: candidates.FromPermute, Target: s.cur.target}
@@ -835,7 +836,7 @@ func (s *session) scanOneTarget(ctx context.Context, i int, target string, la *l
 		// Scanning it again would re-expand every saved parent under
 		// -recursive, and a name it found anew would change the permutation
 		// candidates the saved position indexes (#358).
-		res = targetResult{done: true, final: mainSaved.event()}
+		res = targetResult{done: true, final: mainSaved.Event()}
 	case s.f.permuteOnly:
 		// -permute-only has no main pass: the -seeds permutations are the
 		// run's only candidates (#376).
@@ -1047,7 +1048,7 @@ func (s *session) restoredTarget(ctx context.Context, i int, p *targetPlan) (mai
 	if saved.Done {
 		out.Info("%s was finished before the run stopped; %d results restored", target, len(saved.Results))
 		// The report keeps what the finished run found (#315).
-		res := targetResult{done: true, final: mainSaved.event(), sources: p.sources, axfr: p.axfr, foundBy: s.cur.foundBy, permuteOnly: s.f.permuteOnly}
+		res := targetResult{done: true, final: mainSaved.Event(), sources: p.sources, axfr: p.axfr, foundBy: s.cur.foundBy, permuteOnly: s.f.permuteOnly}
 		if s.f.permute {
 			res.permutation = finishedPermutation(ctx, permuteInput{target: target, entries: p.entries, extra: p.extra, nsec3: p.axfr.chain, found: s.cur.log.mainPassNames(),
 				seeds: p.seeds, words: s.permWords, prev: saved.Permute, restoredHits: restoredHits})
@@ -1106,14 +1107,14 @@ func (s *session) mainPass(ctx context.Context, p scanPass, saved *resumePass) t
 		left, ok := remainingBudget(s.f.maxQueries, saved.Processed)
 		if !ok {
 			s.out.Info("%s: the -max-queries budget of %d was spent before the run stopped", p.domain, s.f.maxQueries)
-			return targetResult{done: true, final: saved.event()}
+			return targetResult{done: true, final: saved.Event()}
 		}
 		p.maxQueries = left
-		saved.handOverPending(&p, s.f.retryIncon)
+		handOverPending(saved, &p, s.f.retryIncon)
 	}
 	res, refound := s.runPass(ctx, p, s.emitMain)
 	if saved != nil && res.done {
-		res.final = saved.merge(withoutRefound(res.final, refound))
+		res.final = saved.Merge(checkpoint.WithoutRefound(res.final, refound))
 	}
 	return res
 }
@@ -1204,18 +1205,18 @@ type listDigest struct {
 	sum   string
 }
 
-// digest is entryDigest(entries), computed once for a list held in the same
+// digest is checkpoint.EntryDigest(entries), computed once for a list held in the same
 // place as the last one. Every -dL target usually gets the same slice of
 // the wordlist, and hashing millions of entries again for each is a fixed
 // cost per target (#544).
 func (s *session) digest(entries []string) string {
 	if len(entries) == 0 {
-		return entryDigest(entries)
+		return checkpoint.EntryDigest(entries)
 	}
 	if d := s.lastDigest; d.first == &entries[0] && d.n == len(entries) {
 		return d.sum
 	}
-	s.lastDigest = listDigest{first: &entries[0], n: len(entries), sum: entryDigest(entries)}
+	s.lastDigest = listDigest{first: &entries[0], n: len(entries), sum: checkpoint.EntryDigest(entries)}
 	return s.lastDigest.sum
 }
 

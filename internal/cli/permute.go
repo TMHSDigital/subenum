@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 
+	"github.com/TMHSDigital/subenum/internal/checkpoint"
 	"github.com/TMHSDigital/subenum/internal/dns"
 	"github.com/TMHSDigital/subenum/internal/output"
 	"github.com/TMHSDigital/subenum/internal/passes"
@@ -78,7 +79,7 @@ func finishedPermutation(ctx context.Context, p permuteInput) *permutationResult
 	perms, _ = passes.NSEC3Narrow(ctx, p.target, perms, p.nsec3)
 	res := &permutationResult{seeds: len(rel), candidates: len(perms), found: p.restoredHits}
 	if p.prev != nil {
-		res.pass = targetResult{done: true, final: p.prev.event()}
+		res.pass = targetResult{done: true, final: p.prev.Event()}
 	}
 	return res
 }
@@ -127,7 +128,7 @@ func runPermutationPass(ctx context.Context, s *session, p permuteInput) *permut
 	switch {
 	case !ok && p.prev != nil:
 		out.Info("Permutation pass for %s: the -max-queries budget of %d was spent before the run stopped", target, s.f.maxQueries)
-		res.pass = targetResult{done: true, final: p.prev.event()}
+		res.pass = targetResult{done: true, final: p.prev.Event()}
 		return res
 	case !ok:
 		out.Info("Permutation pass for %s: %s", target, passes.PermutationSpent(cliTerms, s.f.maxQueries, len(perms)))
@@ -141,7 +142,7 @@ func runPermutationPass(ctx context.Context, s *session, p permuteInput) *permut
 		prev := *p.prev
 		p.prev = &prev
 		pass.resumeFrom = prev.RootDone
-		prev.handOverPending(&pass, s.f.retryIncon)
+		handOverPending(&prev, &pass, s.f.retryIncon)
 		out.Info("Resuming the permutation pass for %s at candidate %d of %d", target, prev.RootDone, len(perms))
 	} else {
 		out.Info("Permutation pass for %s: %s", target, passes.PermutationRun(len(perms), len(rel)))
@@ -152,12 +153,12 @@ func runPermutationPass(ctx context.Context, s *session, p permuteInput) *permut
 		s.emitPermutation(ev)
 	})
 	if p.prev != nil && res.pass.done {
-		res.pass.final = p.prev.merge(res.pass.final)
+		res.pass.final = p.prev.Merge(res.pass.final)
 	}
-	if refound.names > 0 {
-		res.found -= int(refound.names)
+	if refound.Names() > 0 {
+		res.found -= int(refound.Names())
 		if res.pass.done {
-			res.pass.final = withoutRefound(res.pass.final, refound)
+			res.pass.final = checkpoint.WithoutRefound(res.pass.final, refound)
 		}
 	}
 	return res

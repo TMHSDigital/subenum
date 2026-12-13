@@ -14,11 +14,11 @@ import (
 	"strings"
 
 	"github.com/TMHSDigital/subenum/internal/candidates"
+	"github.com/TMHSDigital/subenum/internal/checkpoint"
 	"github.com/TMHSDigital/subenum/internal/dns"
 	"github.com/TMHSDigital/subenum/internal/output"
 	"github.com/TMHSDigital/subenum/internal/passes"
 	"github.com/TMHSDigital/subenum/internal/report"
-	"github.com/TMHSDigital/subenum/internal/scan"
 )
 
 // An interrupted run (Ctrl+C, SIGTERM) writes a state file; `subenum
@@ -45,188 +45,25 @@ type resumeState struct {
 	path string // the state file this run resumed from
 }
 
-type resumeTarget struct {
-	Domain    string          `json:"domain"`
-	Done      bool            `json:"done"`                // fully scanned before the interrupt
-	RootDone  int             `json:"root_done"`           // wordlist entries settled, for the interrupted target
-	MainDone  bool            `json:"main_done,omitempty"` // only the -permute pass was left; not scanned again (#358)
-	Stats     scan.Stats      `json:"stats"`
-	Processed int64           `json:"processed"`
-	Total     int64           `json:"total"`
-	Results   []output.Result `json:"results"`           // names found so far, re-emitted on resume
-	Pending   []savedPending  `json:"pending,omitempty"` // left for -retry-inconclusive (#315)
-	// Entries is the sha256 of the target's normalized wordlist, so a
-	// changed bundled list (a new binary) or -w file refuses to resume (#109).
-	Entries string `json:"entries,omitempty"`
-	// Permute is the -permute pass's progress, once it had started (#107).
-	Permute *resumePass `json:"permute,omitempty"`
-	// CT holds the -ct names the interrupted run fetched, reused on resume
-	// so the candidate list is the same (#130).
-	CT        []string `json:"ct,omitempty"`
-	CTFetched bool     `json:"ct_fetched,omitempty"`
-	// Sources holds the names each passive source returned, by -sources
-	// name, for every source whose lookup succeeded (#193). CT is also kept
-	// in CT/CTFetched, as older runs wrote it.
-	Sources map[string][]string `json:"sources,omitempty"`
-	// AXFR holds the names an -axfr zone transfer gave, and AXFRServers the
-	// name servers that allowed it, reused on resume like CT (#85).
-	AXFR        []string `json:"axfr,omitempty"`
-	AXFRServers []string `json:"axfr_servers,omitempty"`
-	AXFRDone    bool     `json:"axfr_done,omitempty"`
-	Denial      string   `json:"denial,omitempty"` // the zone's denial of existence, from -axfr (#234)
-	// NSEC holds the names an -nsec-walk listed and NSECStop why it stopped
-	// early or did not run, reused on resume like AXFR (#437).
-	NSEC     []string `json:"nsec,omitempty"`
-	NSECStop string   `json:"nsec_stop,omitempty"`
-	// NSECResume is where a walk that a network failure ended can go on
-	// from, and NSECLate the names resumed runs listed that way, which are
-	// candidates after every other one (#482).
-	NSECResume string   `json:"nsec_resume,omitempty"`
-	NSECLate   []string `json:"nsec_late,omitempty"`
-}
-
-// resumePass is how far an interrupted scan pass got.
-type resumePass struct {
-	RootDone  int            `json:"root_done"`
-	Stats     scan.Stats     `json:"stats"`
-	Processed int64          `json:"processed"`
-	Total     int64          `json:"total"`
-	Found     int64          `json:"found"`
-	Pending   []savedPending `json:"pending,omitempty"` // left for -retry-inconclusive (#315)
-}
-
-// savedPending is a name whose lookup was inconclusive and that the stopped
-// run's -retry-inconclusive pass did not get to, with its outcome
-// ("timeout", "refused" or "error"), so the resumed run retries it (#315).
-type savedPending struct {
-	Name    string `json:"name"`
-	Outcome string `json:"outcome"`
-}
-
-// savePending converts the engine's Stats.Pending for the state file.
-func savePending(pending []scan.Pending) []savedPending {
-	var out []savedPending
-	for _, p := range pending {
-		out = append(out, savedPending{Name: p.Name, Outcome: p.Outcome.String()})
-	}
-	return out
-}
-
-// retryPrior converts saved names back for Config.RetryPrior.
-func retryPrior(saved []savedPending) []scan.Pending {
-	var out []scan.Pending
-	for _, p := range saved {
-		o := dns.OutcomeOther
-		switch p.Outcome {
-		case dns.OutcomeTimeout.String():
-			o = dns.OutcomeTimeout
-		case dns.OutcomeRefused.String():
-			o = dns.OutcomeRefused
-		}
-		out = append(out, scan.Pending{Name: p.Name, Outcome: o})
-	}
-	return out
-}
+// The per-target progress lives in internal/checkpoint, shared with the
+// library and the TUI (#609); these names keep the CLI's code as it was.
+type (
+	resumeTarget = checkpoint.Target
+	resumePass   = checkpoint.Pass
+	savedPending = checkpoint.Pending
+	refoundCount = checkpoint.Refound
+)
 
 // handOverPending passes the names a saved pass left for its retry pass to
 // the resumed pass, and takes them off the saved inconclusive list: the
 // resumed pass lists the ones it still gets no answer for (#315).
-func (p *resumePass) handOverPending(pass *scanPass, retry bool) {
-	if !retry || len(p.Pending) == 0 {
+func handOverPending(p *resumePass, pass *scanPass, retry bool) {
+	if !retry {
 		return
 	}
-	pass.retryPrior = retryPrior(p.Pending)
-	handed := make(map[string]bool, len(p.Pending))
-	for _, it := range p.Pending {
-		handed[it.Name] = true
+	if prior := p.TakePending(); prior != nil {
+		pass.retryPrior = prior
 	}
-	p.Stats.Inconclusive = slices.DeleteFunc(slices.Clone(p.Stats.Inconclusive), func(name string) bool { return handed[name] })
-	p.Pending = nil
-}
-
-// newResumePass records a pass's final event, less what resuming it repeats.
-// A pass that finished has nothing past its RootDone and, as a -permute pass
-// is not recursive, nothing below depth 1 either.
-func newResumePass(ev scan.Event) *resumePass {
-	ev = withoutRepeat(ev)
-	return &resumePass{RootDone: int(ev.Stats.RootDone), Stats: ev.Stats, Processed: ev.Processed, Total: ev.Total, Found: ev.Found,
-		Pending: savePending(ev.Stats.Pending)}
-}
-
-// withoutRepeat drops from a stopped pass's final event the lookups and
-// exclusions the resumed pass does again (scan.Repeat), so the two parts,
-// merged, count each name once (#341). Found names stay: the resumed pass
-// finds them again and withoutRefound takes them off its side, as before.
-func withoutRepeat(ev scan.Event) scan.Event {
-	r, s := ev.Stats.Repeat, &ev.Stats
-	s.NXDomain = max(s.NXDomain-r.NXDomain, 0)
-	s.Timeout = max(s.Timeout-r.Timeout, 0)
-	s.Refused = max(s.Refused-r.Refused, 0)
-	s.Other = max(s.Other-r.Other, 0)
-	s.WildcardFiltered = max(s.WildcardFiltered-r.WildcardFiltered, 0)
-	s.Excluded = max(s.Excluded-r.Excluded, 0)
-	// The resumed pass gates every found parent and queues every record
-	// target again, so it counts their skips anew (#568).
-	s.BranchesSkipped, s.FollowDropped = 0, 0
-	ev.Processed = max(ev.Processed-(r.Processed-r.Found), 0)
-	if len(r.Inconclusive) > 0 {
-		s.Inconclusive = slices.DeleteFunc(slices.Clone(s.Inconclusive), func(name string) bool {
-			_, repeated := slices.BinarySearch(r.Inconclusive, name)
-			return repeated
-		})
-	}
-	s.Repeat = scan.Repeat{}
-	return ev
-}
-
-// event is the saved pass as a final event, for a pass with nothing left.
-func (p *resumePass) event() scan.Event {
-	return scan.Event{Kind: scan.EventDone, Stats: p.Stats, Processed: p.Processed, Total: p.Total, Found: p.Found}
-}
-
-// merge adds the saved part of a pass to the resumed part's final event.
-func (p *resumePass) merge(ev scan.Event) scan.Event {
-	ev.Stats = mergeStats(p.Stats, ev.Stats)
-	ev.Processed += p.Processed
-	ev.Found += p.Found
-	ev.Total = max(ev.Total+p.Processed, p.Total)
-	return ev
-}
-
-// refoundCount counts the restored names a resumed pass found again, and
-// their flags, which the pass counted as it reported them (#156, #408).
-type refoundCount struct {
-	names, takeover, internal, partial int64
-}
-
-func (c *refoundCount) add(r scan.Result) {
-	c.names++
-	if r.Takeover != "" {
-		c.takeover++
-	}
-	if r.Internal != "" {
-		c.internal++
-	}
-	if r.Partial {
-		c.partial++
-	}
-}
-
-// withoutRefound drops from a resumed pass's final event the names it found
-// again after restoring them from the state, with their takeover, internal
-// and partial flags. The resume point repeats up to a worker pool's worth of
-// lookups, and the saved pass already counts those names and flags, so
-// merging would count them twice (#156, #408). The pool's PoolHits and
-// Confirmed count lookups, repeated ones included, and are left as they are.
-func withoutRefound(ev scan.Event, n refoundCount) scan.Event {
-	ev.Found = max(ev.Found-n.names, 0)
-	ev.Processed = max(ev.Processed-n.names, 0)
-	ev.Total = max(ev.Total-n.names, 0) // merge adds the saved part's processed, which has them (#341)
-	ev.Stats.Found = max(ev.Stats.Found-n.names, 0)
-	ev.Stats.Takeover = max(ev.Stats.Takeover-n.takeover, 0)
-	ev.Stats.Internal = max(ev.Stats.Internal-n.internal, 0)
-	ev.Stats.Partial = max(ev.Stats.Partial-n.partial, 0)
-	return ev
 }
 
 // remainingBudget is the -max-queries budget left for a resumed pass that had
@@ -241,16 +78,6 @@ func remainingBudget(maxQueries int, processed int64) (left int, ok bool) {
 // it counts them as skipped by the cap, as a pass that ran into it does.
 func untestedPass(n int) targetResult {
 	return targetResult{done: true, final: passes.Untested(n)}
-}
-
-// entryDigest fingerprints a target's normalized wordlist.
-func entryDigest(entries []string) string {
-	h := sha256.New()
-	for _, e := range entries {
-		_, _ = h.Write([]byte(e))
-		_, _ = h.Write([]byte{'\n'})
-	}
-	return hex.EncodeToString(h.Sum(nil))
 }
 
 // unsavedSettings do not change what a scan queries, so a resume may differ
@@ -565,33 +392,6 @@ func withSeed(args []string, f cliFlags) []string {
 	return append([]string{"-seed", seed}, args...)
 }
 
-// mergeStats adds a resumed run's counters to those saved before the
-// interrupt, so the report covers the whole scan.
-func mergeStats(a, b scan.Stats) scan.Stats {
-	// A part that ran out of -max-duration or was aborted left its remaining
-	// candidates to the resumed part, so how that one ended is how the scan
-	// ended, and the names the budget skipped are no longer skipped (#294).
-	skipped := b.Skipped
-	if !a.Expired {
-		skipped += a.Skipped
-	}
-	a = a.AddCounts(b)
-	a.Skipped = skipped
-	if b.RateBackoffs > 0 || b.FinalRate > 0 {
-		a.FinalRate = b.FinalRate // where the resumed run ended
-	}
-	a.Aborted = b.Aborted
-	a.Expired = b.Expired
-	a.Wildcard = a.Wildcard || b.Wildcard
-	if len(b.Fingerprint) > 0 {
-		a.Fingerprint = b.Fingerprint
-	}
-	a.RootDone = b.RootDone
-	a.Repeat = b.Repeat   // the saved part had its own taken off (withoutRepeat)
-	a.Pending = b.Pending // the saved part handed its own over (handOverPending)
-	return a
-}
-
 // savedSources is what the resume state keeps of a target's passive-source
 // lookups: each source's names, and an empty list for one that failed. The
 // resume position indexes the wordlist plus every source's names, so a
@@ -681,12 +481,12 @@ func saveResumeState(s *session) bool {
 			if !t.Done && !t.MainDone {
 				// The resumed run scans the main pass again from RootDone,
 				// and re-expands every saved parent (#341).
-				final = withoutRepeat(final)
+				final = checkpoint.WithoutRepeat(final)
 			}
 			t.Stats, t.Processed, t.Total = final.Stats, final.Processed, final.Total
 			t.RootDone = int(final.Stats.RootDone)
 			if !t.Done && !t.MainDone {
-				t.Pending = savePending(final.Stats.Pending)
+				t.Pending = checkpoint.SavePending(final.Stats.Pending)
 			}
 		case saved != nil:
 			// Interrupted during preflight or the wildcard probe, before the
@@ -695,7 +495,7 @@ func saveResumeState(s *session) bool {
 			t.Pending = saved.Pending
 		}
 		if p := res.permutation; p != nil && p.pass.done {
-			t.Permute = newResumePass(p.pass.final)
+			t.Permute = checkpoint.NewPass(p.pass.final)
 		} else if saved != nil {
 			t.Permute = saved.Permute
 		}

@@ -632,6 +632,7 @@ subenum/
 ├── internal/
 │   ├── axfr/                   # -axfr: zone transfer attempts against each name server
 │   ├── candidates/             # Gathers a target's candidate names for the command line
+│   ├── checkpoint/             # How far a stopped scan got, for resuming it (CLI, TUI and library)
 │   ├── cli/                    # The command and its subsystems (config, diff, resume, permute, CT, labs, MCP, ...)
 │   ├── cliargs/                # Flags anywhere on the command line (subenum and wordlist-gen)
 │   ├── ct/                     # Certificate Transparency (crt.sh) client for -ct
