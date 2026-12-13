@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- `-fail-on <list>` ends a finished run with the new exit code 5 when a listed condition holds: `degraded` (the verdict is degraded or unreliable), `unreliable`, `takeover` (a takeover candidate), `internal` (a name with an internal address) or `axfr` (a name server allowed a zone transfer), and an error line names what held. It replaces 0 and the `-diff` code 4; a failed run keeps 1 or 3. Pipelines outside GitHub can gate a scan without jq, and the Pipelines page uses it in place of its jq gates (#607).
+
 ### Changed
 - The Action's job summary leaves out the lists of takeover candidates and of names added, removed and changed on a public repository (or one whose visibility it cannot read), showing the verdict, the problems and the counts, and the step warns that the summary and the baseline artifact are readable by anyone who can read the repository. The new `summary` input (`full` or `counts`) chooses; the default is `full` on a private repository. The monitoring and privacy docs recommend running monitors in a private repository.
 - `-exclude "*.x"` patterns are looked up by each name's own suffixes instead of checked one by one, so a long out-of-scope list no longer slows the scan: a simulated 1M-name scan with 1,000 such patterns takes 0.43 s instead of 38 s, and a name no longer allocates per pattern. `-diff`'s removal check, `-nsec3-collect` matches and PTR results share the speedup (#579).

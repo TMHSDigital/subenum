@@ -63,6 +63,7 @@ const (
 	exitUsage   = 2 // invalid flags or arguments
 	exitPartial = 3 // -dL: some targets failed while others completed
 	exitChanges = 4 // -diff: names were added or removed (or, with -diff-records, changed) since the previous run; subenum diff: the files differ
+	exitFailOn  = 5 // a -fail-on condition held for the finished run (#607)
 )
 
 const exitCodesHelp = `Exit codes:
@@ -71,6 +72,8 @@ const exitCodesHelp = `Exit codes:
   2    invalid flags or arguments
   3    -dL: some targets failed while others completed
   4    -diff: names were added or removed (or, with -diff-records, changed) since the previous run; subenum diff: the files differ
+  5    a -fail-on condition held (the verdict, takeover candidates, internal
+       addresses or an allowed zone transfer); replaces 0 and 4
   129  hung up (SIGHUP, a closed terminal or dropped SSH session, Unix only);
        partial results are kept as for 130
   130  interrupted (SIGINT, Ctrl+C); partial results are kept (in the resume
@@ -178,6 +181,7 @@ type cliFlags struct {
 	ratePerRes    int           // -rate-per-resolver: per-member cap for the -r pool (#196)
 	diff          string        // -diff: previous results file to compare against
 	diffRecords   bool          // -diff-records: also report names whose records changed (#189)
+	failOn        string        // -fail-on: conditions that end the run with exit 5 (#607)
 	stateFile     string        // where an interrupted run saves its resume state
 	permute       bool          // -permute: second pass over permutations of found names
 	seedsFile     string        // -seeds: extra permutation seeds (any results format)
@@ -305,6 +309,7 @@ func parseFlagsWith(args []string, applyDefaults func(*flag.FlagSet) error, stde
 	fs.String("resume", "", "Resume a run that was interrupted, ran out of -max-duration or was aborted, from its state file (no other arguments but the pacing flags -rate, -rate-per-resolver, -t, -timeout, -attempts, -auto-rate, -no-abort and -max-duration)")
 	fs.StringVar(&f.diff, "diff", "", "Previous results file (any -format); report only names added or removed since then, and exit 4 when there are changes")
 	fs.BoolVar(&f.diffRecords, "diff-records", false, "With -diff, also report names whose records changed (a re-pointed CNAME, moved addresses), compared over the -type record types; needs a json, jsonl or csv -diff file")
+	fs.StringVar(&f.failOn, "fail-on", "", "Comma-separated conditions that end a finished run with exit 5: degraded (the verdict is degraded or unreliable), unreliable (the verdict is unreliable), takeover (a takeover candidate), internal (a name with an internal address), axfr (a name server allowed a zone transfer); a failed run keeps its own exit code")
 	fs.StringVar(&f.resolvers, "r", "", "File of resolvers (ip[:port], tls://host[:port] or https://host/path, one per line), or a comma-separated list of them, to spread queries over; every hit is re-validated against -dns-server")
 	fs.IntVar(&f.ratePerRes, "rate-per-resolver", 0, "With -r, max DNS queries per second sent to each pool resolver; -rate still caps the total (0 = unlimited)")
 	fs.Usage = func() {
@@ -1067,12 +1072,13 @@ type runEnding struct {
 	failedTargets int  // targets that failed or were skipped
 	anyFailed     bool // a scan, wordlist or pass failed
 	changes       int  // -diff: names added, removed or changed
+	failOn        bool // a -fail-on condition held (#607)
 }
 
 // exitCode applies the precedence: a signal (shell convention 128+signum:
 // partial results were flushed, but callers can tell an interrupted scan
 // apart), then a file error, then a partial -dL failure, then any failure,
-// then -diff changes.
+// then a -fail-on condition, then -diff changes.
 func (e runEnding) exitCode() int {
 	switch {
 	case e.signal != 0:
@@ -1083,6 +1089,8 @@ func (e runEnding) exitCode() int {
 		return exitPartial
 	case e.anyFailed:
 		return exitFailure
+	case e.failOn:
+		return exitFailOn
 	case e.changes > 0:
 		return exitChanges
 	}
