@@ -80,3 +80,19 @@ func TestNormalizeDomainIDNMapping(t *testing.T) {
 		}
 	}
 }
+
+// TestToUnicode covers #610: xn-- labels decode, and a name with no xn--
+// label, or one that does not decode, gives "".
+func TestToUnicode(t *testing.T) {
+	for in, want := range map[string]string{
+		"xn--bcher-kva.example.com": "bücher.example.com",
+		"www.xn--mnchen-3ya.de":     "www.münchen.de",
+		"_dmarc.example.com":        "",
+		"xn--.example.com":          "",
+		"xn--a.example.com":         "",
+	} {
+		if got := ToUnicode(in); got != want {
+			t.Errorf("ToUnicode(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

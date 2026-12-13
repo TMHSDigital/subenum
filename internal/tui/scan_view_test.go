@@ -108,6 +108,30 @@ func TestScanViewFilter(t *testing.T) {
 	}
 }
 
+// TestScanViewFilterUnicode covers #610: a filter typed in Unicode, whole
+// or in part, matches the punycode names the scan reports.
+func TestScanViewFilterUnicode(t *testing.T) {
+	m := newScanViewModel(120, 24, false)
+	for _, r := range []scan.Result{
+		{Subdomain: "xn--bcher-kva.example.com"},
+		{Subdomain: "www.example.com"},
+	} {
+		m, _ = m.Update(eventMsg{scan.Event{Kind: scan.EventResult, Result: r}})
+	}
+	key := m.handleFilterKey
+	key(typeText("/"))
+	for _, text := range []string{"Bü", "cher"} {
+		key(typeText(text))
+	}
+	if content := m.viewport.View(); !strings.Contains(content, "xn--bcher-kva.example.com") || strings.Contains(content, "www.example.com") {
+		t.Errorf("filter %q shows:\n%s", m.filter, content)
+	}
+	key(keyEnter)
+	if !strings.Contains(m.View(), "showing 1 of 2") {
+		t.Errorf("filter %q: hint does not count the match:\n%s", m.filter, m.View())
+	}
+}
+
 // TestScanViewFilterIDN covers #610: an internationalized result is shown
 // with its Unicode form, and the filter matches either spelling.
 func TestScanViewFilterIDN(t *testing.T) {

@@ -186,6 +186,20 @@ func TestWaybackEdgeCases(t *testing.T) {
 	}
 }
 
+// TestWaybackUnicodeHosts covers #610: an archived URL whose host is in
+// Unicode, raw or percent-encoded, gives its punycode name instead of
+// being dropped.
+func TestWaybackUnicodeHosts(t *testing.T) {
+	body := "http://café.example.com/\nhttps://b%C3%BCcher.example.com/x\n"
+	names, _, err := hostNames(strings.NewReader(body), "example.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"xn--bcher-kva", "xn--caf-dma"}; !slices.Equal(names, want) {
+		t.Errorf("names = %q, want %q", names, want)
+	}
+}
+
 // TestWaybackTransportError: a connection dropped mid-answer is reported,
 // not taken for an empty index.
 func TestWaybackTransportError(t *testing.T) {

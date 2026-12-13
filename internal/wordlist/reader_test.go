@@ -215,6 +215,53 @@ func TestNormalize(t *testing.T) {
 	}
 }
 
+// TestNormalizeIDN covers #610: an entry in Unicode is converted to the
+// punycode form a target gets, mapped in its original case (#588), and only
+// an entry IDNA refuses is invalid.
+func TestNormalizeIDN(t *testing.T) {
+	tests := []struct {
+		in   string
+		want string
+		ok   bool
+	}{
+		{"café", "xn--caf-dma", true},
+		{" Bücher. ", "xn--bcher-kva", true},
+		{"почта", "xn--80a1acny", true},
+		{"\u0130stanbul", "xn--istanbul-o0e", true}, // İ, mapped by IDNA, not strings.ToLower
+		{"dev.bücher", "dev.xn--bcher-kva", true},
+		{"bücher.münchen.de", "xn--bcher-kva.xn--mnchen-3ya.de", true},
+		{"café bar", "", false},
+		{"-café", "", false},
+		{"#café", "", false},
+	}
+	for _, tt := range tests {
+		got, ok := Normalize(tt.in)
+		if got != tt.want || ok != tt.ok {
+			t.Errorf("Normalize(%q) = %q, %v; want %q, %v", tt.in, got, ok, tt.want, tt.ok)
+		}
+	}
+}
+
+// TestLoadWordlistPunycodesUnicode covers #610: a wordlist with Unicode
+// entries queries them in punycode instead of skipping them, and a -hosts
+// list in Unicode is matched against a punycode target.
+func TestLoadWordlistPunycodesUnicode(t *testing.T) {
+	entries, _, skipped, err := LoadWordlist(writeTemp(t, "www\ncafé\nbücher\n"), "example.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"www", "xn--caf-dma", "xn--bcher-kva"}; !reflect.DeepEqual(entries, want) || skipped != 0 {
+		t.Errorf("entries = %q, skipped = %d; want %q, 0", entries, skipped, want)
+	}
+
+	hosts := Prepare([]string{"bücher.münchen.de", "www.xn--mnchen-3ya.de"})
+	hosts.LimitTo([]string{"xn--mnchen-3ya.de"})
+	entries, _, skipped = hosts.For("xn--mnchen-3ya.de")
+	if want := []string{"xn--bcher-kva", "www"}; !reflect.DeepEqual(entries, want) || skipped != 0 || hosts.Outside() != 0 {
+		t.Errorf("-hosts entries = %q, skipped = %d, outside = %d; want %q, 0, 0", entries, skipped, hosts.Outside(), want)
+	}
+}
+
 // TestLoadWordlistSkipsOverlongLine covers #56: a line far past the old 64 KB
 // scanner limit is skipped and counted instead of failing the whole run, and
 // the entries around it still load. Lines without a trailing newline and CRLF

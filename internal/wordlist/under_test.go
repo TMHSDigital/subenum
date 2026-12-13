@@ -27,3 +27,19 @@ func TestUnder(t *testing.T) {
 		t.Errorf("IDN Sorted() = %v, want %v", got, want)
 	}
 }
+
+// TestUnderIDN covers #610: a host in Unicode, as a Wayback URL may give
+// it, is kept in punycode, under an ASCII domain and under an IDN one.
+func TestUnderIDN(t *testing.T) {
+	u := NewUnder("example.com")
+	u.Add("Café.example.com", false)
+	if got, want := u.Sorted(), []string{"xn--caf-dma"}; !slices.Equal(got, want) {
+		t.Errorf("under example.com: Sorted() = %v, want %v", got, want)
+	}
+	u = NewUnder("xn--mnchen-3ya.de")
+	u.Add("bücher.münchen.de", false)
+	u.Add("*.dev.München.de", true)
+	if got, want := u.Sorted(), []string{"dev", "xn--bcher-kva"}; !slices.Equal(got, want) {
+		t.Errorf("under xn--mnchen-3ya.de: Sorted() = %v, want %v", got, want)
+	}
+}
