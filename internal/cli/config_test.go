@@ -459,7 +459,7 @@ var tuiOmittedFlags = map[string]bool{
 	"tui": true, "print-config": true, "dry-run": true, "version": true, "v": true, "progress": true, "silent": true,
 	"retries": true, "config": true, "show-records": true,
 	"sarif": true, "exclude-file": true, "ct": true, "seeds": true, "state": true,
-	"diff": true, "diff-records": true, "fail-on": true, "dL": true, "seed": true, "resume": true, "log-format": true,
+	"diff": true, "diff-records": true, "fail-on": true, "names": true, "dL": true, "seed": true, "resume": true, "log-format": true,
 	"inconclusive": true, "takeover-providers": true, "takeover-providers-only": true,
 	"recursive-w":  true,
 	"permute-only": true, "permute-w": true,

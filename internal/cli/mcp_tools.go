@@ -153,8 +153,11 @@ var recordTypeSchema = map[string]any{
 // labScanArgs are lab_scan's arguments. TestMCPInputSchemasMatchArgs keeps
 // them and the tool's input schema in step.
 type labScanArgs struct {
-	Scenario   string   `json:"scenario"`
-	Words      []string `json:"words"`
+	Scenario string   `json:"scenario"`
+	Words    []string `json:"words"`
+	// Names are full host names the agent already holds, tested alongside
+	// Words, as the command line's -names (#589).
+	Names      []string `json:"names"`
 	Types      []string `json:"types"`
 	Rate       int      `json:"rate"`
 	MaxQueries int      `json:"max_queries"`
@@ -175,6 +178,7 @@ func labScanTool(cfg mcpConfig) mcp.Tool {
 		{"scenario", map[string]any{"enum": labScenarios(), "description": fmt.Sprintf("Lab scenario to scan; default lab1-first-scan. Each is a fictional zone for %s served on this machine.%s",
 			labDomain, labScenarioGuide())}},
 		{"words", wordsSchema("Subdomain labels to try; default the labs' short wordlist.")},
+		{"names", namesSchema},
 		{"types", recordTypeSchema},
 		{"rate", map[string]any{"type": "integer", "minimum": 0, "maximum": maxMCPRate, "description": "Queries per second; 0 or absent is unlimited. Lab traffic stays on this machine."}},
 		{"max_queries", map[string]any{"type": "integer", "minimum": 1, "maximum": cfg.maxQueries, "description": "Most names to test."}},
@@ -213,6 +217,10 @@ func labScanTool(cfg mcpConfig) mcp.Tool {
 			if err != nil {
 				return mcp.Errorf("%v", err)
 			}
+			names, err := callNames(args.Names)
+			if err != nil {
+				return mcp.Errorf("%v", err)
+			}
 			scanCfg := subenum.Config{
 				Domain: labDomain,
 				Words:  words,
@@ -225,6 +233,9 @@ func labScanTool(cfg mcpConfig) mcp.Tool {
 				MaxQueries:  maxQueries,
 				MaxDuration: cfg.maxDuration,
 				Force:       args.Force,
+			}
+			if names != nil {
+				scanCfg.Sources = []subenum.Source{names}
 			}
 			if err := args.apply(&scanCfg); err != nil {
 				return mcp.Errorf("%v", err)
@@ -244,6 +255,9 @@ func labScanTool(cfg mcpConfig) mcp.Tool {
 			}
 			report := runMCPCall(ctx, scanCfg, args.Offset, args.Permute, mcpZoneAccess{server: srv.Addr}, zone.order)
 			report.Scenario = args.Scenario
+			if names != nil {
+				report.Sources = append(report.Sources, mcpSource{Name: names.name, Names: names.names})
+			}
 			report.ZoneTransfer, report.NSECWalk = zone.transfer, zone.walk
 			report.NSEC3Collect = zone.collectReport()
 			// What the call found against the names the scenario defines,
@@ -264,8 +278,11 @@ func labScanTool(cfg mcpConfig) mcp.Tool {
 // scanArgs are scan's arguments. TestMCPInputSchemasMatchArgs keeps them and
 // the tool's input schema in step.
 type scanArgs struct {
-	Domain     string   `json:"domain"`
-	Words      []string `json:"words"`
+	Domain string   `json:"domain"`
+	Words  []string `json:"words"`
+	// Names are full host names the agent already holds, tested alongside
+	// Words, as the command line's -names (#589).
+	Names      []string `json:"names"`
 	Types      []string `json:"types"`
 	MaxQueries int      `json:"max_queries"`
 	Offset     int      `json:"offset"`
@@ -290,7 +307,8 @@ const nsec3CollectDescription = "Before the scan, gather the zone's chain of has
 func scanTool(cfg mcpConfig) mcp.Tool {
 	props := schemaObject{
 		{"domain", map[string]any{"type": "string", "description": fmt.Sprintf("Domain to enumerate: one of %s, or a subdomain of one.", strings.Join(cfg.allow, ", "))}},
-		{"words", wordsSchema("Subdomain labels to try; default subenum's bundled list of the most common ones. An empty list with sources, zone_transfer or nsec_walk tests only the names they give.")},
+		{"words", wordsSchema("Subdomain labels to try; default subenum's bundled list of the most common ones. An empty list with names, sources, zone_transfer or nsec_walk tests only the names they give.")},
+		{"names", namesSchema},
 		{"types", recordTypeSchema},
 		{"max_queries", map[string]any{"type": "integer", "minimum": 1, "maximum": cfg.maxQueries, "description": fmt.Sprintf("Most names to test; default and ceiling %d.", cfg.maxQueries)}},
 		offsetSchema,
@@ -322,6 +340,13 @@ func scanTool(cfg mcpConfig) mcp.Tool {
 				return mcp.Errorf("zone transfers, NSEC walks and NSEC3 collections are off: the operator did not start the server with -axfr")
 			}
 			var counted []*countedSource
+			names, err := callNames(args.Names)
+			if err != nil {
+				return mcp.Errorf("%v", err)
+			}
+			if names != nil {
+				counted = append(counted, names)
+			}
 			for _, name := range args.Sources {
 				if !slices.Contains(cfg.sources, name) {
 					if len(cfg.sources) == 0 {
@@ -521,6 +546,22 @@ func callBudget(cfg mcpConfig, asked int) (int, error) {
 		return cfg.maxQueries, nil
 	}
 	return asked, nil
+}
+
+// namesSchema is the names argument of lab_scan and scan (#589).
+var namesSchema = map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "maxItems": maxMCPWords,
+	"description": fmt.Sprintf("Full host names you already hold, such as another tool's output (api.example.com), tested alongside words, as the command line's -names: those under the domain are looked up like any word and seed permute; the rest are dropped. Nothing is fetched. At most %d. The report's sources lists names with how many were under the domain.", maxMCPWords)}
+
+// callNames is a call's names as a counted source, or nil without any
+// (#589).
+func callNames(names []string) (*countedSource, error) {
+	if len(names) > maxMCPWords {
+		return nil, fmt.Errorf("names has %d entries; at most %d", len(names), maxMCPWords)
+	}
+	if len(names) == 0 {
+		return nil, nil
+	}
+	return &countedSource{name: candidates.Names, src: subenum.NamesSource(names)}, nil
 }
 
 // callWords is the word list a call scans: its words, or fallback (nil is

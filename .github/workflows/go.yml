@@ -370,6 +370,28 @@ jobs:
         test "${{ steps.permute.outputs.found }}" = "$names"
         test "$names" -gt 100
 
+    # names-file tests another tool's names alongside the wordlist (#589).
+    - name: Write a names file
+      shell: bash
+      run: printf 'legacy-names-only.example.com\nother.example.org\n' > "$RUNNER_TEMP/names.txt"
+
+    - name: Scan with names-file
+      id: names
+      uses: ./
+      with:
+        version: source
+        domain: example.com
+        wordlist: examples/labs/words.txt
+        names-file: ${{ runner.temp }}/names.txt
+        args: -simulate -seed 7 -hit-rate 100
+
+    - name: Check the names-file name was tested
+      shell: bash
+      run: |
+        set -euo pipefail
+        jq -e 'select(.subdomain == "legacy-names-only.example.com") | .sources == ["names"]' "${{ steps.names.outputs.results }}"
+        jq -e 'select(.type == "summary") | .targets[0].sources == [{"name": "names", "names": 1, "found": 1}]' "${{ steps.names.outputs.results }}"
+
     # A time-boxed scan carries its resume state in the baseline artifact,
     # and the next use continues it rather than starting over (#352). -rate
     # 5 makes the 31-name wordlist outlast the first use's 2s budget. The

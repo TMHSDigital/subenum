@@ -18,6 +18,7 @@ import (
 // Result sources that are not a passive source's -sources name (#273).
 const (
 	Wordlist = "wordlist"
+	Names    = "names" // a name from the caller's own list: -names, NamesSource, MCP names (#589)
 	AXFR     = "axfr"
 	NSEC     = "nsec"  // an -nsec-walk name (#437)
 	NSEC3    = "nsec3" // a name whose hash an -nsec3-collect chain holds (#477)

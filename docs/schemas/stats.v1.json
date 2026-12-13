@@ -65,7 +65,7 @@
         "permutation": { "$ref": "#/$defs/permutation", "description": "The -permute pass. Absent when none ran." },
         "ct_names": { "type": "integer", "minimum": 0, "description": "Names Certificate Transparency added; repeats the ct entry of sources. Absent when 0." },
         "ct_error": { "type": "string", "description": "Why the Certificate Transparency lookup failed; repeats the ct entry of sources. Absent otherwise." },
-        "sources": { "type": "array", "items": { "$ref": "#/$defs/source" }, "description": "One entry per passive source asked (-ct, -sources). Absent when none was." },
+        "sources": { "type": "array", "items": { "$ref": "#/$defs/source" }, "description": "One entry per source of names: the -names file, then each passive source asked (-ct, -sources). Absent when none was." },
         "axfr_allowed": { "type": "array", "items": { "type": "string" }, "description": "Name servers that allowed an -axfr zone transfer, a misconfiguration. Absent when none did." },
         "axfr_names": { "type": "integer", "minimum": 0, "description": "Names zone transfers added as candidates. Absent when 0." },
         "axfr_error": { "type": "string", "description": "Why no zone transfer could be tried, such as a failed NS lookup. A refusal is not an error. Absent otherwise." },
@@ -179,7 +179,7 @@
       "required": ["name", "names", "found"],
       "additionalProperties": true,
       "properties": {
-        "name": { "type": "string", "enum": ["ct", "wayback", "certspotter", "otx"] },
+        "name": { "type": "string", "enum": ["names", "ct", "wayback", "certspotter", "otx"] },
         "names": { "type": "integer", "minimum": 0, "description": "Names it added as candidates and -permute seeds." },
         "found": { "type": "integer", "minimum": 0, "description": "Results it had proposed, whoever else did too." },
         "error": { "type": "string", "description": "Why its lookup failed; the scan went on without it. Absent otherwise." },

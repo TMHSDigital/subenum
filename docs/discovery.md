@@ -50,11 +50,24 @@ OTX_API_KEY=... subenum -sources ct,otx example.com
 
 The sources of a target are asked at the same time, and a busy answer (429, 502, 503, 504) or a dropped connection is retried twice with a short backoff, honouring `Retry-After`, within the source's 60-second limit. The report has one `sources` entry per source, with the names it added or the `error` it hit; a failed source is a warning, and the scan goes on with the others. The Wayback Machine is asked for at most 200,000 URLs and 64 MiB, crt.sh's answer is read up to 64 MiB, and each Cert Spotter page up to 16 MiB; when a source reaches a limit its names are still used, a note says some hosts may be missing, and its entry is marked `truncated`. Simulation ignores `-sources`, lab mode refuses it, and a resumed scan reuses what each source returned.
 
-Each result says what proposed it: a `sources` list in JSON and JSONL, and a `sources` column in CSV (joined with `;`). The values are `wordlist`, `ct`, `wayback`, `certspotter`, `otx`, `axfr`, `nsec`, `srv` and `nsec3`, every one that had the name, in that order, or `permute` alone for a `-permute` hit, `records` alone for a `-follow-records` hit and `ptr` alone for a `-ptr` hit; text output is unchanged. The report counts the results each source had proposed as `found` in its `sources` entry, and `axfr_found` for a zone transfer, so you can see whether a source earns its request:
+Each result says what proposed it: a `sources` list in JSON and JSONL, and a `sources` column in CSV (joined with `;`). The values are `wordlist`, `names`, `ct`, `wayback`, `certspotter`, `otx`, `axfr`, `nsec`, `srv` and `nsec3`, every one that had the name, in that order, or `permute` alone for a `-permute` hit, `records` alone for a `-follow-records` hit and `ptr` alone for a `-ptr` hit; text output is unchanged. The report counts the results each source had proposed as `found` in its `sources` entry, and `axfr_found` for a zone transfer, so you can see whether a source earns its request:
 
 ```bash
 subenum -sources ct,wayback -format jsonl example.com | jq -r 'select(.sources == ["wayback"]) | .subdomain'
 ```
+
+## Names another tool found
+
+`-names <file>` adds a list of full host names you already have, such as subfinder's or Amass's output, to the scan instead of replacing the wordlist as `-hosts` does. Each name under the target is tested in the same run as the wordlist, under the same verdict and `-diff` baseline, and seeds `-permute` like a passive source's names; names under none of the targets, and invalid ones, are skipped with a note. Results it proposed say `names` in their `sources`, and the report has a `names` entry in `sources` with how many names were under the target and how many were `found`.
+
+```bash
+subfinder -silent -d example.com -o sf.txt
+subenum -names sf.txt -permute -format jsonl example.com
+```
+
+The file is read with `-hosts`'s rules (one name per line, `-` for standard input, Unicode names in their punycode form), and `-dry-run` counts its names. It needs no network: nothing is fetched. A resumed run reads the file again and refuses to go on if it changed. With `-no-wordlist`, only the `-names` names (and those the other candidate flags add) are tested.
+
+The same list goes to the other front ends: the Action's `names-file` input, the MCP server's `names` argument on `scan` and `lab_scan` (at most as many entries as `words`), and the library's `subenum.NamesSource(names)` in `Config.Sources`.
 
 ## Zone transfers: the whole zone in one query
 
@@ -84,7 +97,7 @@ Once `api.example.com` and `dev.example.com` exist, the next names most likely t
 subenum -permute -format jsonl -o results.jsonl example.com
 ```
 
-`-no-wordlist` drops the wordlist from the main pass: it looks up only the names `-ct`, `-sources`, `-axfr`, `-nsec-walk` and `-srv` add, so asking which of the names Certificate Transparency lists still resolve costs one lookup per name instead of 5,000 more. It needs one of those flags, cannot be used with `-w`, `-hosts` or `-permute-only`, and `-recursive` needs `-recursive-w` with it. `-dry-run` counts only the names it knows before the scan (the `-srv` names) and notes the rest. The TUI's **No Wordlist** toggle does the same, the MCP server's `scan` tool takes an empty `words` with `sources`, `zone_transfer` or `nsec_walk`, and the library takes an empty, non-nil `Words` with `Sources` or `ServiceNames`.
+`-no-wordlist` drops the wordlist from the main pass: it looks up only the names `-ct`, `-sources`, `-names`, `-axfr`, `-nsec-walk` and `-srv` add, so asking which of the names Certificate Transparency lists still resolve costs one lookup per name instead of 5,000 more. It needs one of those flags, cannot be used with `-w`, `-hosts` or `-permute-only`, and `-recursive` needs `-recursive-w` with it. `-dry-run` counts only the names it knows before the scan (the `-srv` names) and notes the rest. The TUI's **No Wordlist** toggle does the same, the MCP server's `scan` tool takes an empty `words` with `sources`, `zone_transfer` or `nsec_walk`, and the library takes an empty, non-nil `Words` with `Sources` or `ServiceNames`.
 
 ```sh
 subenum -no-wordlist -sources ct,certspotter example.com

@@ -148,6 +148,13 @@ after dedupe, count against `max_queries`, and are each verified by a lookup.
 The report lists each source with the number of names it proposed, or the
 error it hit; a failed source does not stop the scan.
 
+`names`, on `scan` and `lab_scan`, is the command line's `-names`: full host
+names the agent already holds, such as another tool's output. It needs no
+operator opt-in, since nothing is fetched. The names under the domain are
+tested alongside `words` and seed `permute`; the rest are dropped. It takes
+at most as many entries as `words`, and the report's `sources` lists
+`names` with how many were under the domain.
+
 Zone transfers are off unless you start the server with `-axfr`, because
 their queries go to the target's own name servers (about four per server)
 and are not paced by `-rate`. With it, `scan` gains a `zone_transfer`
@@ -191,8 +198,8 @@ environment variables and the config file that set defaults for scans do not
 apply to it, so `SUBENUM_DNS_SERVER` does not change the agent's resolver: pass
 `-dns-server`.
 
-A `scan` call with an empty `words` and `sources`, `zone_transfer` or
-`nsec_walk` tests only the names those give, as `-no-wordlist` does.
+A `scan` call with an empty `words` and `names`, `sources`, `zone_transfer`
+or `nsec_walk` tests only the names those give, as `-no-wordlist` does.
 
 A `scan` call without `words` uses the bundled list of 5,000 common labels, but
 tests no more than `-max-queries` of them (1,000 by default), so its verdict is

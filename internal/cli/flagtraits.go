@@ -23,7 +23,7 @@ var flagTraits = map[string]trait{
 	"dns-server": traitList, "dry-run": traitNoDefault | traitEnvRefused, "exclude": traitList,
 	"exclude-file": traitFile, "fail-on": traitList, "follow-records": 0, "force": 0, "format": 0,
 	"hit-rate": 0, "hosts": traitFile, "inconclusive": traitFile, "lab-score": 0,
-	"log-format": 0, "max-duration": traitUnsaved | traitPacing, "max-queries": 0,
+	"log-format": 0, "names": traitFile, "max-duration": traitUnsaved | traitPacing, "max-queries": 0,
 	"no-abort": traitPacing, "no-wordlist": 0, "nsec-walk": 0, "nsec3-collect": 0, "o": traitFile | traitRepeat,
 	"permute": 0, "permute-only": 0, "permute-w": traitFile | traitRepeat,
 	"print-config": traitNoDefault | traitEnvRefused, "progress": traitUnsaved, "ptr": 0,

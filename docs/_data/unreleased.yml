@@ -7,9 +7,10 @@
 commands: []
 flags:
   - fail-on
+  - names
 # new values of a flag that is itself released, as flag=VALUE (#306)
 values: []
 # action.yml inputs and outputs
-action: [axfr, walkable]
+action: [axfr, walkable, names-file]
 # pkg/subenum identifiers
-library: [NSEC3Collect]
+library: [NSEC3Collect, NamesSource]

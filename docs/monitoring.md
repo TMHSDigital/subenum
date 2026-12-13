@@ -118,6 +118,7 @@ jobs:
 |---|---|---|
 | `domain` / `domains-file` | | What to scan (one of them) |
 | `wordlist` | bundled top 5000 | `-w` |
+| `names-file`{% include unreleased.html action="names-file" %} | none | `-names`: a file of full host names another tool found, tested alongside the wordlist |
 | `args` | | Extra flags, separated by spaces or newlines (an `args: \|` block works) |
 | `previous` | | A previous results file to diff against (add `-diff-records` to `args` to also catch record changes) |
 | `baseline-artifact` | | Artifact name for the baseline: downloaded before, replaced after a complete run. Only an artifact that the same workflow uploaded from the default branch, outside pull requests, is used. A run that `max-duration` stops saves its resume state there too, and the next run continues that scan |

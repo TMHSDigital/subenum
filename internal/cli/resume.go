@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/TMHSDigital/subenum/internal/candidates"
 	"github.com/TMHSDigital/subenum/internal/dns"
 	"github.com/TMHSDigital/subenum/internal/output"
 	"github.com/TMHSDigital/subenum/internal/passes"
@@ -486,7 +487,7 @@ func inputDigests(f cliFlags) (map[string]string, error) {
 	if _, inline := dns.InlineResolvers(resolvers); inline {
 		resolvers = "" // a list on the command line, not a file (#491)
 	}
-	paths := slices.Concat(words, []string{f.hostsFile, f.domainList, f.excludeFile, resolvers, simZone, f.seedsFile, f.diff})
+	paths := slices.Concat(words, []string{f.hostsFile, f.namesFile, f.domainList, f.excludeFile, resolvers, simZone, f.seedsFile, f.diff})
 	for _, p := range paths {
 		d, err := fileDigest(p)
 		if err != nil {
@@ -604,6 +605,9 @@ func savedSources(sources []targetSource, scanned bool) map[string][]string {
 	saved := make(map[string][]string, len(sources))
 	for _, src := range sources {
 		switch {
+		case src.Source == candidates.Names:
+			// Read again from the -names file, whose digest the resume
+			// checks (#589): the state need not hold a copy.
 		case src.Fetched:
 			saved[src.Source] = src.Names
 		case scanned:

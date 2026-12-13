@@ -47,6 +47,7 @@ type session struct {
 	words       *wordlist.Prepared
 	deepWords   *wordlist.Prepared  // -recursive-w; nil means words (#403)
 	permWords   []string            // -permute-w words; nil means the built-in list (#376)
+	nameLines   []string            // the -names file's lines; nil without -names (#589)
 	seeds       map[string]struct{} // -seeds names
 
 	out     *output.Writer // stdout: every result, or under -diff the changes
@@ -533,6 +534,15 @@ func (s *session) loadInputs() bool {
 			return false
 		}
 	}
+	if f.namesFile != "" {
+		if s.nameLines, err = s.in.readLines(f.namesFile); err != nil {
+			out.Error("reading -names file: %v", err)
+			return false
+		}
+		if n := namesOutside(s.nameLines, s.targets); n > 0 {
+			out.Info("Note: %d -names lines are not valid names under any of the targets; skipped them", n)
+		}
+	}
 	if s.permWords, err = preparePermuteWords(f, &s.in); err != nil {
 		out.Error("reading -permute-w file: %v", err)
 		return false
@@ -958,6 +968,11 @@ func (s *session) prepareTarget(ctx context.Context, i int, target string, la *l
 	// Only now is the next target's fetched: one lookup at a time.
 	s.fetchAhead(la, i+1)
 	p.sources, p.axfr = lookup.sources, lookup.axfr
+	if s.f.namesFile != "" && p.inScope {
+		// -names: the caller's own list joins as the first source, so its
+		// names are tested like any source's and seed -permute (#589).
+		p.sources = append([]targetSource{listSource(target, s.nameLines)}, p.sources...)
+	}
 	// Transferred and walked names are candidates like -ct's: each is still
 	// looked up, so only names that resolve are reported (#85, #437). The
 	// service names are looked up like wordlist entries (#419). Assemble
@@ -980,7 +995,7 @@ func (s *session) prepareTarget(ctx context.Context, i int, target string, la *l
 	lookup.sourceLines.replay(out.Info)
 	for j, src := range p.sources {
 		if src.Fetched {
-			out.Info("%s", passive.AddedLine(passive.Labels[src.Source], len(src.Names), target, added.Sources[j]))
+			out.Info("%s", passive.AddedLine(sourceLabel(src.Source), len(src.Names), target, added.Sources[j]))
 		}
 	}
 	lookup.axfrLines.replay(out.Info)

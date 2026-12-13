@@ -48,6 +48,19 @@ func (u *Under) Add(name string, wildcard bool) {
 	}
 }
 
+// NamesUnder returns the names of a list of full host names that are under
+// domain, relative to it, normalized and sorted, without duplicates: what
+// -names, the library's NamesSource and the MCP server's names propose for
+// one target (#589). The domain itself, names outside it and invalid names
+// are dropped, as Add drops them.
+func NamesUnder(domain string, names []string) []string {
+	u := NewUnder(domain)
+	for _, n := range names {
+		u.Add(n, false)
+	}
+	return u.Sorted()
+}
+
 // Len is how many names the set holds.
 func (u *Under) Len() int { return len(u.set) }
 

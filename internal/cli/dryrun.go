@@ -121,7 +121,13 @@ func (s *session) dryRun() int {
 		}
 		// What a scan adds after the entries without asking anyone: the
 		// service names (#419), joined by the scan's own code (#472).
-		cands, _ := candidates.Assemble(target, entries, nil, candidates.Plan{ServiceNames: f.srv})
+		plan := candidates.Plan{ServiceNames: f.srv}
+		if f.namesFile != "" {
+			// -names are known now: counted exactly (#589).
+			src := listSource(target, s.nameLines)
+			plan.Sources = []candidates.Proposal{{Source: src.Source, Names: src.Names}}
+		}
+		cands, _ := candidates.Assemble(target, entries, nil, plan)
 		_, extra := cands.Lists()
 		for _, e := range extra {
 			count(e)

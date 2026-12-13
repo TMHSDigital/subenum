@@ -126,6 +126,7 @@ type cliFlags struct {
 	dryRun       bool          // -dry-run: print the plan, scan nothing (#192)
 	wordlists    wordlistPaths // -w, repeatable (#199)
 	hostsFile    string        // -hosts: full host names to resolve instead of a wordlist (#351)
+	namesFile    string        // -names: full host names tested alongside the wordlist, as a source (#589)
 	domainList   string
 	concurrency  int
 	timeoutMs    int
@@ -252,6 +253,7 @@ func parseFlagsWith(args []string, applyDefaults func(*flag.FlagSet) error, stde
 	fs.BoolVar(&f.dryRun, "dry-run", false, "Print the plan without scanning: candidates after dedupe and -exclude, query and duration estimates, and the resolver preflight (its only DNS query, also sent to each -r pool resolver); then exit")
 	fs.Var(&f.wordlists, "w", "Path to a wordlist `file` (- for stdin); repeat to combine several, deduplicated; omitted: the bundled top-5000 list")
 	fs.StringVar(&f.hostsFile, "hosts", "", "A `file` of full host names to resolve instead of a wordlist, one per line (- for stdin); each target looks up only the names under it, names under no target are skipped")
+	fs.StringVar(&f.namesFile, "names", "", "A `file` of full host names, such as another tool's output, tested alongside the wordlist (- for stdin): each target tests the names under it, with source names, and they seed -permute; names under no target are skipped")
 	fs.StringVar(&f.domainList, "dL", "", "File of apex domains to scan, one per line (- for stdin); replaces the <domain> argument")
 	fs.IntVar(&f.concurrency, "t", scan.DefaultConcurrency, "Number of concurrent workers")
 	fs.IntVar(&f.timeoutMs, "timeout", scan.DefaultTimeoutMs, "DNS lookup timeout in milliseconds")
@@ -303,7 +305,7 @@ func parseFlagsWith(args []string, applyDefaults func(*flag.FlagSet) error, stde
 	fs.BoolVar(&f.ct, "ct", false, "Add names from Certificate Transparency logs (crt.sh, one HTTPS request per target, no API key) as candidates and -permute seeds")
 	fs.StringVar(&f.seedsFile, "seeds", "", "Results file (any -format) whose names also seed -permute; implies -permute")
 	fs.BoolVar(&f.permuteOnly, "permute-only", false, "Skip the wordlist scan and run only the -permute pass over the -seeds names; needs -seeds, and cannot be used with -w, -hosts, -recursive, -recursive-w or the flags that add candidates (-ct, -sources, -axfr, -nsec-walk, -srv, -follow-records)")
-	fs.BoolVar(&f.noWordlist, "no-wordlist", false, "Test no wordlist: look up only the names -ct, -sources, -axfr, -nsec-walk and -srv add (one of them is needed); cannot be used with -w, -hosts or -permute-only, and -recursive needs -recursive-w")
+	fs.BoolVar(&f.noWordlist, "no-wordlist", false, "Test no wordlist: look up only the names -ct, -sources, -names, -axfr, -nsec-walk and -srv add (one of them is needed); cannot be used with -w, -hosts or -permute-only, and -recursive needs -recursive-w")
 	fs.Var(&f.permuteWords, "permute-w", "Path to a `file` (- for stdin) of the words -permute combines with each seed name, one per line, instead of the built-in list; repeat to combine several")
 	fs.StringVar(&f.stateFile, "state", defaultStateFile, "Where a run that was interrupted, ran out of -max-duration or was aborted saves its state for -resume")
 	fs.String("resume", "", "Resume a run that was interrupted, ran out of -max-duration or was aborted, from its state file (no other arguments but the pacing flags -rate, -rate-per-resolver, -t, -timeout, -attempts, -auto-rate, -no-abort and -max-duration)")
@@ -498,6 +500,7 @@ func validPermuteOnly(f cliFlags, out *output.Writer) bool {
 	}{
 		{"-w", f.wordlists.chosen && !f.wordlists.replace},
 		{"-hosts", f.hostsFile != ""},
+		{"-names", f.namesFile != ""},
 		{"-recursive", f.recursive},
 		{"-recursive-w", len(f.deepWords.paths) > 0 && !f.deepWords.replace},
 		{"-ct", f.ct},
@@ -521,9 +524,9 @@ func validPermuteOnly(f cliFlags, out *output.Writer) bool {
 // names the main pass's entries contradicts it. A -w or -recursive-w from
 // the config file or SUBENUM_* is a default it ignores, as -hosts does.
 func validNoWordlist(f cliFlags, out *output.Writer) bool {
-	names := scan.Combination{NoWordlist: true, Sources: f.ct || f.sources != "", ZoneNames: f.axfr || f.nsecWalk, ServiceNames: f.srv}
+	names := scan.Combination{NoWordlist: true, Sources: f.ct || f.sources != "" || f.namesFile != "", ZoneNames: f.axfr || f.nsecWalk, ServiceNames: f.srv}
 	if names.CheckNames() != nil {
-		out.Error("-no-wordlist needs -ct, -sources, -axfr, -nsec-walk or -srv: without a wordlist their names are the only candidates")
+		out.Error("-no-wordlist needs -ct, -sources, -names, -axfr, -nsec-walk or -srv: without a wordlist their names are the only candidates")
 		return false
 	}
 	for _, c := range []struct {
@@ -560,6 +563,7 @@ func stdinReaders(f cliFlags) []string {
 	}
 	for _, c := range []struct{ name, path string }{
 		{"-hosts", f.hostsFile},
+		{"-names", f.namesFile},
 		{"-dL", f.domainList},
 		{"-r", f.resolvers},
 		{"-exclude-file", f.excludeFile},
@@ -955,6 +959,9 @@ func logVerboseStart(f cliFlags, domain string, maxAttempts int, out *output.Wri
 		out.Info("Wordlist: %s", defaultWordlistName(f))
 	default:
 		out.Info("Wordlist: %s", f.wordlists.describe())
+	}
+	if f.namesFile != "" {
+		out.Info("Names: %s", f.namesFile)
 	}
 	out.Info("Concurrency: %d workers", f.concurrency)
 	out.Info("Timeout: %d ms", f.timeoutMs)

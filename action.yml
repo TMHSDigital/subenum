@@ -18,6 +18,14 @@ inputs:
     description: Wordlist file (-w). Empty uses the bundled top-5000 list.
     required: false
     default: ""
+  names-file:
+    description: >-
+      File of full host names another tool found (-names), tested alongside
+      the wordlist; each name under the domain is looked up and seeds
+      -permute, and its results list names among their sources. Needs a
+      release with -names.
+    required: false
+    default: ""
   args:
     description: >-
       Extra subenum flags, separated by spaces or newlines (no quoting), e.g.
@@ -288,6 +296,7 @@ runs:
         DOMAIN: ${{ inputs.domain }}
         DOMAINS_FILE: ${{ inputs.domains-file }}
         WORDLIST: ${{ inputs.wordlist }}
+        NAMES_FILE: ${{ inputs.names-file }}
         ARGS: ${{ inputs.args }}
         PREVIOUS: ${{ inputs.previous }}
         BASELINE: ${{ inputs.baseline-artifact }}
@@ -302,6 +311,7 @@ runs:
         rm -f "$out/run.json" "$out/results.jsonl" "$out/changes.jsonl" "$out/state.json"
         flags=(-silent -format jsonl -o "$out/results.jsonl" -stats "$out/run.json" -state "$out/state.json")
         [ -n "$WORDLIST" ] && flags+=(-w "$WORDLIST")
+        [ -n "$NAMES_FILE" ] && flags+=(-names "$NAMES_FILE")
         [ -n "$SARIF" ] && flags+=(-sarif "$SARIF")
         [ -n "$MAX_DURATION" ] && flags+=(-max-duration "$MAX_DURATION")
         prev="$PREVIOUS"
@@ -338,6 +348,8 @@ runs:
         # name a resolver URL with a credential in it. An artifact saved
         # before the key was hashed holds the text, which still matches.
         keytext=$(printf '%s\n' "$DOMAIN" "$DOMAINS_FILE" "$WORDLIST" "$ARGS" "$SARIF" "$out" "$prev")
+        # Added only when set, so the key of a run without it is unchanged.
+        if [ -n "$NAMES_FILE" ]; then keytext+=$'\n'"names-file=$NAMES_FILE"; fi
         key=$(printf '%s\n' "$keytext" | { if command -v sha256sum > /dev/null; then sha256sum; else shasum -a 256; fi; } | cut -d' ' -f1)
         resumed=false
         # The state's command line is replayed as it is, so it must be the one

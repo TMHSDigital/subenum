@@ -145,7 +145,7 @@ Other tools are better at other parts of the job:
 | :--- | :--- | :--- |
 | [massdns](https://github.com/blechschmidt/massdns), [puredns](https://github.com/d3mondev/puredns), [shuffledns](https://github.com/projectdiscovery/shuffledns) | Raw resolution speed over huge public resolver lists | Slower on purpose, with a rate limit you can quote and a verdict on every run |
 | [dnsx](https://github.com/projectdiscovery/dnsx) | Querying lists you already have, many record types and filters | subenum finds the names; dnsx can take them from there ([Pipelines](https://tmhsdigital.github.io/subenum/pipelines.html)) |
-| [subfinder](https://github.com/projectdiscovery/subfinder), [Amass](https://github.com/owasp-amass/amass) | Passive sources by the dozen; for Amass, a graph of the attack surface | subenum has four keyless sources and takes their output as `-hosts` or `-seeds` |
+| [subfinder](https://github.com/projectdiscovery/subfinder), [Amass](https://github.com/owasp-amass/amass) | Passive sources by the dozen; for Amass, a graph of the attack surface | subenum has four keyless sources and tests their output alongside its wordlist with `-names` (or alone with `-hosts`) |
 
 Tool by tool: [Comparison and limits](https://tmhsdigital.github.io/subenum/comparison.html).
 
@@ -341,6 +341,7 @@ Flags may appear before or after the domain. This table describes `main`, which 
 | **Targets and scope** | | |
 | `-w <file>` | bundled top-5000 | Wordlist, one prefix per line; repeatable; `-` reads stdin |
 | `-hosts <file>` | n/a | Full host names to look up instead of a wordlist, such as another tool's output |
+| `-names <file>` | n/a | Full host names another tool found, tested alongside the wordlist as a source, seeding `-permute` (Unreleased) |
 | `-dL <file>` | n/a | Apex domains to scan, one per line, each as an independent scan |
 | `-type <list>` | `A,AAAA` | Record types: `A`, `AAAA`, `CNAME`, `NS`, `MX`, `TXT`, `SRV`, `HTTPS` |
 | `-exclude <list>` | n/a | Out-of-scope names (`vpn.example.com`, `*.parent`); never queried |

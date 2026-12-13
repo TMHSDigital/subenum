@@ -68,7 +68,7 @@ func TestE2ENoWordlist(t *testing.T) {
 		args []string
 		want string
 	}{
-		{[]string{"-no-wordlist"}, "-no-wordlist needs -ct, -sources, -axfr, -nsec-walk or -srv"},
+		{[]string{"-no-wordlist"}, "-no-wordlist needs -ct, -sources, -names, -axfr, -nsec-walk or -srv"},
 		{[]string{"-no-wordlist", "-srv", "-type", "SRV", "-w", wl}, "-no-wordlist cannot be used with -w"},
 		{[]string{"-no-wordlist", "-srv", "-type", "SRV", "-hosts", wl}, "-no-wordlist cannot be used with -hosts"},
 		{[]string{"-no-wordlist", "-srv", "-type", "SRV", "-recursive"}, "-recursive with -no-wordlist needs -recursive-w"},

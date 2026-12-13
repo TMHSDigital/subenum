@@ -3,10 +3,12 @@ package subenum
 import (
 	"context"
 	"fmt"
+	"slices"
 
 	"github.com/TMHSDigital/subenum/internal/candidates"
 	"github.com/TMHSDigital/subenum/internal/dns"
 	"github.com/TMHSDigital/subenum/internal/passive"
+	"github.com/TMHSDigital/subenum/internal/wordlist"
 )
 
 // Source proposes names under a domain for Config.Sources (#193). The
@@ -50,6 +52,26 @@ func CertSpotter() Source {
 // set; without one OTX may refuse the lookup, which is the source failing.
 func OTX() Source {
 	return builtinSource("otx")
+}
+
+// NamesSource returns the source behind the CLI's -names (#589): names the
+// caller already holds, such as another tool's output, tested alongside
+// Words. names are full host names; a scan tests those under Config.Domain
+// (an IDN in its punycode form) and drops the rest and any invalid one. Its
+// results name "names" among their Sources, and its names seed the permute
+// pass like any source's. It sends nothing anywhere; names is copied.
+func NamesSource(names []string) Source {
+	return listSource(slices.Clone(names))
+}
+
+type listSource []string
+
+// Name labels the source in Result.Sources as the CLI does.
+func (listSource) Name() string { return candidates.Names }
+
+// Names returns the names under domain, relative to it.
+func (l listSource) Names(_ context.Context, domain string) ([]string, error) {
+	return wordlist.NamesUnder(domain, l), nil
 }
 
 // builtinSource builds a source from the same registry as the CLI's
