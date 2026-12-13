@@ -170,7 +170,9 @@ const DanglingNS = "dangling-ns"
 // is nothing suspicious. Targets are resolved with l.Resolver, l.Timeout and
 // l.Attempts for DefaultTypes, without logging (l.Types and l.Logf are
 // unused); an inconclusive lookup (timeout, SERVFAIL) is not called dangling.
-// It matches the built-in provider list and caches nothing.
+// At most maxHintTargets NS hosts and as many SRV targets are looked up, the
+// first in sorted order. It matches the built-in provider list and caches
+// nothing.
 func TakeoverHint(ctx context.Context, l Lookup, records []Record) string {
 	return (&TakeoverCache{}).Hint(ctx, l, records)
 }
@@ -220,10 +222,18 @@ type TakeoverCache struct {
 	// provider match but is never called dangling; a skipped NS host is
 	// ignored.
 	Skip func(name string) bool
+	// Budget, when above zero, is the most target lookups the cache sends.
+	// Past it a target not looked up yet is not checked: it is never called
+	// dangling, and a CNAME target still gets its provider match.
+	Budget int64
+	// BudgetSpent, when set, is called once, the first time Budget stops a
+	// lookup, so a missing hint is not read as a check that found nothing.
+	BudgetSpent func()
 
-	mu      sync.Mutex
-	entries map[string]*takeoverEntry
-	lookups atomic.Int64
+	mu        sync.Mutex
+	entries   map[string]*takeoverEntry
+	lookups   atomic.Int64
+	spentOnce sync.Once
 }
 
 type takeoverEntry struct {
@@ -231,8 +241,52 @@ type takeoverEntry struct {
 	outcome Outcome
 }
 
+// maxHintTargets bounds the NS hosts, and the SRV targets, one result's hint
+// looks up, as maxDelegationHosts bounds a delegation's: a name with
+// hundreds of either is not a real zone.
+const maxHintTargets = 16
+
 // Lookups reports how many target lookups the cache sent.
 func (c *TakeoverCache) Lookups() int64 { return c.lookups.Load() }
+
+// takeLocked reserves one target lookup within Budget; c.mu is held.
+func (c *TakeoverCache) takeLocked() bool {
+	if c.Budget > 0 && c.lookups.Load() >= c.Budget {
+		return false
+	}
+	c.lookups.Add(1)
+	return true
+}
+
+// spent says once, through BudgetSpent, that Budget stopped a lookup.
+func (c *TakeoverCache) spent() {
+	if c.BudgetSpent != nil {
+		c.spentOnce.Do(c.BudgetSpent)
+	}
+}
+
+// hintTargets returns the hosts target picks out of records, lower case,
+// without the trailing dot, repeats or skipped names: the first
+// maxHintTargets in sorted order, so the same records check the same hosts.
+func (c *TakeoverCache) hintTargets(records []Record, target func(Record) string) []string {
+	var hosts []string
+	for _, r := range records {
+		h := strings.ToLower(strings.TrimSuffix(target(r), "."))
+		if h != "" && !slices.Contains(hosts, h) && !c.skip(h) {
+			hosts = append(hosts, h)
+		}
+	}
+	slices.Sort(hosts)
+	return hosts[:min(len(hosts), maxHintTargets)]
+}
+
+// nsHost returns the host of an NS record, or "" for another type.
+func nsHost(r Record) string {
+	if r.Type != "NS" {
+		return ""
+	}
+	return r.Value
+}
 
 // Hint is TakeoverHint through the cache.
 func (c *TakeoverCache) Hint(ctx context.Context, l Lookup, records []Record) string {
@@ -259,16 +313,18 @@ func (c *TakeoverCache) Hint(ctx context.Context, l Lookup, records []Record) st
 		}
 	}
 	// A delegated name (#194): whoever registers a name server that does
-	// not exist answers for the whole subzone.
-	for _, r := range records {
-		if r.Type == "NS" && !c.skip(r.Value) && c.outcome(ctx, l, r.Value) == OutcomeNXDomain {
+	// not exist answers for the whole subzone. At most maxHintTargets hosts
+	// are checked.
+	for _, host := range c.hintTargets(records, nsHost) {
+		if c.outcome(ctx, l, host) == OutcomeNXDomain {
 			return DanglingNS
 		}
 	}
 	// A service whose target host does not exist (#419): whoever registers
-	// it receives the service's clients, as with a dangling CNAME.
-	for _, r := range records {
-		if target := srvTarget(r); target != "" && !c.skip(target) && c.outcome(ctx, l, target) == OutcomeNXDomain {
+	// it receives the service's clients, as with a dangling CNAME. At most
+	// maxHintTargets targets are checked.
+	for _, target := range c.hintTargets(records, srvTarget) {
+		if c.outcome(ctx, l, target) == OutcomeNXDomain {
 			return DanglingSRV
 		}
 	}
@@ -322,10 +378,14 @@ func (c *TakeoverCache) outcome(ctx context.Context, l Lookup, target string) Ou
 		}
 		e, ok := c.entries[key]
 		if !ok {
+			if !c.takeLocked() {
+				c.mu.Unlock()
+				c.spent()
+				return OutcomeOther // not checked
+			}
 			e = &takeoverEntry{done: make(chan struct{})}
 			c.entries[key] = e
 			c.mu.Unlock()
-			c.lookups.Add(1)
 			e.outcome = targetOutcome(ctx, l, target)
 			if e.outcome != OutcomeFound && e.outcome != OutcomeNXDomain {
 				c.mu.Lock()

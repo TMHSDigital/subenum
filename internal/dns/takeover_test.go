@@ -2,6 +2,7 @@ package dns
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"strings"
 	"sync"
@@ -279,5 +280,77 @@ func TestTakeoverHintNODATA(t *testing.T) {
 		if got := TakeoverHint(ctx, l, tc.records); got != tc.want {
 			t.Errorf("TakeoverHint(%v) = %q, want %q", tc.records, got, tc.want)
 		}
+	}
+}
+
+// TestTakeoverHintCapsTargets: one result's hint looks up at most
+// maxHintTargets NS hosts and as many SRV targets, the first in sorted
+// order, however many records the name has.
+func TestTakeoverHintCapsTargets(t *testing.T) {
+	srv := startTestDNS(t, map[string]testReply{
+		"*":                 {A: "192.0.2.1"},
+		"ns-03.example.net": {NXDomain: true},
+		"ns-39.example.net": {NXDomain: true},
+	})
+	l := Lookup{Resolver: NewResolver(time.Second, srv.addr), Timeout: time.Second, Attempts: 1}
+	ctx := context.Background()
+	records := func(kind string, skip int) []Record {
+		var out []Record
+		for i := 39; i >= 0; i-- { // listed in reverse: the order checked is sorted
+			if i == skip {
+				continue
+			}
+			switch kind {
+			case "NS":
+				out = append(out, Record{Type: "NS", Value: fmt.Sprintf("NS-%02d.example.net.", i)})
+			default:
+				out = append(out, Record{Type: "SRV", Value: fmt.Sprintf("10 5 5060 ns-%02d.example.net", i)})
+			}
+		}
+		return out
+	}
+	for _, tc := range []struct {
+		kind, want string
+		skip       int
+	}{
+		{"NS", DanglingNS, -1}, // ns-03 is among the first 16
+		{"NS", "", 3},          // ns-39 is past them
+		{"SRV", DanglingSRV, -1},
+		{"SRV", "", 3},
+	} {
+		c := &TakeoverCache{}
+		if got := c.Hint(ctx, l, records(tc.kind, tc.skip)); got != tc.want {
+			t.Errorf("%s without ns-%02d: hint %q, want %q", tc.kind, tc.skip, got, tc.want)
+		}
+		if n := c.Lookups(); n > maxHintTargets {
+			t.Errorf("%s without ns-%02d: %d target lookups, want at most %d", tc.kind, tc.skip, n, maxHintTargets)
+		}
+	}
+}
+
+// TestTakeoverCacheBudget: with a Budget, the cache sends no more target
+// lookups than it allows, says so once, and a target past it is never
+// called dangling.
+func TestTakeoverCacheBudget(t *testing.T) {
+	srv := startTestDNS(t, map[string]testReply{"*": {A: "192.0.2.1"}, "gone.example.net": {NXDomain: true}})
+	l := Lookup{Resolver: NewResolver(time.Second, srv.addr), Timeout: time.Second, Attempts: 1}
+	ctx := context.Background()
+	var spent atomic.Int64
+	c := &TakeoverCache{Budget: 3, BudgetSpent: func() { spent.Add(1) }}
+	for i := range 5 {
+		c.Hint(ctx, l, []Record{{Type: "NS", Value: fmt.Sprintf("ns%d.example.net", i)}})
+	}
+	if got := c.Hint(ctx, l, []Record{{Type: "CNAME", Value: "gone.example.net"}}); got != "" {
+		t.Errorf("a target past the budget: hint %q, want none", got)
+	}
+	// A target already looked up is answered from the cache.
+	if got := c.Hint(ctx, l, []Record{{Type: "NS", Value: "ns0.example.net"}}); got != "" {
+		t.Errorf("a cached target: hint %q, want none", got)
+	}
+	if n := c.Lookups(); n != 3 {
+		t.Errorf("%d target lookups, want 3", n)
+	}
+	if n := spent.Load(); n != 1 {
+		t.Errorf("BudgetSpent called %d times, want once", n)
 	}
 }

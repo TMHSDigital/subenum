@@ -2,6 +2,8 @@ package scan
 
 import (
 	"context"
+	"fmt"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -79,6 +81,62 @@ func TestTakeoverHintRespectsExclude(t *testing.T) {
 	}
 	if srv.QueriesFor("gone.example.net", dnsmessage.TypeA) == 0 {
 		t.Error("the in-scope CNAME target was never looked up")
+	}
+}
+
+// TestTakeoverLookupsStopAtMaxQueries: the takeover hint's target lookups
+// are bounded by MaxQueries, counted apart from the names tested, and a
+// notice says once when they stop.
+func TestTakeoverLookupsStopAtMaxQueries(t *testing.T) {
+	entries := []string{"a", "b", "c", "d", "e"}
+	srv := dnstest.Start(t, func(q dnstest.Query) dnstest.Reply {
+		if label, ok := strings.CutSuffix(q.Name, ".example.com"); ok && len(label) == 1 {
+			if q.Type == dnsmessage.TypeNS {
+				return dnstest.Reply{NS: []string{label + "1.example.net", label + "2.example.net", label + "3.example.net"}}
+			}
+			return dnstest.Reply{}
+		}
+		if strings.HasSuffix(q.Name, ".example.net") {
+			return dnstest.Reply{A: []string{"192.0.2.1"}}
+		}
+		if q.Name == "example.com" {
+			return dnstest.Reply{}
+		}
+		return dnstest.NXDomain
+	})
+	cfg := Config{
+		Domain: "example.com", Entries: entries, Concurrency: 1, MaxQueries: 5,
+		Timeout: 2 * time.Second, Attempts: 1, Types: []string{"NS"},
+		DNSServer: srv.Addr, Resolver: dns.NewResolver(2*time.Second, srv.Addr),
+	}
+	events := make(chan Event, 64)
+	go Run(context.Background(), cfg, events)
+	found := 0
+	var notices []string
+	for ev := range events {
+		switch {
+		case ev.Kind == EventResult:
+			found++
+		case ev.Kind == EventNotice && strings.Contains(ev.Message, "takeover checks stopped"):
+			notices = append(notices, ev.Message)
+		}
+	}
+	if found != len(entries) {
+		t.Errorf("%d results, want %d: the target lookups do not use up the names' budget", found, len(entries))
+	}
+	looked := 0
+	for _, e := range entries {
+		for i := 1; i <= 3; i++ {
+			if srv.QueriesFor(fmt.Sprintf("%s%d.example.net", e, i), dnsmessage.TypeA) > 0 {
+				looked++
+			}
+		}
+	}
+	if looked != 5 {
+		t.Errorf("%d name servers looked up, want 5 (MaxQueries)", looked)
+	}
+	if len(notices) != 1 || !strings.Contains(notices[0], "{max_queries} 5") {
+		t.Errorf("notices %q, want one saying the takeover checks stopped at the budget", notices)
 	}
 }
 

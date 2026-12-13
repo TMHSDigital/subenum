@@ -88,6 +88,8 @@ A recursive resolver asked about a subzone whose every name server is gone usual
 
 A target or name server that exists but has no A or AAAA record (NODATA, such as a name with only MX or TXT records) is not dangling: when the address lookup comes back empty, subenum sends one more A query and marks the name only on an NXDOMAIN answer. A probe that fails (timeout, SERVFAIL) marks nothing.
 
+Each target is looked up once per scan. For one result, at most 16 name servers and 16 SRV targets are checked, the first in sorted order. With `-max-queries`, the target lookups of a scan stop at that number too, counted apart from the candidate names, as the delegation checks are; a note says when they stop, and a later result is then not checked for a target that does not exist.
+
 A CNAME target, HTTPS alias target, name server or SRV target that `-exclude` puts out of scope is never looked up: it can still get `provider:<name>`, which needs no query, but never `dangling`, `dangling-ns` or `dangling-srv`.
 
 ### Custom providers and SARIF

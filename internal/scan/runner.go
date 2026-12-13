@@ -375,7 +375,16 @@ func Run(ctx context.Context, cfg Config, events chan<- Event) {
 	}()
 
 	cfg.scope = newScope(cfg.Exclude)
-	cfg.takeover = &dns.TakeoverCache{Providers: cfg.TakeoverProviders, Skip: cfg.scope.excluded}
+	// The takeover hint's target lookups are not candidate names, so they
+	// get their own MaxQueries, as the delegation checks do, and say once
+	// when they stop.
+	cfg.takeover = &dns.TakeoverCache{Providers: cfg.TakeoverProviders, Skip: cfg.scope.excluded, Budget: int64(cfg.MaxQueries)}
+	if cfg.MaxQueries > 0 {
+		limit := cfg.MaxQueries
+		cfg.takeover.BudgetSpent = func() {
+			events <- Event{Kind: EventNotice, Notice: NoticeSkip, Message: fmt.Sprintf("takeover checks stopped: {max_queries} %d target lookups reached; later CNAME, NS and SRV targets are not checked for a host that does not exist", limit)}
+		}
+	}
 	checksStarted := time.Now()
 	pre, outcome := preflight(ctx, &cfg, maxDepth, events)
 	if outcome != preflightOK {
