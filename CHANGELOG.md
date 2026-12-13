@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- With a `-dns-server` list, each target in the `-stats` report has a `dns_servers` array: per server, in list order, the answers it gave, its failures and how many times it was skipped for failing, so a dead or refusing member of the list is visible. A resumed scan adds both parts' counts (#567).
+
 ## [0.17.0] - 2026-12-12
 
 ### Changed

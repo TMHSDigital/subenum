@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"slices"
 	"sync"
 	"time"
 	"weak"
@@ -32,12 +33,15 @@ type serverHealth struct {
 	until    time.Time // benched until then
 	benches  int       // times benched
 	reported bool      // the first bench was taken by BenchNotices (#567)
+	answered int64     // answers that were not a failure (#567)
+	failed   int64     // failures, all told (#567)
 }
 
 func (h *serverHealth) fail() {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.fails++
+	h.failed++
 	if h.fails >= benchAfter {
 		h.until = time.Now().Add(benchFor)
 		h.fails = 0
@@ -48,6 +52,7 @@ func (h *serverHealth) fail() {
 func (h *serverHealth) ok() {
 	h.mu.Lock()
 	h.fails = 0
+	h.answered++
 	h.mu.Unlock()
 }
 
@@ -133,6 +138,52 @@ func BenchNotices(r *net.Resolver) func() []string {
 		}
 		return out
 	}
+}
+
+// ServerStats is one -dns-server list member's accounting for the run
+// report (#567), as the -r pool's ResolverStats is for a pool member.
+type ServerStats struct {
+	Addr     string `json:"address"`
+	Answered int64  `json:"answered"` // answers other than REFUSED or SERVFAIL
+	Failed   int64  `json:"failed"`   // timeouts, dial and read errors, REFUSED and SERVFAIL
+	Benched  int64  `json:"benched"`  // times it was skipped for failing
+}
+
+// ListStats returns, for r from NewResolver dialing a -dns-server list, each
+// member's accounting in list order, and nil for any other resolver.
+func ListStats(r *net.Resolver) []ServerStats {
+	m := listDialer(r)
+	if m == nil {
+		return nil
+	}
+	out := make([]ServerStats, len(m.health))
+	for i, h := range m.health {
+		h.mu.Lock()
+		out[i] = ServerStats{Addr: m.shown[i], Answered: h.answered, Failed: h.failed, Benched: int64(h.benches)}
+		h.mu.Unlock()
+	}
+	return out
+}
+
+// AddServerStats returns a with b's counts added member by member, matched
+// by address, for two parts of one scan reported as one; a member only b
+// has is appended.
+func AddServerStats(a, b []ServerStats) []ServerStats {
+	if len(b) == 0 {
+		return a
+	}
+	out := append([]ServerStats(nil), a...)
+	for _, s := range b {
+		i := slices.IndexFunc(out, func(o ServerStats) bool { return o.Addr == s.Addr })
+		if i < 0 {
+			out = append(out, s)
+			continue
+		}
+		out[i].Answered += s.Answered
+		out[i].Failed += s.Failed
+		out[i].Benched += s.Benched
+	}
+	return out
 }
 
 // pick returns the member to dial next: the next in turn that is not

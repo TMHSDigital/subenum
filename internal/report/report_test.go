@@ -67,7 +67,11 @@ func TestTargetReportsEveryStatsField(t *testing.T) {
 		case reflect.Bool:
 			f.SetBool(!f.Bool())
 		case reflect.Slice:
-			f.Set(reflect.Append(f, reflect.ValueOf(dns.Record{Type: "A", Value: "192.0.2.1"})))
+			el := reflect.New(f.Type().Elem()).Elem()
+			if r, ok := el.Addr().Interface().(*dns.Record); ok {
+				*r = dns.Record{Type: "A", Value: "192.0.2.1"}
+			}
+			f.Set(reflect.Append(f, el))
 		default:
 			t.Fatalf("scan.Stats.%s: unhandled kind %s", name, f.Kind())
 		}

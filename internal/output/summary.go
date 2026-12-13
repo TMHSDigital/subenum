@@ -147,7 +147,10 @@ type TargetSummary struct {
 	PoolHits    int64  `json:"pool_hits,omitempty"`   // -r: names a pool resolver said exist
 	Confirmed   int64  `json:"confirmed,omitempty"`   // pool hits the trusted resolver confirmed
 	Unconfirmed int64  `json:"unconfirmed,omitempty"` // pool hits the trusted resolver denied
-	Wildcard    bool   `json:"wildcard"`
+	// DNSServers is each -dns-server list member's accounting, in list
+	// order; absent with a single server (#567).
+	DNSServers []dns.ServerStats `json:"dns_servers,omitempty"`
+	Wildcard   bool              `json:"wildcard"`
 	// Lab scores a -simulate-zone run against the names the scenario
 	// defines (#529); absent outside a lab and with -lab-score=false.
 	Lab *labzone.Score `json:"lab,omitempty"`
