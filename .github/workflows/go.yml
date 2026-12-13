@@ -660,6 +660,23 @@ jobs:
         check-latest: true
         cache: false
 
+    # publish-image builds with the Dockerfile's golang builder, not this Go.
+    # Stop before anything is published when that builder is older, so the
+    # image and the binaries of a release ship the same standard library.
+    - name: Check the Docker builder's Go
+      shell: bash
+      run: |
+        builder=$(sed -nE 's/^FROM .*golang:([0-9.]+)-alpine.*/go\1/p' Dockerfile | head -n1)
+        stable=$(go env GOVERSION)
+        if [ -z "$builder" ]; then
+          echo "::error file=Dockerfile::no golang:<version>-alpine builder in the Dockerfile"
+          exit 1
+        fi
+        if [ "$(printf '%s\n%s\n' "$builder" "$stable" | sort -V | tail -n1)" != "$builder" ]; then
+          echo "::error file=Dockerfile::the Docker builder is $builder but the binaries build with $stable; bump golang:<version>-alpine and its digest"
+          exit 1
+        fi
+
     - name: Install syft (SBOMs)
       uses: anchore/sbom-action/download-syft@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
 

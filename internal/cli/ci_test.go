@@ -83,6 +83,47 @@ func TestToolPinsMoveTogether(t *testing.T) {
 	}
 }
 
+// TestGoVersionsAreWatched checks that a new Go patch release cannot go
+// unnoticed for the two Go versions pinned by hand: go.mod's toolchain line
+// and the Dockerfile's golang builder. A builder tag keeps its digest when a
+// newer patch comes out, so the digest check alone never reports one.
+func TestGoVersionsAreWatched(t *testing.T) {
+	read := func(path string) string {
+		t.Helper()
+		contents, err := os.ReadFile(path) //nolint:gosec // a repo file
+		if err != nil {
+			t.Fatal(err)
+		}
+		return strings.ReplaceAll(string(contents), "\r\n", "\n")
+	}
+	goMod := read("go.mod")
+	if !strings.Contains(goMod, "\ntoolchain go1.") {
+		t.Error("go.mod has no toolchain line")
+	}
+	if !strings.Contains(read("Dockerfile"), " golang:1.") {
+		t.Error("the Dockerfile has no golang:<version>-alpine builder")
+	}
+	vulncheck := filepath.Join(".github", "workflows", "vulncheck.yml")
+	job := workflowJob(t, vulncheck, "govulncheck")
+	for _, want := range []string{"toolchain: [ stable, docker-builder, go-mod ]", "^toolchain go", "golang:([0-9.]+)-alpine"} {
+		if !strings.Contains(job, want) {
+			t.Errorf("vulncheck.yml's govulncheck job lacks %q", want)
+		}
+	}
+	script := read(filepath.Join(".github", "scripts", "pin-freshness.sh"))
+	for _, want := range []string{"latest_go_patch()", `go_patch "go.mod toolchain"`, `go_patch "Docker builder Go"`, `[ "$gos" -ne 2 ]`} {
+		if !strings.Contains(script, want) {
+			t.Errorf("pin-freshness.sh lacks %q", want)
+		}
+	}
+	release := workflowJob(t, filepath.Join(".github", "workflows", "go.yml"), "release")
+	check := strings.Index(release, "name: Check the Docker builder's Go")
+	goreleaser := strings.Index(release, "name: GoReleaser")
+	if check < 0 || goreleaser < 0 || check > goreleaser {
+		t.Error("go.yml's release job does not compare the Docker builder's Go with its own before GoReleaser")
+	}
+}
+
 // TestWorkflowsRetryAptGet covers #598: a mirror's momentary hiccup ("has no
 // installation candidate") failed a whole Go run, so every apt-get in CI goes
 // through apt-install.sh, which retries the update and the install together.

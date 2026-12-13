@@ -11,7 +11,9 @@
 #     govulncheck version, against each project's latest release;
 #   - the Scoop installer commit in go.yml, against the latest commit that
 #     changed install.ps1 (#525);
-#   - go.mod's direct requirements, against their latest versions (#525).
+#   - go.mod's direct requirements, against their latest versions (#525);
+#   - go.mod's toolchain line and the Dockerfile's golang:X.Y.Z builder,
+#     against the newest Go X.Y patch, which a tag's digest never shows.
 #
 # A stale pin is a warning annotation and a row in the job summary, never a
 # failure: bumping stays a decision. The script fails when it finds no pins
@@ -218,8 +220,43 @@ while IFS= read -r hit; do
   fi
 done < <(grep -nE '^FROM[[:space:]].*@sha256:[0-9a-f]{64}' Dockerfile .devcontainer/Dockerfile .devcontainer/labs/Dockerfile || true)
 
-if [ "$actions" -eq 0 ] || [ "$tools" -ne 3 ] || [ "$images" -eq 0 ] || [ "$scoop" -eq 0 ]; then
-  echo "::error::found $actions action pins, $tools of 3 tool versions, $images image pins and $scoop of 1 Scoop installer pin: the files changed shape, update .github/scripts/pin-freshness.sh"
+# --- Go releases -------------------------------------------------------------
+# A golang:X.Y.Z-alpine tag keeps its digest when Go X.Y.Z+1 comes out, so
+# the digest check above never sees a new Go patch, and nothing else looks
+# at go.mod's toolchain line. Both are compared with the newest X.Y patch.
+
+# latest_go_patch X.Y: the highest goX.Y.N tag of golang/go.
+latest_go_patch() {
+  local minor=${1//./[.]}
+  gh api "repos/golang/go/git/matching-refs/tags/go$1." --jq "
+    [.[].ref | ltrimstr(\"refs/tags/\") | select(test(\"^go${minor}[.][0-9]+\$\"))]
+    | max_by(split(\".\")[2] | tonumber) // empty" 2>/dev/null
+}
+gos=0
+go_patch() { # name, pinned goX.Y.Z, file, line
+  local latest
+  gos=$((gos + 1))
+  checked=$((checked + 1))
+  latest=$(latest_go_patch "$(cut -d. -f1-2 <<< "${2#go}")" || true)
+  if [ -z "$latest" ]; then
+    unknown=$((unknown + 1))
+    note "$3" "$4" "$1: no Go release found to compare with"
+  elif [ "$latest" != "$2" ]; then
+    stale=$((stale + 1))
+    warn "$3" "$4" "$1 is $2; the latest patch is $latest"
+    row "$1 ($3:$4)" "$2" "$latest"
+  fi
+}
+if hit=$(grep -nE '^toolchain go[0-9]+[.][0-9]+[.][0-9]+$' go.mod | head -n1) && [ -n "$hit" ]; then
+  go_patch "go.mod toolchain" "${hit#*:toolchain }" go.mod "${hit%%:*}"
+fi
+if hit=$(grep -nE '^FROM[[:space:]].*golang:[0-9]+[.][0-9]+[.][0-9]+-alpine' Dockerfile | head -n1) && [ -n "$hit" ]; then
+  v=$(sed -nE 's/.*golang:([0-9]+[.][0-9]+[.][0-9]+)-alpine.*/\1/p' <<< "$hit")
+  go_patch "Docker builder Go" "go$v" Dockerfile "${hit%%:*}"
+fi
+
+if [ "$actions" -eq 0 ] || [ "$tools" -ne 3 ] || [ "$images" -eq 0 ] || [ "$scoop" -eq 0 ] || [ "$gos" -ne 2 ]; then
+  echo "::error::found $actions action pins, $tools of 3 tool versions, $images image pins, $scoop of 1 Scoop installer pin and $gos of 2 Go versions: the files changed shape, update .github/scripts/pin-freshness.sh"
   exit 1
 fi
 

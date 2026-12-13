@@ -69,7 +69,7 @@ subenum/
 │   │   ├── pages.yml           # GitHub Pages deployment
 │   │   ├── release-install.yml # Installs each new release, and weekly the latest, the documented ways
 │   │   ├── scorecard.yml       # OpenSSF Scorecard
-│   │   └── vulncheck.yml       # Weekly govulncheck on the release and Docker builder toolchains, and the pins a newer release has passed
+│   │   └── vulncheck.yml       # Weekly govulncheck on the release, Docker builder and go.mod toolchains, and the pins a newer release has passed
 │   ├── SECURITY.md             # Vulnerability disclosure policy
 │   ├── ISSUE_TEMPLATE/
 │   │   ├── bug_report.yml      # Structured bug report form
@@ -228,7 +228,7 @@ On Windows, Go 1.26.0 reports false data races (between
 `context.WithTimeout` and the net package's DNS lookup goroutine) and can
 crash with `Exception 0xc0000005` in `scan.Run`; neither is a bug in
 subenum, and Linux, where CI runs `-race`, is not affected. You need no
-workaround: `go.mod` names `toolchain go1.26.11`, so a local Go older than
+workaround: `go.mod` names `toolchain go1.26.12`, so a local Go older than
 that switches to the patched toolchain by itself. The problem only comes
 back if you force Go 1.26.0 with `GOTOOLCHAIN=local`.
 

@@ -3,10 +3,11 @@ name: Vulncheck
 # govulncheck also runs on every push, but a Go standard-library advisory
 # can land in a quiet week, and with Dependabot gone the pins are bumped by
 # hand (#485). This checks weekly, and on demand, against the toolchain
-# releases are built with and against the Docker image's builder, whose Go
-# version is pinned in the Dockerfile and can fall behind.
-# The pins job lists the pinned actions, images and tools that a newer
-# release has passed.
+# releases are built with, against the Docker image's builder, whose Go
+# version is pinned in the Dockerfile and can fall behind, and against
+# go.mod's toolchain line.
+# The pins job lists the pinned actions, images, tools and Go versions that
+# a newer release has passed.
 on:
   schedule:
     - cron: '0 6 * * 1'
@@ -22,22 +23,31 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        toolchain: [ stable, docker-builder ]
+        toolchain: [ stable, docker-builder, go-mod ]
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
-    # The Go version of the Dockerfile's golang:<version>-alpine builder.
-    - name: Builder Go version
-      id: builder
+    # docker-builder: the Go of the Dockerfile's golang:<version>-alpine
+    # builder. go-mod: go.mod's toolchain line, which go install and source
+    # builds of the action switch to.
+    - name: Go version
+      id: version
+      if: matrix.toolchain != 'stable'
       shell: bash
+      env:
+        LEG: ${{ matrix.toolchain }}
       run: |
-        v=$(sed -nE 's/^FROM .*golang:([0-9.]+)-alpine.*/\1/p' Dockerfile | head -n1)
-        test -n "$v" || { echo "::error::no golang:<version>-alpine builder in the Dockerfile"; exit 1; }
+        if [ "$LEG" = docker-builder ]; then
+          v=$(sed -nE 's/^FROM .*golang:([0-9.]+)-alpine.*/\1/p' Dockerfile | head -n1)
+        else
+          v=$(sed -nE 's/^toolchain go([0-9.]+)$/\1/p' go.mod)
+        fi
+        test -n "$v" || { echo "::error::no Go version found for $LEG"; exit 1; }
         echo "version=$v" >> "$GITHUB_OUTPUT"
 
     - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
       with:
-        go-version: ${{ matrix.toolchain == 'stable' && 'stable' || steps.builder.outputs.version }}
+        go-version: ${{ matrix.toolchain == 'stable' && 'stable' || steps.version.outputs.version }}
         check-latest: ${{ matrix.toolchain == 'stable' }}
 
     - name: Run govulncheck

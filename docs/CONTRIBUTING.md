@@ -29,7 +29,11 @@ from source use (#243). With the default `GOTOOLCHAIN=auto`, an older local Go
 downloads that release, so `go install` and source builds of the action never
 ship the original 1.26.0 standard library, which has since had security fixes.
 Raise it to the newest 1.26.x when a Go patch release comes out; it never
-changes the `go 1.26.0` language floor.
+changes the `go 1.26.0` language floor. Do the same for the Dockerfile's
+`golang:<version>-alpine` builder and its digest. The weekly Vulncheck
+workflow warns when a newer patch is out for either and runs `govulncheck`
+under both, and a release stops before publishing anything when the builder's
+Go is older than the Go the release binaries are built with.
 
 ### Codespaces / Dev Containers
 
@@ -176,7 +180,7 @@ On Windows, Go 1.26.0 reports false data races (between
 `context.WithTimeout` and the net package's DNS lookup goroutine) and can
 crash with `Exception 0xc0000005` in `scan.Run`; neither is a bug in
 subenum, and Linux, where CI runs `-race`, is not affected. You need no
-workaround: `go.mod` names `toolchain go1.26.11`, so a local Go older than
+workaround: `go.mod` names `toolchain go1.26.12`, so a local Go older than
 that switches to the patched toolchain by itself. The problem only comes
 back if you force Go 1.26.0 with `GOTOOLCHAIN=local`.
 
