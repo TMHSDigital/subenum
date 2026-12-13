@@ -182,6 +182,37 @@ func TestNamesNotAnArray(t *testing.T) {
 	}
 }
 
+// TestNamesNotAnArrayNamesKind: an answer that is not a JSON array is
+// reported by the kind of value it holds, not by its text, which can be
+// long or span lines.
+func TestNamesNotAnArrayNamesKind(t *testing.T) {
+	long := strings.Repeat("A", 1<<20)
+	for body, kind := range map[string]string{
+		`"first line\nsecond line ` + long + `"`: "got a string",
+		`{"name_value": "a.example.com"}`:        "got an object",
+		`42`:                                     "got a number",
+		`true`:                                   "got a boolean",
+		`null`:                                   "got null",
+	} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			_, _ = w.Write([]byte(body))
+		}))
+		_, err := names(context.Background(), srv, 0)
+		srv.Close()
+		if err == nil {
+			t.Errorf("%.20s: no error", body)
+			continue
+		}
+		msg := err.Error()
+		if !strings.Contains(msg, "want a JSON array, "+kind) {
+			t.Errorf("%.20s: error %.200q, want %q", body, msg, kind)
+		}
+		if strings.Contains(msg, "\n") || strings.Contains(msg, "line") || len(msg) > 200 {
+			t.Errorf("%.20s: error repeats the answer (%d bytes): %.200q", body, len(msg), msg)
+		}
+	}
+}
+
 func TestNamesTimeout(t *testing.T) {
 	release := make(chan struct{})
 	srv := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {

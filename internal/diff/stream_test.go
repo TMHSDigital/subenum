@@ -56,6 +56,11 @@ func TestReadRefusesTrailingJSON(t *testing.T) {
 			t.Errorf("Parse(%q) succeeded", data)
 		}
 	}
+	// The error does not repeat what follows the array.
+	_, err := Parse([]byte(`[{"subdomain":"a.example.com"}] "first line\nsecond line"`))
+	if err == nil || strings.Contains(err.Error(), "line") {
+		t.Errorf("Parse with a trailing string: error %v, want one that does not repeat it", err)
+	}
 }
 
 // TestReadLongLine: a text or JSONL line is read whole however long it is.

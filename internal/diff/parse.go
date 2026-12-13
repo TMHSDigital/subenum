@@ -6,7 +6,6 @@ import (
 	"encoding/csv"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"math"
 	"os"
@@ -190,9 +189,10 @@ func Read(r io.Reader, o ParseOptions) (Baseline, error) {
 		}
 		// As json.Unmarshal of the whole file would, refuse anything after
 		// the array.
-		if tok, err := dec.Token(); !errors.Is(err, io.EOF) {
+		if _, err := dec.Token(); !errors.Is(err, io.EOF) {
 			if err == nil {
-				err = fmt.Errorf("invalid JSON after the results array: %v", tok)
+				// Not the value itself, which can be long or span lines.
+				err = errors.New("invalid JSON after the results array")
 			}
 			return Baseline{}, err
 		}

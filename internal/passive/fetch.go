@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 )
 
@@ -37,9 +38,9 @@ func Gather(n int, ask func(i int) ([]string, error)) []Lookup {
 			var tr *Truncated
 			switch {
 			case errors.As(err, &tr):
-				res[i].Truncated = err.Error()
+				res[i].Truncated = oneLine(err.Error())
 			case err != nil:
-				res[i].Err = err.Error()
+				res[i].Err = oneLine(err.Error())
 				return
 			}
 			res[i].Names, res[i].Fetched = names, true
@@ -48,6 +49,13 @@ func Gather(n int, ask func(i int) ([]string, error)) []Lookup {
 	wg.Wait()
 	return res
 }
+
+// lineBreaks writes the line breaks a message can carry as escapes.
+var lineBreaks = strings.NewReplacer("\r", `\r`, "\n", `\n`, " ", ` `, " ", ` `)
+
+// oneLine keeps a source's message on one line: it can quote what a server
+// sent, which is printed inside a single warning or log line.
+func oneLine(s string) string { return lineBreaks.Replace(s) }
 
 // FetchAll asks the built-in sources called names for domain's names at
 // once, in the order of names.

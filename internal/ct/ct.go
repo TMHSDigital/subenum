@@ -111,7 +111,9 @@ func decodeEntries(dec *json.Decoder, set *wordlist.Under) error {
 		return err
 	}
 	if d, ok := tok.(json.Delim); !ok || d != '[' {
-		return fmt.Errorf("want a JSON array, got %v", tok)
+		// Only the kind of value: the text is the server's and can be long
+		// or span lines.
+		return fmt.Errorf("want a JSON array, got %s", tokenKind(tok))
 	}
 	for dec.More() {
 		var e entry
@@ -125,4 +127,24 @@ func decodeEntries(dec *json.Decoder, set *wordlist.Under) error {
 	}
 	_, err = dec.Token() // the closing ']'
 	return err
+}
+
+// tokenKind names the kind of a JSON token, such as "a string".
+func tokenKind(tok json.Token) string {
+	switch v := tok.(type) {
+	case json.Delim:
+		if v == '{' {
+			return "an object"
+		}
+		return fmt.Sprintf("%q", string(v))
+	case string:
+		return "a string"
+	case float64, json.Number:
+		return "a number"
+	case bool:
+		return "a boolean"
+	case nil:
+		return "null"
+	}
+	return "another value"
 }

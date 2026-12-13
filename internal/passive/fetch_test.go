@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -36,6 +37,25 @@ func TestGather(t *testing.T) {
 	}
 	if got := Gather(0, nil); len(got) != 0 {
 		t.Errorf("Gather(0) = %v, want none", got)
+	}
+}
+
+// TestGatherKeepsMessagesOnOneLine: a source's error or truncation reason
+// can quote a server's text, and is printed inside one warning line, so its
+// line breaks are written as escapes.
+func TestGatherKeepsMessagesOnOneLine(t *testing.T) {
+	tr := &Truncated{Source: "ct", Why: "cut\r\noff"}
+	got := Gather(2, func(i int) ([]string, error) {
+		if i == 0 {
+			return nil, errors.New("first\nsecond third fourth")
+		}
+		return []string{"a"}, tr
+	})
+	if want := `first\nsecond third fourth`; got[0].Err != want {
+		t.Errorf("Err = %q, want %q", got[0].Err, want)
+	}
+	if strings.ContainsAny(got[1].Truncated, "\r\n") || !strings.Contains(got[1].Truncated, `cut\r\noff`) {
+		t.Errorf("Truncated = %q, want the reason on one line", got[1].Truncated)
 	}
 }
 
