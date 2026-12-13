@@ -99,7 +99,7 @@ func ptrPass(ctx context.Context, out chan<- Event, opts scan.Options, main scan
 	cfg := passes.Flat(opts.Config, names, left, before.wildcard)
 	in := make(chan scan.Event, 64)
 	go scan.Run(ctx, cfg, in)
-	pass := relay(ctx, out, in, nil, func(scan.Event) []string { return candidates.FromPTR })
+	pass := relay(ctx, out, in, nil, func(scan.Event) []string { return candidates.FromPTR }, nil)
 	main.Failed = main.Failed || pass.Failed
 	if pass.Stopped {
 		// It ended before its candidates: the scan's counts stand.

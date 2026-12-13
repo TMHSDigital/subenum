@@ -2,7 +2,6 @@ package cli
 
 import (
 	"context"
-	"strings"
 
 	"github.com/TMHSDigital/subenum/internal/checkpoint"
 	"github.com/TMHSDigital/subenum/internal/dns"
@@ -52,20 +51,7 @@ func mainPassNames(results []output.Result) []string {
 // scan to queue again (#432). The scan keeps the ones under its target and
 // in scope.
 func recordTargets(results []output.Result) []string {
-	found := make(map[string]bool, len(results))
-	for _, r := range results {
-		found[strings.ToLower(r.Subdomain)] = true
-	}
-	var out []string
-	for _, r := range results {
-		for _, rec := range r.Records {
-			if name, ok := dns.RecordTarget(rec); ok && !found[name] {
-				found[name] = true // once
-				out = append(out, name)
-			}
-		}
-	}
-	return out
+	return checkpoint.RecordTargets(results)
 }
 
 // finishedPermutation is the -permute pass of a target finished before the

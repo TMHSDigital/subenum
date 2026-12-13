@@ -31,8 +31,10 @@ import (
 
 	"github.com/TMHSDigital/subenum/data"
 	"github.com/TMHSDigital/subenum/internal/candidates"
+	"github.com/TMHSDigital/subenum/internal/checkpoint"
 	"github.com/TMHSDigital/subenum/internal/dns"
 	"github.com/TMHSDigital/subenum/internal/libhook"
+	"github.com/TMHSDigital/subenum/internal/output"
 	"github.com/TMHSDigital/subenum/internal/passes"
 	"github.com/TMHSDigital/subenum/internal/permute"
 	"github.com/TMHSDigital/subenum/internal/ptrpass"
@@ -185,6 +187,16 @@ type Config struct {
 	// with NoticeSource and the scan goes on without it. Ignored when
 	// Simulate is set.
 	Sources []Source
+
+	// ResumeFrom continues a stopped scan from the Stats.Checkpoint it set
+	// (#609): its results are sent again first, then the candidates it did
+	// not get to are tested, and the final Stats count both parts as one
+	// scan. The other settings must be the ones it ran with, or the scan is
+	// refused with ErrCheckpointMismatch; those that only pace a scan may
+	// differ. Sources are not asked again: the names they gave the stopped
+	// scan are reused, so the candidates are the same. It cannot be used
+	// with NSEC3Collect, whose chain is not saved.
+	ResumeFrom Checkpoint
 
 	// TakeoverProviders adds takeover-prone services to the built-in list
 	// that Result.Takeover's "provider:<name>" hints come from. An entry for
@@ -343,6 +355,12 @@ type Stats struct {
 	// failed source makes Verdict at least degraded, and unreliable when
 	// no candidate was left to test (#563).
 	SourcesFailed []string
+
+	// Checkpoint is set when MaxDuration, a reliability abort or a cancelled
+	// context stopped the scan before its candidates ran out (#609): pass it
+	// as Config.ResumeFrom to test the rest. Nil when the scan's main pass
+	// finished, or it ordered its candidates with NSEC3Collect.
+	Checkpoint Checkpoint
 
 	// Work left untested that the scan only announced as an Event notice
 	// (#568); each makes Verdict at least degraded. BranchesSkipped counts
@@ -616,6 +634,29 @@ func run(ctx context.Context, cfg Config, h libhook.Hooks) (<-chan Event, error)
 	if h.Tweak != nil {
 		h.Tweak(&internal)
 	}
+	// A stopped scan can be continued (#609): its Checkpoint holds the
+	// sources' names, so an NSEC3 chain, which orders the candidates and is
+	// not saved, and the MCP server's hooks rule it out.
+	labels := sourceLabels(cfg.Sources)
+	settings := settingsDigest(cfg, internal, labels)
+	entriesDigest := checkpoint.EntryDigest(internal.Entries)
+	canSave := h.Permute == nil && h.NSEC3 == nil && !slices.ContainsFunc(cfg.Sources, func(s Source) bool { _, ok := s.(collectSource); return ok })
+	var saved *savedScan
+	if len(cfg.ResumeFrom) > 0 {
+		if !canSave {
+			return nil, errors.New("subenum: ResumeFrom cannot be used with NSEC3Collect, whose chain is not saved")
+		}
+		if saved, err = loadCheckpoint(cfg.ResumeFrom, settings); err != nil {
+			return nil, err
+		}
+		if internal.Simulate {
+			// The rest is simulated with the stopped scan's seed.
+			if cfg.Seed != 0 && cfg.Seed != saved.Seed {
+				return nil, ErrCheckpointMismatch
+			}
+			internal.Seed = saved.Seed
+		}
+	}
 	out := make(chan Event, 64)
 	go func() {
 		defer close(out)
@@ -624,8 +665,9 @@ func run(ctx context.Context, cfg Config, h libhook.Hooks) (<-chan Event, error)
 		// query, so its sources are not asked either (#372).
 		inScope := !scan.TargetOutOfScope(cfg.Exclude, internal.Domain)
 		sources := len(cfg.Sources) > 0 && !cfg.Simulate
-		var sourcesFailed []string // Stats.SourcesFailed (#563)
-		var chain *dns.NSEC3Chain  // what orders the candidates (#608)
+		var sourcesFailed []string          // Stats.SourcesFailed (#563)
+		sourceGave := map[string][]string{} // each source's names, for a Checkpoint (#609)
+		var chain *dns.NSEC3Chain           // what orders the candidates (#608)
 		if h.NSEC3 != nil {
 			chain = h.NSEC3.Chain
 		}
@@ -635,7 +677,17 @@ func run(ctx context.Context, cfg Config, h libhook.Hooks) (<-chan Event, error)
 			plan := candidates.Plan{ServiceNames: cfg.ServiceNames}
 			if sources {
 				var collected *dns.NSEC3Chain
-				plan.Sources, sourcesFailed, collected = sourceNames(ctx, out, cfg.Sources, internal.Domain, scan.Excluder(cfg.Exclude))
+				srcs := cfg.Sources
+				if saved != nil {
+					srcs = resumeSources(srcs, saved.Target.Sources)
+				}
+				plan.Sources, sourcesFailed, collected = sourceNames(ctx, out, srcs, internal.Domain, scan.Excluder(cfg.Exclude))
+				if saved != nil {
+					sourcesFailed = saved.Failed
+				}
+				for _, p := range plan.Sources {
+					sourceGave[p.Source] = p.Names
+				}
 				if chain == nil {
 					chain = collected
 				}
@@ -664,16 +716,56 @@ func run(ctx context.Context, cfg Config, h libhook.Hooks) (<-chan Event, error)
 		if ptr || permute {
 			found = &foundLog{}
 		}
-		in := make(chan scan.Event, 64)
-		go scan.Run(ctx, internal.Config, in)
-		// scan.Run always ends with exactly one EventDone (#99), so the
-		// channel ends with exactly one KindDone too.
-		done := relay(ctx, out, in, found, func(ev scan.Event) []string {
-			if ev.Followed {
-				return candidates.FromRecords // FollowRecords (#432)
+		var kept []output.Result  // the main pass's results, for a Checkpoint
+		var pass *checkpoint.Pass // the stopped scan's part, when resuming
+		restored := map[string]bool{}
+		if saved != nil {
+			pass = restore(ctx, out, &internal, &saved.Target, found, restored)
+			kept = slices.Clone(saved.Target.Results)
+		}
+		var refound checkpoint.Refound
+		keep := func(ev scan.Event, srcs []string) bool {
+			if restored[ev.Result.Subdomain] {
+				// Found again past the resume point: counted once (#156).
+				refound.Add(ev.Result)
+				return false
 			}
-			return cands.SourcesOf(ev.Result.Subdomain)
-		})
+			if canSave {
+				kept = append(kept, output.Result{Result: ev.Result, Sources: slices.Clone(srcs)})
+			}
+			return true
+		}
+		var done scan.Event
+		if left, ok := passes.Remaining(internal.MaxQueries, passProcessed(pass)); pass != nil && !ok {
+			// The stopped scan spent MaxQueries: nothing is left to test.
+			done = pass.Event()
+		} else {
+			if pass != nil && internal.MaxQueries > 0 {
+				internal.MaxQueries = left
+			}
+			in := make(chan scan.Event, 64)
+			go scan.Run(ctx, internal.Config, in)
+			// scan.Run always ends with exactly one EventDone (#99), so the
+			// channel ends with exactly one KindDone too.
+			done = relay(ctx, out, in, found, func(ev scan.Event) []string {
+				if ev.Followed {
+					return candidates.FromRecords // FollowRecords (#432)
+				}
+				return cands.SourcesOf(ev.Result.Subdomain)
+			}, keep)
+			if pass != nil {
+				done = pass.Merge(checkpoint.WithoutRefound(done, refound))
+			}
+		}
+		// A scan stopped before its candidates ran out can go on (#609).
+		var cp Checkpoint
+		switch {
+		case !canSave:
+		case done.Stopped && saved != nil && ctx.Err() != nil:
+			cp = cfg.ResumeFrom // stopped again before testing a name: as it was
+		case !done.Stopped && (done.Stats.Expired || done.Stats.Aborted || ctx.Err() != nil):
+			cp = newCheckpoint(settings, internal.Seed, sourcesFailed, internal.Domain, entriesDigest, kept, sourceGave, done)
+		}
 		last := translate(done)
 		// What the passes before PTR tested, out of MaxQueries, their
 		// wildcard check and fingerprints.
@@ -697,6 +789,7 @@ func run(ctx context.Context, cfg Config, h libhook.Hooks) (<-chan Event, error)
 			last.Stats.PTRExpired = pass.expired
 		}
 		last.Stats.SourcesFailed = sourcesFailed
+		last.Stats.Checkpoint = cp
 		forward(ctx, out, last)
 	}()
 	return out, nil
@@ -705,7 +798,7 @@ func run(ctx context.Context, cfg Config, h libhook.Hooks) (<-chan Event, error)
 // relay forwards a scan's events to the caller, each result with the
 // sources of names it, and returns the EventDone that ended it instead of
 // forwarding it. found, when non-nil, keeps what the results resolved to.
-func relay(ctx context.Context, out chan<- Event, in <-chan scan.Event, found *foundLog, sources func(scan.Event) []string) (done scan.Event) {
+func relay(ctx context.Context, out chan<- Event, in <-chan scan.Event, found *foundLog, sources func(scan.Event) []string, keep func(scan.Event, []string) bool) (done scan.Event) {
 	for ev := range in {
 		if ev.Kind == scan.EventDone {
 			done = ev
@@ -713,10 +806,14 @@ func relay(ctx context.Context, out chan<- Event, in <-chan scan.Event, found *f
 		}
 		e := translate(ev)
 		if e.Kind == KindResult {
+			srcs := sources(ev)
+			if keep != nil && !keep(ev, srcs) {
+				continue
+			}
 			// A copy: the sets are shared by every result that has the same
 			// sources, in every scan of the process, and a caller is free
 			// to edit what it is handed (#541).
-			e.Result.Sources = slices.Clone(sources(ev))
+			e.Result.Sources = slices.Clone(srcs)
 			if found != nil {
 				found.names = append(found.names, ev.Result.Subdomain)
 				found.records = append(found.records, ev.Result.Records)

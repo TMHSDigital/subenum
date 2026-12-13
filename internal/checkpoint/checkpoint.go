@@ -8,6 +8,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"slices"
+	"strings"
 
 	"github.com/TMHSDigital/subenum/internal/dns"
 	"github.com/TMHSDigital/subenum/internal/output"
@@ -255,4 +256,24 @@ func EntryDigest(entries []string) string {
 		_, _ = h.Write([]byte{'\n'})
 	}
 	return hex.EncodeToString(h.Sum(nil))
+}
+
+// RecordTargets are the names the results' records point at (a CNAME
+// target, an MX host) that are not results themselves, once each: what a
+// resumed -follow-records pass queues again for the names restored (#432).
+func RecordTargets(results []output.Result) []string {
+	found := make(map[string]bool, len(results))
+	for _, r := range results {
+		found[strings.ToLower(r.Subdomain)] = true
+	}
+	var out []string
+	for _, r := range results {
+		for _, rec := range r.Records {
+			if name, ok := dns.RecordTarget(rec); ok && !found[name] {
+				found[name] = true // once
+				out = append(out, name)
+			}
+		}
+	}
+	return out
 }
