@@ -344,12 +344,8 @@ func collectRefusal(denial dns.Denial, params *dns.NSEC3Params) string {
 		return "no name server answered the DNSSEC probe"
 	case params == nil:
 		return "the probe's NSEC3 record could not be read"
-	case params.Algorithm != 1:
-		return fmt.Sprintf("the zone hashes with algorithm %d, not SHA-1", params.Algorithm)
-	case params.Iterations > dns.MaxNSEC3Iterations:
-		return fmt.Sprintf("the zone asks for %d extra hash iterations, more than %d", params.Iterations, dns.MaxNSEC3Iterations)
 	}
-	return ""
+	return dns.NSEC3Refusal(*params)
 }
 
 // collectReport records the NSEC3 collection's outcome in r and reports it:

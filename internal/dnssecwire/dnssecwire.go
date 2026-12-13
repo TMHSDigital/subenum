@@ -181,6 +181,20 @@ func Hash(name string, p NSEC3Params) [sha1.Size]byte {
 	return h
 }
 
+// HashBlocks is the number of SHA-1 blocks Hash runs to hash name with p:
+// one pass over the wire-format name and the salt, then one per iteration
+// over the previous hash and the salt. It is what a hash costs, so a long
+// salt makes every iteration dearer.
+func HashBlocks(name string, p NSEC3Params) int {
+	// SHA-1 pads a message with at least 9 bytes to a whole 64-byte block.
+	blocks := func(n int) int { return (n + 9 + 63) / 64 }
+	wire := len(strings.TrimSuffix(name, ".")) + 2 // the length bytes and the root
+	if name == "" || name == "." {
+		wire = 1
+	}
+	return blocks(wire+len(p.Salt)) + int(p.Iterations)*blocks(HashSize+len(p.Salt))
+}
+
 // HashSize is the length of an NSEC3 hash: SHA-1's, the only algorithm
 // defined.
 const HashSize = sha1.Size

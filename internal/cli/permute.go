@@ -70,12 +70,12 @@ func recordTargets(results []output.Result) []string {
 // finishedPermutation is the -permute pass of a target finished before the
 // interrupt, rebuilt from the state without scanning: the same seeds and
 // candidates runPermutationPass would count, and the saved pass (#315).
-func finishedPermutation(p permuteInput) *permutationResult {
+func finishedPermutation(ctx context.Context, p permuteInput) *permutationResult {
 	rel, perms, _, _ := passes.Permutations(p.target, p.found, p.seeds, p.words, p.entries, p.extra)
 	if len(rel) == 0 {
 		return nil
 	}
-	perms, _ = nsec3Narrow(p.target, perms, p.nsec3)
+	perms, _ = nsec3Narrow(ctx, p.target, perms, p.nsec3)
 	res := &permutationResult{seeds: len(rel), candidates: len(perms), found: p.restoredHits}
 	if p.prev != nil {
 		res.pass = targetResult{done: true, final: p.prev.event()}
@@ -100,7 +100,7 @@ func runPermutationPass(ctx context.Context, s *session, p permuteInput) *permut
 	// A complete NSEC3 chain without opt-out lists every name the zone
 	// holds: only the variants it holds can exist (#477).
 	all := len(perms)
-	perms, narrowed := nsec3Narrow(target, perms, p.nsec3)
+	perms, narrowed := nsec3Narrow(ctx, target, perms, p.nsec3)
 	if narrowed {
 		out.Info("Permutation pass for %s: the NSEC3 chain is complete; testing only the %d of %d candidates it holds", target, len(perms), all)
 	}

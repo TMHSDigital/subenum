@@ -68,3 +68,93 @@ func TestNames(t *testing.T) {
 		t.Errorf("canonical order %v, want %v", names, want)
 	}
 }
+
+// TestParseNSEC3 checks that an NSEC3 record's data is read only when its
+// next hash is exactly HashSize bytes and all there.
+func TestParseNSEC3(t *testing.T) {
+	p := NSEC3Params{Algorithm: 1, Iterations: 3, Salt: []byte{0xaa}}
+	var next [HashSize]byte
+	next[0] = 9
+	data := func(length byte, hash []byte) []byte {
+		return append(append(p.Append(nil), length), hash...)
+	}
+	got, gotNext, ok := ParseNSEC3(data(HashSize, next[:]))
+	if !ok || !EqualParams(got, p) || gotNext != next {
+		t.Fatalf("ParseNSEC3 of a good record = %+v, %x, %v", got, gotNext, ok)
+	}
+	for name, d := range map[string][]byte{
+		"length 19":          data(HashSize-1, next[:HashSize-1]),
+		"length 21":          data(HashSize+1, append(next[:], 0)),
+		"hash cut short":     data(HashSize, next[:HashSize-1]),
+		"no hash length":     p.Append(nil),
+		"salt past the end":  {1, 0, 0, 0, 8, 0xaa},
+		"shorter than flags": {1, 0},
+	} {
+		if _, _, ok := ParseNSEC3(d); ok {
+			t.Errorf("%s: read", name)
+		}
+	}
+}
+
+// TestOwnerHash checks reading the hash an NSEC3 owner name spells.
+func TestOwnerHash(t *testing.T) {
+	var h [HashSize]byte
+	h[0], h[HashSize-1] = 0xab, 0xcd
+	label := base32.HexEncoding.WithPadding(base32.NoPadding).EncodeToString(h[:])
+	for owner, want := range map[string]bool{
+		label + ".example.test":                  true,
+		strings.ToLower(label) + ".example.test": true,
+		label[:31] + ".example.test":             false, // 19 bytes and a bit
+		label[:31] + "z.example.test":            false, // z is not base32hex
+		"":                                       false,
+	} {
+		got, ok := OwnerHash(owner)
+		if ok != want || ok && got != h {
+			t.Errorf("OwnerHash(%q) = %x, %v; want %v", owner, got, ok, want)
+		}
+	}
+}
+
+// TestEqualParams: two parameters hash alike when algorithm, iterations
+// and salt agree, whatever their opt-out flags.
+func TestEqualParams(t *testing.T) {
+	p := NSEC3Params{Algorithm: 1, Iterations: 5, Salt: []byte{1, 2}}
+	q := p
+	q.OptOut = true
+	if !EqualParams(p, q) {
+		t.Error("opt-out made the parameters differ")
+	}
+	for _, o := range []NSEC3Params{
+		{Algorithm: 2, Iterations: 5, Salt: []byte{1, 2}},
+		{Algorithm: 1, Iterations: 6, Salt: []byte{1, 2}},
+		{Algorithm: 1, Iterations: 5, Salt: []byte{1, 3}},
+		{Algorithm: 1, Iterations: 5},
+	} {
+		if EqualParams(p, o) {
+			t.Errorf("%+v equals %+v", o, p)
+		}
+	}
+}
+
+// TestHashBlocks checks the SHA-1 blocks a hash costs: one block holds up
+// to 55 bytes of message, and every iteration hashes the last hash and the
+// salt again.
+func TestHashBlocks(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		p    NSEC3Params
+		want int
+	}{
+		{"example", Recommended, 1}, // 9 bytes
+		{"example.", NSEC3Params{Iterations: 12, Salt: make([]byte, 4)}, 13}, // 13 + 12 x 24 bytes
+		{strings.Repeat("a", 60) + ".example", Recommended, 2},               // 70 bytes
+		{"example", NSEC3Params{Iterations: 100, Salt: make([]byte, 32)}, 101},
+		{"example", NSEC3Params{Iterations: 100, Salt: make([]byte, 36)}, 201}, // 56-byte iterations
+		{"example", NSEC3Params{Iterations: 100, Salt: make([]byte, 255)}, 505},
+		{".", Recommended, 1},
+	} {
+		if got := HashBlocks(tc.name, tc.p); got != tc.want {
+			t.Errorf("HashBlocks(%q, %d iterations, %d-byte salt) = %d, want %d", tc.name, tc.p.Iterations, len(tc.p.Salt), got, tc.want)
+		}
+	}
+}

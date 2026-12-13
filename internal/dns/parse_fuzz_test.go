@@ -5,6 +5,8 @@ import (
 	"testing"
 
 	"golang.org/x/net/dns/dnsmessage"
+
+	"github.com/TMHSDigital/subenum/internal/dnssecwire"
 )
 
 // nameLimitsOK reports whether name keeps the DNS name limits a parser must
@@ -151,6 +153,38 @@ func FuzzReadDelegation(f *testing.F) {
 		for _, h := range hosts {
 			if !hostNameOK(h) {
 				t.Errorf("accepted name server host %q", h)
+			}
+		}
+	})
+}
+
+// FuzzReadNSEC3Records: no reply to an NSEC3 collection query makes the
+// record reader panic; it returns at most maxNSEC3PerAnswer records, and
+// each record's parameters write back to data they are read from again.
+func FuzzReadNSEC3Records(f *testing.F) {
+	const id, zone = 7, "example.test"
+	rec := func(i byte, p dnssecwire.NSEC3Params) wireNSEC3 {
+		return wireNSEC3{owner: hashOf(i, 0), next: hashOf(i, 1), params: p}
+	}
+	salted := dnssecwire.NSEC3Params{Algorithm: 1, OptOut: true, Iterations: 12, Salt: []byte{0xaa, 0xbb}}
+	f.Add(nsec3Answer(f, id, dnsmessage.RCodeNameError, zone, []wireNSEC3{rec(1, dnssecwire.Recommended)}))
+	f.Add(nsec3Answer(f, id, dnsmessage.RCodeNameError, zone, []wireNSEC3{rec(1, salted), rec(2, salted), rec(3, salted), rec(4, salted)}))
+	f.Add(nsec3Answer(f, id, dnsmessage.RCodeSuccess, "sub."+zone, []wireNSEC3{rec(1, dnssecwire.Recommended)}))
+	f.Add([]byte{0, id, 0x81, 0x83, 0, 0, 0, 0, 0, 1, 0, 0})
+	f.Fuzz(func(t *testing.T, msg []byte) {
+		recs, err := readNSEC3Records(msg, id, zone)
+		if err != nil {
+			return
+		}
+		if len(recs) > maxNSEC3PerAnswer {
+			t.Errorf("%d records, more than the bound of %d", len(recs), maxNSEC3PerAnswer)
+		}
+		for _, r := range recs {
+			data := append(r.params.Append(nil), dnssecwire.HashSize)
+			data = append(data, r.next[:]...)
+			p, next, ok := dnssecwire.ParseNSEC3(data)
+			if !ok || !dnssecwire.EqualParams(p, r.params) || p.OptOut != r.params.OptOut || next != r.next {
+				t.Errorf("record %+v does not read back: %+v, %x, %v", r, p, next, ok)
 			}
 		}
 	})

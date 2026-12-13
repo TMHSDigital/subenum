@@ -809,7 +809,7 @@ func (s *session) scanOneTarget(ctx context.Context, i int, target string, la *l
 	restoredHits := 0 // permutation results restored from the state
 	if p.saved != nil {
 		var finished bool
-		if mainSaved, restoredHits, finished = s.restoredTarget(i, &p); finished {
+		if mainSaved, restoredHits, finished = s.restoredTarget(ctx, i, &p); finished {
 			return true
 		}
 	}
@@ -994,9 +994,13 @@ func (s *session) prepareTarget(ctx context.Context, i int, target string, la *l
 	if s.f.nsec3Collect && p.inScope && p.axfr.chain != nil {
 		entries, extra := cands.Lists()
 		var matched []string
-		first, matched = nsec3Matches(target, entries, extra, p.axfr.chain, scan.Excluder(s.in.excludes))
+		var checked int
+		first, matched, checked = nsec3Matches(ctx, target, entries, extra, p.axfr.chain, scan.Excluder(s.in.excludes))
 		cands.AddUnseeded(candidates.NSEC3, matched)
 		p.axfr.matched = len(first)
+		if all := len(entries) + len(extra); checked < all && ctx.Err() == nil {
+			out.Info("NSEC3 collection: hashing the candidates with the zone's parameters reached its limit; only the first %d of %d were matched", checked, all)
+		}
 		out.Info("NSEC3 collection: %d of the candidates under %s are in the chain; testing them first", len(first), target)
 	}
 	// The source names stay apart from the wordlist's entries, which every
@@ -1016,7 +1020,7 @@ func (s *session) prepareTarget(ctx context.Context, i int, target string, la *l
 // (p.saved): its results are re-emitted, and the main pass in p is set to
 // go on where the run stopped. finished reports that the saved run had
 // finished the target, which is then recorded with no pass left to run.
-func (s *session) restoredTarget(i int, p *targetPlan) (mainSaved *resumePass, restoredHits int, finished bool) {
+func (s *session) restoredTarget(ctx context.Context, i int, p *targetPlan) (mainSaved *resumePass, restoredHits int, finished bool) {
 	out, saved, target := s.out, p.saved, s.cur.target
 	mainSaved, restoredHits = s.restoreTarget(saved)
 	if saved.Done {
@@ -1024,7 +1028,7 @@ func (s *session) restoredTarget(i int, p *targetPlan) (mainSaved *resumePass, r
 		// The report keeps what the finished run found (#315).
 		res := targetResult{done: true, final: mainSaved.event(), sources: p.sources, axfr: p.axfr, foundBy: s.cur.foundBy, permuteOnly: s.f.permuteOnly}
 		if s.f.permute {
-			res.permutation = finishedPermutation(permuteInput{target: target, entries: p.entries, extra: p.extra, nsec3: p.axfr.chain, found: s.cur.log.mainPassNames(),
+			res.permutation = finishedPermutation(ctx, permuteInput{target: target, entries: p.entries, extra: p.extra, nsec3: p.axfr.chain, found: s.cur.log.mainPassNames(),
 				seeds: p.seeds, words: s.permWords, prev: saved.Permute, restoredHits: restoredHits})
 		}
 		s.results[i] = res
