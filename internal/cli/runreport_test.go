@@ -163,6 +163,34 @@ func TestReportProblems(t *testing.T) {
 	}
 }
 
+// TestReportZoneExposure covers #590: a zone transfer that was allowed and
+// an NSEC-walkable zone are listed from the stats file, with or without
+// -results, and a target without either is left out.
+func TestReportZoneExposure(t *testing.T) {
+	s := output.Summary{Verdict: "complete", Targets: []output.TargetSummary{
+		{Domain: "a.example.com", Verdict: "complete", AXFRAllowed: []string{"ns1.a.example.com", "ns2.a.example.com"}, ZoneDenial: "nsec3"},
+		{Domain: "b.example.com", Verdict: "complete", ZoneDenial: "nsec"},
+		{Domain: "c.example.com", Verdict: "complete", ZoneDenial: "none"},
+	}}
+	md := markdownReport(s, nil, nil, false, 50)
+	for _, want := range []string{
+		"**Zone exposure:**",
+		"- `a.example.com`: zone transfer allowed by `ns1.a.example.com`, `ns2.a.example.com`",
+		"- `b.example.com`: NSEC zone, every name can be listed by walking it",
+	} {
+		if !strings.Contains(md, want) {
+			t.Errorf("report lacks %q:\n%s", want, md)
+		}
+	}
+	if strings.Contains(md, "c.example.com`:") {
+		t.Errorf("report lists a target with no exposure:\n%s", md)
+	}
+	s.Targets = s.Targets[2:]
+	if md := markdownReport(s, nil, nil, false, 50); strings.Contains(md, "Zone exposure") {
+		t.Errorf("report has a zone exposure section with none:\n%s", md)
+	}
+}
+
 // TestReportTextIsNotMarkup checks that a stats file's verdict, reason
 // and target cells are written as text: links, images, HTML and line
 // breaks in them are escaped, not rendered.

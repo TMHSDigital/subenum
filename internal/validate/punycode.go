@@ -20,22 +20,6 @@ var idnaProfile = idna.New(idna.MapForLookup(), idna.Transitional(false), idna.B
 // (#588).
 func ToASCII(name string) (string, error) { return toASCII(name) }
 
-// ToUnicode returns name with each xn-- label decoded to its Unicode form,
-// the way users read it (#610). A label that does not decode to a valid
-// internationalized label is left as it is.
-func ToUnicode(name string) string {
-	labels := strings.Split(name, ".")
-	for i, label := range labels {
-		if len(label) < 4 || !strings.EqualFold(label[:4], "xn--") {
-			continue
-		}
-		if dec, err := idnaProfile.ToUnicode(strings.ToLower(label)); err == nil {
-			labels[i] = dec
-		}
-	}
-	return strings.Join(labels, ".")
-}
-
 // toASCII converts a domain to its ASCII (A-label) form. Every label with
 // non-ASCII characters goes through UTS #46 mapping and then Punycode: an NFD
 // spelling (e + U+0301) gives the same xn-- label as the NFC one, and
@@ -58,6 +42,20 @@ func toASCII(domain string) (string, error) {
 		labels[i] = enc
 	}
 	return strings.Join(labels, "."), nil
+}
+
+// ToUnicode returns name with each xn-- label in its Unicode form, for
+// showing and matching an internationalized name as people read it (#610),
+// and "" when name has no such label or one is not valid punycode.
+func ToUnicode(name string) string {
+	if !strings.Contains(name, "xn--") {
+		return ""
+	}
+	u, err := idna.Display.ToUnicode(name)
+	if err != nil || u == name {
+		return ""
+	}
+	return u
 }
 
 func isASCII(s string) bool {

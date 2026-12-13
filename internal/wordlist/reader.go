@@ -10,7 +10,6 @@ import (
 	"math"
 	"os"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/TMHSDigital/subenum/internal/lineio"
 	"github.com/TMHSDigital/subenum/internal/validate"
@@ -33,6 +32,17 @@ func validLabel(label string) bool {
 	for i := 0; i < len(label); i++ {
 		c := label[i]
 		if (c < 'a' || c > 'z') && (c < '0' || c > '9') && c != '_' && c != '-' {
+			return false
+		}
+	}
+	return true
+}
+
+// isASCII reports whether s has only ASCII bytes: the common case, which
+// skips the IDNA conversion (#182, #610).
+func isASCII(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if s[i] >= 0x80 {
 			return false
 		}
 	}
@@ -69,25 +79,24 @@ func SanitizeLine(s string) string {
 // returns ok=false for lines that must not become queries: blank lines, #
 // comments, and entries that are not valid DNS labels (whitespace, wildcards,
 // empty or over-long labels). Multi-label prefixes such as "dev.api" are kept.
-// Entries are lowercased so case variants deduplicate. An entry in Unicode,
-// such as "café", is converted to punycode as a target is (#610); only one
-// IDNA refuses is invalid.
+// Entries are lowercased so case variants deduplicate. An entry in Unicode
+// (café, bücher.example.de) becomes its punycode form (xn--caf-dma), as a
+// target or -dL line does; one that is not a valid internationalized name
+// is invalid (#610).
 func Normalize(line string) (entry string, ok bool) {
-	entry = SanitizeLine(line)
-	if !isASCII(entry) && !strings.HasPrefix(entry, "#") {
-		// IDNA maps the original case, so this comes before ToLower,
-		// which would turn İ into ASCII i (#588).
-		ascii, err := validate.ToASCII(entry)
-		if err != nil {
-			return "", false
-		}
-		entry = ascii
-	}
-	entry = strings.ToLower(entry)
-	entry = strings.TrimSuffix(entry, ".")
+	entry = strings.TrimSuffix(SanitizeLine(line), ".")
 	if entry == "" || strings.HasPrefix(entry, "#") {
 		return "", false
 	}
+	if !isASCII(entry) {
+		// In its original case: IDNA folds İ and ẞ unlike ToLower (#588).
+		a, err := validate.ToASCII(entry)
+		if err != nil {
+			return "", false
+		}
+		entry = a
+	}
+	entry = strings.ToLower(entry)
 	for rest := entry; ; {
 		label, tail, more := strings.Cut(rest, ".")
 		if !validLabel(label) {
@@ -98,17 +107,6 @@ func Normalize(line string) (entry string, ok bool) {
 		}
 		rest = tail
 	}
-}
-
-// isASCII reports whether s has only ASCII bytes, which every entry of a
-// plain wordlist has, so those skip IDNA.
-func isASCII(s string) bool {
-	for i := 0; i < len(s); i++ {
-		if s[i] >= utf8.RuneSelf {
-			return false
-		}
-	}
-	return true
 }
 
 // IsComment reports whether a line is blank or a # comment, which are skipped

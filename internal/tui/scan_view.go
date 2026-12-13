@@ -50,7 +50,7 @@ const (
 // and for saving the results after the scan (#332).
 type resultLine struct {
 	name     string
-	uname    string // name with its xn-- labels in Unicode, when it has any (#610)
+	uname    string // name's Unicode form when it has xn-- labels, else "" (#610)
 	takeover bool
 	line     string
 	res      output.Result
@@ -209,9 +209,10 @@ func (m *scanViewModel) matches(r resultLine) bool {
 	if m.takeoverOnly && !r.takeover {
 		return false
 	}
-	filter := strings.ToLower(m.filter)
-	// A name typed as users read it (bücher) matches its xn-- form (#610).
-	return strings.Contains(r.name, filter) || (r.uname != "" && strings.Contains(r.uname, filter))
+	// An internationalized name matches as it is queried (xn--) or as
+	// people read it (bücher) (#610).
+	f := strings.ToLower(m.filter)
+	return strings.Contains(r.name, f) || (r.uname != "" && strings.Contains(r.uname, f))
 }
 
 // recordsText renders a result's records as "A=192.0.2.1 CNAME=x.example.net",
@@ -366,6 +367,10 @@ func (m *scanViewModel) applyEvent(ev scan.Event) {
 			prefix = "Found (sim): "
 		}
 		line := resultStyle.Render(prefix + ev.Result.Subdomain)
+		uname := validate.ToUnicode(strings.ToLower(ev.Result.Subdomain))
+		if uname != "" {
+			line += dimStyle.Render("  (" + uname + ")")
+		}
 		if ev.Result.Takeover != "" {
 			line += wildcardStyle.Render("  ⚠ takeover? " + ev.Result.Takeover)
 		}
@@ -383,12 +388,7 @@ func (m *scanViewModel) applyEvent(ev scan.Event) {
 		}
 		// Model.record fills in what proposed the result.
 		res := output.Result{Result: ev.Result, Permutation: m.stage == stagePermute}
-		name := strings.ToLower(ev.Result.Subdomain)
-		uname := ""
-		if strings.Contains(name, "xn--") {
-			uname = strings.ToLower(validate.ToUnicode(name))
-		}
-		m.results = append(m.results, resultLine{name: name, uname: uname, takeover: ev.Result.Takeover != "", line: line, res: res})
+		m.results = append(m.results, resultLine{name: strings.ToLower(ev.Result.Subdomain), uname: uname, takeover: ev.Result.Takeover != "", line: line, res: res})
 		if len(m.results) > maxResultLines {
 			// Evict in chunks so the copy cost is amortized across results.
 			n := len(m.results) - maxResultLines + maxResultLines/10

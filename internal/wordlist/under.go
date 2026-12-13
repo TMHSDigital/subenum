@@ -22,22 +22,23 @@ func NewUnder(domain string) *Under {
 }
 
 // Add adds name if it is under the domain. A certificate name may be a
-// wildcard: with wildcard set, "*.dev" adds its parent, "dev". A name in
-// Unicode, as an archived URL may give it, is matched and kept in punycode
-// (#610).
+// wildcard: with wildcard set, "*.dev" adds its parent, "dev".
 func (u *Under) Add(name string, wildcard bool) {
 	name = strings.TrimSuffix(strings.TrimSpace(name), ".")
-	if !isASCII(name) {
-		ascii, err := validate.ToASCII(name)
-		if err != nil {
-			return
-		}
-		name = ascii
-	}
-	name = strings.ToLower(name)
 	if wildcard {
 		name = strings.TrimPrefix(name, "*.")
 	}
+	if !isASCII(name) {
+		// A host in Unicode, its domain part included, is matched in its
+		// punycode form, as the target is (#610); converted in its own
+		// case, as Normalize does.
+		a, err := validate.ToASCII(name)
+		if err != nil {
+			return
+		}
+		name = a
+	}
+	name = strings.ToLower(name)
 	rel, ok := strings.CutSuffix(name, "."+u.domain)
 	if !ok || rel == "" {
 		return

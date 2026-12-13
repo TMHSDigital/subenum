@@ -496,6 +496,9 @@ func Run(ctx context.Context, cfg Config, events chan<- Event) {
 	if st.auto != nil {
 		snap.RateBackoffs, snap.FinalRate = st.auto.result()
 	}
+	if cfg.live() {
+		snap.Servers = dns.ListStats(cfg.Resolver) // #567
+	}
 	// EventDone is the abort/finish signal. CLI Finish and TUI aborted=true both
 	// wait for it after cancel, so this send must not be select-guarded on
 	// ctx.Done(): once ctx is cancelled that select is a coin-flip drop.

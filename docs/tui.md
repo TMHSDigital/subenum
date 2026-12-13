@@ -51,7 +51,7 @@ With any of the discovery fields set, the results file says what proposed each n
 | `ctrl+c` | Abort a running scan; quit the form or a finished scan |
 | `r` | New scan - restores the values just scanned |
 | `q` | Quit after scan completes |
-| `/` | Filter the results by name (during or after a scan); `enter` keeps the filter, `esc` clears it. An internationalized name matches in its `xn--` form or as it reads in Unicode (`bücher`). While typing, every key but `ctrl+c` goes to the filter |
+| `/` | Filter the results by name (during or after a scan); an internationalized name, shown with its Unicode form next to the `xn--` one, matches either spelling. `enter` keeps the filter, `esc` clears it. While typing, every key but `ctrl+c` goes to the filter |
 | `t` | Show takeover candidates only (toggle) |
 | `v` | Show each result's records under it (toggle) |
 | `s` | Save the results after the scan: type a path and press `enter` (`esc` cancels). An existing file requires a second `enter` to confirm overwriting. The extension picks the format (`.txt`, `.json`, `.jsonl`, `.csv`; otherwise the form's Format), and with a filter on only the results it shows are saved |
