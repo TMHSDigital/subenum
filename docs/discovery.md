@@ -58,7 +58,7 @@ subenum -sources ct,wayback -format jsonl example.com | jq -r 'select(.sources =
 
 ## Zone transfers: the whole zone in one query
 
-A name server that allows anyone a zone transfer (AXFR) lists every name in the zone, and finding one is a misconfiguration worth reporting in itself. `-axfr` looks up the target's name servers through `-dns-server` and asks each of them for a transfer over TCP before the scan. Most refuse, which is correct and stays quiet (`-v` shows each refusal). When one allows it, subenum says so on stderr, names the server in the report (`axfr_allowed`, with `axfr_names`), and adds the names as candidates after the wordlist and as `-permute` seeds. [Lab 7](labs.html#lab-7-a-zone-transfer) practises it.
+A name server that allows anyone a zone transfer (AXFR) lists every name in the zone, and finding one is a misconfiguration worth reporting in itself. `-axfr` looks up the target's name servers through `-dns-server` and asks each of them for a transfer over TCP before the scan. Most refuse, which is correct and stays quiet (`-v` shows each refusal). When one allows it, subenum says so on stderr, names the server in the report (`axfr_allowed`, with `axfr_names`; `subenum report`, the Action's `axfr` output and `-sarif` show it too), and adds the names as candidates after the wordlist and as `-permute` seeds. [Lab 7](labs.html#lab-7-a-zone-transfer) practises it.
 
 ```bash
 subenum -axfr -type A,AAAA,CNAME example.com

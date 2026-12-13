@@ -114,6 +114,7 @@ Text output is one name per line. `-show-records` appends the records as ` TYPE=
 | `ptr_failed` | integer | when set | `-ptr`: addresses whose reverse lookup ended, after `-attempts` tries, in a timeout, a refusal or a server failure, so the names they would give are unknown. From 1% of the addresses the verdict is at least `degraded`. |
 | `zone_denial` | string | when set | The DNSSEC probe of `-axfr` or `-nsec-walk`: `nsec` (anyone can list the zone), `nsec3` or `none`. |
 | `pool_hits`, `confirmed`, `unconfirmed` | integer | when set | `-r`: pool hits, and how many the trusted resolver confirmed or denied. |
+| `dns_servers` | array of `{address, answered, failed, benched}` | when set | A `-dns-server` list: per member, in list order, the answers it gave, its failures (timeouts, errors, `REFUSED` and `SERVFAIL`), and how many times it was skipped for failing. Absent with a single server. |
 | `wildcard` | boolean | always | `true` when the target answers names that do not exist. |
 | `wildcard_fingerprint` | array of `{type, value}` | when set | The wildcard's answers. |
 | `lab` | object | when set | `-simulate-zone`: the results scored against the names the scenario defines, `{defined, found, missed, failing, undefined}`. `missed` lists `{name, types}`, the record types that find each name; `failing` the names the scenario makes fail; `undefined` the results it does not define. Absent outside a lab and with `-lab-score=false`. |

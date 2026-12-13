@@ -39,9 +39,22 @@ Flags may appear before or after the domain. The domain is normalized to its hos
 | `2` | Invalid arguments or configuration |
 | `3` | Some `-dL` targets failed |
 | `4` | `-diff` found added or removed names (or, with `-diff-records`, changed records); `subenum diff` found differences |
+| `5`{% include unreleased.html flag="fail-on" %} | A `-fail-on` condition held for the finished run (see below); it replaces `0` and `4`, and a run that failed keeps `1` or `3` |
 | `129` | Hung up (SIGHUP: a closed terminal or dropped SSH session; Unix only) |
 | `130` | Interrupted (Ctrl+C) |
 | `143` | Terminated (SIGTERM) |
+
+`-fail-on <list>`{% include unreleased.html flag="fail-on" %} gates a scan on its own report, without jq. It takes a comma-separated list of conditions, checked once the run has written its report; when any holds, the run exits `5` and an error line on stderr names what held:
+
+| Condition | Holds when |
+|---|---|
+| `degraded` | The run's verdict is `degraded` or `unreliable` (anything but `complete`) |
+| `unreliable` | The run's verdict is `unreliable` |
+| `takeover` | A target has a takeover candidate (`takeover_candidates` in the report) |
+| `internal` | A target has a name with an internal address (`internal_addresses`) |
+| `axfr` | A name server allowed an `-axfr` zone transfer (`axfr_allowed`) |
+
+`5` replaces `0` and the `-diff` code `4`. A run that failed keeps `1` or `3`, and a signal keeps its own code: a job that stops on any non-zero exit stops on all of them. `-fail-on degraded` does what the `jq -e '.verdict == "complete"'` gate in [Pipelines](pipelines.html) did. An unknown condition is a usage error (`2`).
 
 ## Defaults from the environment or a file
 

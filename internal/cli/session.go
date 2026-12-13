@@ -53,6 +53,7 @@ type session struct {
 	outputs []outputTarget // the -o files and their formats (#334)
 	files   []resultFile   // the open -o files, each with the full current results
 	diff    *differ
+	failOn  failOn // -fail-on (#607)
 
 	cur       targetRun       // the target being scanned; scanOneTarget replaces it per target (#473)
 	takeovers []output.Result // every target's takeover candidates, for -sarif
@@ -412,6 +413,10 @@ func (s *session) configure() (domain string, code int, ok bool) {
 	sources, err := passive.ParseList(f.sources)
 	if err != nil {
 		out.Error("-sources: %v", err)
+		return "", exitUsage, false
+	}
+	if s.failOn, err = parseFailOn(f.failOn); err != nil {
+		out.Error("%v", err)
 		return "", exitUsage, false
 	}
 	if f.ct && !slices.Contains(sources, "ct") {
@@ -1276,7 +1281,7 @@ func (s *session) finish(ctx context.Context) int {
 		}
 	}
 	if f.sarifFile != "" && s.anyDone {
-		if err := output.WriteSARIF(f.sarifFile, resolveVersion(), s.takeovers); err != nil {
+		if err := output.WriteSARIF(f.sarifFile, resolveVersion(), s.takeovers, summary.Targets); err != nil {
 			out.Error("writing -sarif file: %v", err)
 			s.fileErr = true
 		}
@@ -1311,6 +1316,10 @@ func (s *session) finish(ctx context.Context) int {
 	}
 	if s.diff != nil {
 		ending.changes = s.diff.added + s.diff.removed + s.diff.changed
+	}
+	if held := s.failOn.held(summary); len(held) > 0 {
+		ending.failOn = true
+		out.Error("-fail-on: %s", strings.Join(held, "; "))
 	}
 	return ending.exitCode()
 }

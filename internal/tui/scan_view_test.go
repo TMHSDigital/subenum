@@ -108,6 +108,31 @@ func TestScanViewFilter(t *testing.T) {
 	}
 }
 
+// TestScanViewFilterIDN covers #610: an internationalized result is shown
+// with its Unicode form, and the filter matches either spelling.
+func TestScanViewFilterIDN(t *testing.T) {
+	m := newScanViewModel(120, 24, false)
+	for _, r := range []scan.Result{{Subdomain: "xn--bcher-kva.example.com"}, {Subdomain: "www.example.com"}} {
+		m, _ = m.Update(eventMsg{scan.Event{Kind: scan.EventResult, Result: r}})
+	}
+	content := func() string { return m.viewport.View() }
+	if !strings.Contains(content(), "bücher.example.com") {
+		t.Fatalf("the Unicode form is not shown:\n%s", content())
+	}
+	key := m.handleFilterKey
+	key(typeText("/"))
+	key(typeText("büch"))
+	if !strings.Contains(content(), "xn--bcher-kva.example.com") || strings.Contains(content(), "www.example.com") {
+		t.Fatalf("filter %q shows:\n%s", m.filter, content())
+	}
+	key(keyEsc)
+	key(typeText("/"))
+	key(typeText("xn--b"))
+	if !strings.Contains(content(), "xn--bcher-kva.example.com") || strings.Contains(content(), "www.example.com") {
+		t.Fatalf("filter %q shows:\n%s", m.filter, content())
+	}
+}
+
 // TestScanViewLargeResultSetBounded covers the #43 render-cost fix: the
 // buffer is capped and content is refreshed lazily past the live limit.
 func TestScanViewLargeResultSetBounded(t *testing.T) {

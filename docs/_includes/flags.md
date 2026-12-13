@@ -15,6 +15,7 @@
 | `-dry-run` | - | Print the plan without scanning: candidates after dedupe and -exclude, query and duration estimates, and the resolver preflight (its only DNS query, also sent to each -r pool resolver); then exit |
 | `-exclude <patterns>` | - | Comma-separated out-of-scope names and \*.parent patterns; never queried or expanded; adds to the list from SUBENUM\_EXCLUDE and the config |
 | `-exclude-file <string>` | - | File of out-of-scope names and \*.parent patterns, one per line (# comments allowed) |
+| `-fail-on <string>` {% include unreleased.html flag="fail-on" %} | - | Comma-separated conditions that end a finished run with exit 5: degraded (the verdict is degraded or unreliable), unreliable (the verdict is unreliable), takeover (a takeover candidate), internal (a name with an internal address), axfr (a name server allowed a zone transfer); a failed run keeps its own exit code |
 | `-follow-records` | - | Also test the names under the target that found names' CNAME, MX, NS and HTTPS records point at, once each, unless they are already candidates; they count against -max-queries |
 | `-force` | - | Scan a wildcard zone, filtering its answers; also scans unfiltered when the wildcard check fails, and lifts the -recursive query ceiling |
 | `-format <string>` | text | Output format: text, json, jsonl, or csv |
@@ -44,7 +45,7 @@
 | `-resume <string>` | - | Resume a run that was interrupted, ran out of -max-duration or was aborted, from its state file (no other arguments but the pacing flags -rate, -rate-per-resolver, -t, -timeout, -attempts, -auto-rate, -no-abort and -max-duration) |
 | `-retries <int>` | - | Deprecated: use -attempts instead |
 | `-retry-inconclusive` | - | After each scan, look up once more (against -dns-server) every name that timed out, was refused or failed; names it resolves are reported, but not expanded by -recursive |
-| `-sarif <string>` | - | Write takeover candidates to this file as SARIF 2.1.0, for GitHub code scanning (needs CNAME, NS, SRV or HTTPS in -type) |
+| `-sarif <string>` | - | Write takeover candidates (needs CNAME, NS, SRV or HTTPS in -type), and zone transfers allowed or NSEC-walkable zones found by -axfr or -nsec-walk, to this file as SARIF 2.1.0, for GitHub code scanning |
 | `-seed <uint>` | - | In simulation mode, seed for reproducible results (0 = random; the seed used is printed) |
 | `-seeds <string>` | - | Results file (any -format) whose names also seed -permute; implies -permute |
 | `-show-records` | - | In text format, append each result's records (TYPE=value) |

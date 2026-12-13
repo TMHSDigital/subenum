@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/TMHSDigital/subenum/internal/lineio"
+	"github.com/TMHSDigital/subenum/internal/validate"
 )
 
 // ValidLabel reports whether label is one a scan can query: 1 to 63 bytes of
@@ -31,6 +32,17 @@ func validLabel(label string) bool {
 	for i := 0; i < len(label); i++ {
 		c := label[i]
 		if (c < 'a' || c > 'z') && (c < '0' || c > '9') && c != '_' && c != '-' {
+			return false
+		}
+	}
+	return true
+}
+
+// isASCII reports whether s has only ASCII bytes: the common case, which
+// skips the IDNA conversion (#182, #610).
+func isASCII(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if s[i] >= 0x80 {
 			return false
 		}
 	}
@@ -67,13 +79,24 @@ func SanitizeLine(s string) string {
 // returns ok=false for lines that must not become queries: blank lines, #
 // comments, and entries that are not valid DNS labels (whitespace, wildcards,
 // empty or over-long labels). Multi-label prefixes such as "dev.api" are kept.
-// Entries are lowercased so case variants deduplicate.
+// Entries are lowercased so case variants deduplicate. An entry in Unicode
+// (café, bücher.example.de) becomes its punycode form (xn--caf-dma), as a
+// target or -dL line does; one that is not a valid internationalized name
+// is invalid (#610).
 func Normalize(line string) (entry string, ok bool) {
-	entry = strings.ToLower(SanitizeLine(line))
-	entry = strings.TrimSuffix(entry, ".")
+	entry = strings.TrimSuffix(SanitizeLine(line), ".")
 	if entry == "" || strings.HasPrefix(entry, "#") {
 		return "", false
 	}
+	if !isASCII(entry) {
+		// In its original case: IDNA folds İ and ẞ unlike ToLower (#588).
+		a, err := validate.ToASCII(entry)
+		if err != nil {
+			return "", false
+		}
+		entry = a
+	}
+	entry = strings.ToLower(entry)
 	for rest := entry; ; {
 		label, tail, more := strings.Cut(rest, ".")
 		if !validLabel(label) {

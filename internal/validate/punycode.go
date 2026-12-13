@@ -44,6 +44,20 @@ func toASCII(domain string) (string, error) {
 	return strings.Join(labels, "."), nil
 }
 
+// ToUnicode returns name with each xn-- label in its Unicode form, for
+// showing and matching an internationalized name as people read it (#610),
+// and "" when name has no such label or one is not valid punycode.
+func ToUnicode(name string) string {
+	if !strings.Contains(name, "xn--") {
+		return ""
+	}
+	u, err := idna.Display.ToUnicode(name)
+	if err != nil || u == name {
+		return ""
+	}
+	return u
+}
+
 func isASCII(s string) bool {
 	for i := 0; i < len(s); i++ {
 		if s[i] >= utf8.RuneSelf {

@@ -17,6 +17,7 @@ var engineOnlyStats = map[string]bool{
 	"RootDone": true, // the CLI's -resume point
 	"Repeat":   true, // what a CLI -resume repeats (#341)
 	"Pending":  true, // what a CLI -resume retries (#315)
+	"Servers":  true, // -dns-server list accounting for -stats, as the -r pool's is CLI-only (#567)
 }
 
 // libraryOnlyStats are Stats fields no scan.Stats field maps to: run sets
@@ -74,7 +75,7 @@ func TestStatsCoversEveryEngineField(t *testing.T) {
 	}
 	// engineStats is stats' inverse (#263): every field survives the round
 	// trip, so Stats.Verdict sees what the engine saw.
-	all.RootDone, all.Repeat, all.Pending = 0, scan.Repeat{}, nil
+	all.RootDone, all.Repeat, all.Pending, all.Servers = 0, scan.Repeat{}, nil, nil
 	if back := engineStats(stats(all)); !reflect.DeepEqual(back, all) {
 		t.Errorf("engineStats(stats(s)) = %+v, want %+v", back, all)
 	}

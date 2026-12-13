@@ -1364,7 +1364,7 @@ func TestResumeStateKeys(t *testing.T) {
 	// scan.Stats is stored twice, for the target and for its -permute pass.
 	statsKeys := strings.Fields(`Aborted BranchesSkipped Confirmed Excluded Expired FinalRate Fingerprint Fingerprint.type
 		Fingerprint.value FollowDropped Found Inconclusive Internal NXDomain Other ParentChecks ParentQueries Partial PoolHits QueriesSent RateBackoffs
-		Recovered Refused Retried RootDone Skipped Takeover Timeout Unconfirmed Unfiltered Wildcard WildcardFiltered`)
+		Recovered Refused Retried RootDone Servers Servers.address Servers.answered Servers.benched Servers.failed Skipped Takeover Timeout Unconfirmed Unfiltered Wildcard WildcardFiltered`)
 	for _, prefix := range []string{"targets.stats.", "targets.permute.stats."} {
 		for _, k := range statsKeys {
 			want = append(want, prefix+k)

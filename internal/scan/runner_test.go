@@ -263,13 +263,37 @@ func TestRunNamesBenchedListServer(t *testing.T) {
 	events := make(chan Event, 64)
 	go Run(context.Background(), cfg, events)
 	var notices []string
+	var done *Event
 	for ev := range events {
 		if ev.Kind == EventNotice && ev.Notice == NoticeResolver {
 			notices = append(notices, ev.Message)
 		}
+		if ev.Kind == EventDone {
+			e := ev
+			done = &e
+		}
 	}
 	if len(notices) != 1 || !strings.Contains(notices[0], bad) || strings.Contains(notices[0], good) {
 		t.Fatalf("resolver notices %q; want one naming only %s", notices, bad)
+	}
+	// Each member's accounting reaches the stats, in list order.
+	if done == nil {
+		t.Fatal("no EventDone")
+	}
+	sv := done.Stats.Servers
+	if len(sv) != 2 || sv[0].Addr != dns.DisplayServer(bad) || sv[1].Addr != dns.DisplayServer(good) {
+		t.Fatalf("Servers %+v; want %s then %s", sv, bad, good)
+	}
+	if sv[0].Failed < 3 || sv[0].Benched < 1 || sv[0].Answered != 0 {
+		t.Errorf("refusing member %+v; want at least 3 failures, a bench and no answers", sv[0])
+	}
+	if sv[1].Answered == 0 || sv[1].Failed != 0 || sv[1].Benched != 0 {
+		t.Errorf("answering member %+v; want answers and no failures", sv[1])
+	}
+	// Two parts of one scan add up member by member.
+	sum := done.Stats.AddCounts(done.Stats).Servers
+	if len(sum) != 2 || sum[0].Failed != 2*sv[0].Failed || sum[1].Answered != 2*sv[1].Answered {
+		t.Errorf("merged Servers %+v; want each count doubled from %+v", sum, sv)
 	}
 
 	// Both members refuse: the error names one of them, not the list.

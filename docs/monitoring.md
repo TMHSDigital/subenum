@@ -99,7 +99,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - id: subenum
-        uses: TMHSDigital/subenum@v0.16.1  # pin a release, or its commit SHA
+        uses: TMHSDigital/subenum@v0.17.0  # pin a release, or its commit SHA
         with:
           domain: example.com            # a domain you own or may test
           wordlist: wordlist.txt
@@ -121,19 +121,20 @@ jobs:
 | `args` | | Extra flags, separated by spaces or newlines (an `args: \|` block works) |
 | `previous` | | A previous results file to diff against (add `-diff-records` to `args` to also catch record changes) |
 | `baseline-artifact` | | Artifact name for the baseline: downloaded before, replaced after a complete run. Only an artifact that the same workflow uploaded from the default branch, outside pull requests, is used. A run that `max-duration` stops saves its resume state there too, and the next run continues that scan |
-| `sarif` | | Write takeover candidates as SARIF |
+| `sarif` | | Write takeover candidates, and with `-axfr` or `-nsec-walk` a zone transfer that was allowed or an NSEC-walkable zone, as SARIF |
 | `max-duration`{% include unreleased.html action="max-duration" %} | | Time budget, e.g. `20m` (`-max-duration`). Keep it under the job's `timeout-minutes`: a job killed by its timeout leaves no report, while a scan that reaches its budget stops testing new names and still writes results and a `degraded` report. The CLI also saves a resume state then (`subenum-resume.json`, or the `-state` path), and `subenum -resume <file>` tests the names the budget left. With `baseline-artifact`, the action keeps that state in the artifact, next to the previous results it still diffs against, and the next run resumes the scan instead of starting over, so a scheduled job works through a large wordlist over several runs; the baseline is replaced once a run completes. A change to the inputs or to the wordlist file discards the state with a notice and starts a new scan |
 | `fail-on` | `unreliable` | Fail on this verdict or worse: `unreliable`, `degraded` or `never`. With `never`, a failed scan (verdict `unreliable`) still passes the step; a usage error or a run with no report always fails |
-| `version` | the action's release | Release to install. Empty installs the one matching the action: the tag in `uses:` (`@v0.16.1`), or for a commit SHA or branch the release that `action.yml` shipped with, so a pinned action never picks up a newer binary. `latest` installs the newest release, a tag such as `v0.11.0` that one, and `source` builds the action's checkout |
+| `version` | the action's release | Release to install. Empty installs the one matching the action: the tag in `uses:` (`@v0.17.0`), or for a commit SHA or branch the release that `action.yml` shipped with, so a pinned action never picks up a newer binary. `latest` installs the newest release, a tag such as `v0.11.0` that one, and `source` builds the action's checkout |
 | `summary`{% include unreleased.html action="summary" %} | `counts` on a public repository, `full` on a private one | What the job summary shows: `full` adds the lists of takeover candidates and of names added, removed and changed; `counts` shows the verdict, the problems and the counts table only. A repository whose visibility cannot be read counts as public |
 | `token` | `github.token` | Token for downloading the release and the baseline artifact, and for reading whether the repository is private |
 
 Outputs: `verdict`, `resumed`{% include unreleased.html action="resumed" %} (`true` when the run continued a stopped scan), `found` (including `-permute` hits), `added`, `removed`, `changed`{% include unreleased.html action="changed" %} (with `-diff-records`),
 `takeovers`{% include unreleased.html action="takeovers" %} (takeover candidates among the names found; needs `CNAME`, `NS`, `SRV` or `HTTPS` in `-type`),
-`internal`{% include unreleased.html action="internal" %} (names answering with an address that is not public), and the paths `results` (JSONL),
+`internal`{% include unreleased.html action="internal" %} (names answering with an address that is not public),
+`axfr`{% include unreleased.html action="axfr" %} (targets whose name servers allowed a zone transfer; needs `-axfr` in `args`), `walkable`{% include unreleased.html action="walkable" %} (targets whose zone is signed with NSEC, so its names can be listed; needs `-axfr` or `-nsec-walk`), and the paths `results` (JSONL),
 `stats` (the run-quality report) and `changes`{% include unreleased.html action="changes" %} (JSONL, one line per added, removed or
 changed name with a `change` field; empty when there were no previous results to
-diff against). The job summary is `subenum report`'s{% include unreleased.html command="report" %}: the verdict, a table of the targets, the problems (a failed target, a passive source that failed or stopped at a limit, a zone transfer that could not be attempted), the takeover candidates, and the names added, removed and changed, with what `-diff` left out of the removed count, each list cut at 50 entries with a count of the rest; on a public repository it leaves the lists out unless `summary` is `full`. Each failed source, zone transfer and target is also a warning annotation on the step, since the action's `-silent` keeps them out of the log.
+diff against). The job summary is `subenum report`'s{% include unreleased.html command="report" %}: the verdict, a table of the targets, the problems (a failed target, a passive source that failed or stopped at a limit, a zone transfer that could not be attempted), the zone exposure (name servers that allowed a zone transfer, NSEC-walkable zones), the takeover candidates, and the names added, removed and changed, with what `-diff` left out of the removed count, each list cut at 50 entries with a count of the rest; on a public repository it leaves the lists out unless `summary` is `full`. Each failed source, zone transfer and target, and each zone exposure, is also a warning annotation on the step, since the action's `-silent` keeps them out of the log.
 
 **Privacy.** Anyone who can read the repository can read its workflow runs' job summaries, and download the `baseline-artifact` artifact, which holds every name and record found (and, after a stopped run, the resume state). On a public repository that is anyone: a scheduled monitor there would publish the target's current takeover candidates and host map. Run monitors in a private repository. On a public one the action warns, and the summary shows only the verdict, the problems and the counts unless you set `summary: full`; the artifact is uploaded either way when `baseline-artifact` is set. See [Privacy](privacy.html#the-github-action).
 
@@ -191,7 +192,7 @@ permissions:
 
 env:
   TARGET: example.com     # a domain you own or are authorized to scan
-  SUBENUM_VERSION: 0.16.1 # a release tag without the "v"
+  SUBENUM_VERSION: 0.17.0 # a release tag without the "v"
 
 jobs:
   monitor:
@@ -283,7 +284,7 @@ fingerprinted per name, so a candidate seen every week stays one alert. With
 `NS` in the list as well
 (`-type A,AAAA,CNAME,NS`), so does every delegation to a name server that does
 not exist (`dangling-ns`); a release that does not have `NS` yet rejects it, so
-add it only once the pinned `SUBENUM_VERSION` does. The job needs
+add it only once the pinned `SUBENUM_VERSION` does. With `-axfr` (or `-nsec-walk`) in the scan, a name server that allows a zone transfer (`subenum/axfr-allowed`, a warning) and a zone signed with NSEC (`subenum/nsec-walkable`, a note) are alerts too, located on the target. The job needs
 `security-events: write`:
 
 ```yaml

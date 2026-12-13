@@ -37,16 +37,18 @@ subenum -silent -type A,AAAA,CNAME example.com | nuclei -silent -tags takeover
 
 A scan that hit a rate-limiting resolver can return a fraction of the real
 names and still exit 0. The [run-quality report](cli.html) says whether the
-result set can be trusted, so check it before spending time downstream:
+result set can be trusted, and `-fail-on degraded`{% include unreleased.html flag="fail-on" %}
+checks it for you: a run whose verdict is not `complete` exits 5, with an
+error line on stderr naming the verdict, so no jq is needed:
 
 ```bash
-subenum -silent -stats run.json -o names.txt example.com
-if ! jq -e '.verdict == "complete"' run.json > /dev/null; then
-  jq -r '"subenum run was \(.verdict): \(.reason)"' run.json >&2
-  exit 1
-fi
+subenum -silent -fail-on degraded -stats run.json -o names.txt example.com || exit 1
 httpx -silent -l names.txt
 ```
+
+`-fail-on unreliable` lets a `degraded` run through and stops only an
+`unreliable` one. The [exit codes](cli.html#exit-codes) list every condition;
+exit 5 stays apart from the `-diff` code 4.
 
 With `-format jsonl`, the same report is the last line of the output, so one
 file holds both. `-o` can be given more than once, and a format prefix
@@ -55,8 +57,7 @@ gives a file its own format, so one run saves bare names for the next tool and
 JSONL with the report (and a future `-diff` baseline):
 
 ```bash
-subenum -silent -o names.txt -o jsonl:results.jsonl example.com > /dev/null
-tail -n 1 results.jsonl | jq -e '.verdict == "complete"' > /dev/null || exit 1
+subenum -silent -fail-on degraded -o names.txt -o jsonl:results.jsonl example.com > /dev/null || exit 1
 httpx -silent -l names.txt
 ```
 
@@ -75,6 +76,15 @@ rest:
 ```bash
 subenum -silent -format jsonl -type A,AAAA,CNAME example.com \
   | jq -r 'select(.takeover_candidate) | "\(.subdomain)\t\(.takeover_candidate)"'
+```
+
+To fail the job when there is any, add `-fail-on takeover`; it combines with
+the other conditions, as in `-fail-on degraded,takeover`. `internal` (a public
+name with an internal address) and `axfr` (a name server that allowed an
+`-axfr` zone transfer) gate the same way:
+
+```bash
+subenum -silent -fail-on degraded,takeover -type A,AAAA,CNAME -o names.txt example.com || exit 1
 ```
 
 ## Many targets

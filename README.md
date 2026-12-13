@@ -388,6 +388,7 @@ Flags may appear before or after the domain. This table describes `main`, which 
 | `-progress` | `true` | Live progress line on stderr |
 | `-log-format <fmt>` | `text` | Diagnostics as `text` or `json` lines |
 | `-stats <file>` | n/a | Write the run-quality report |
+| `-fail-on <list>` | n/a | Exit 5 when a listed condition holds: `degraded` or `unreliable` verdict, a `takeover` candidate, an `internal` address, an allowed `axfr` (Unreleased) |
 | `-sarif <file>` | n/a | Write takeover candidates as SARIF 2.1.0 |
 | `-takeover-providers <file>` | n/a | Extra takeover-prone services, or `-` to drop a built-in one |
 | `-takeover-providers-only` | `false` | Use only that file |
@@ -438,6 +439,7 @@ subenum man > /usr/local/share/man/man1/subenum.1
 | `2` | Invalid flags or arguments |
 | `3` | `-dL`: some targets failed while others completed |
 | `4` | `-diff`: names were added or removed (or, with `-diff-records`, changed); `subenum diff`: the two files differ |
+| `5` | A `-fail-on` condition held; it replaces `0` and `4`, and a failed run keeps `1` or `3` (Unreleased) |
 | `130` / `143` / `129` | Interrupted by SIGINT (`Ctrl+C`) / SIGTERM / SIGHUP (Unix: a closed terminal or dropped SSH session); partial results are kept and `-resume` continues ([Resuming](https://tmhsdigital.github.io/subenum/scanning.html#interrupting-and-resuming)) |
 
 ## Reading the results

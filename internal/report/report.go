@@ -130,6 +130,7 @@ func target(domain string, status Status, errMsg string, done bool, final scan.E
 	t.Retried, t.Recovered = st.Retried, st.Recovered
 	t.RateBackoffs, t.FinalRate = st.RateBackoffs, st.FinalRate
 	t.PoolHits, t.Confirmed, t.Unconfirmed = st.PoolHits, st.Confirmed, st.Unconfirmed
+	t.DNSServers = st.Servers
 	t.Wildcard = st.Wildcard
 	if st.Wildcard {
 		t.Fingerprint = st.Fingerprint
