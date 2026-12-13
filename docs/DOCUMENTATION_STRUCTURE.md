@@ -44,7 +44,7 @@ Where each piece of subenum's documentation lives and who it is for. The files u
 |---|---|
 | [`CHANGELOG.md`](../CHANGELOG.md) | Changes per release (Keep a Changelog); each release's notes come from its section |
 | [`.github/SECURITY.md`](../.github/SECURITY.md) | Supported versions and how to report a vulnerability |
-| [`LICENSE`](../LICENSE) | GPL-3.0 |
+| [`LICENSE`](../LICENSE) | GPL-3.0-or-later |
 | [`CITATION.cff`](../CITATION.cff) | How to cite subenum |
 
 ## Keeping docs current

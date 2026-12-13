@@ -4,7 +4,7 @@ class Subenum < Formula
   desc "Subdomain enumeration with wildcard filtering, rate limiting and a run-quality report"
   homepage "https://tmhsdigital.github.io/subenum/"
   version "0.17.0"
-  license "GPL-3.0-only"
+  license "GPL-3.0-or-later"
 
   on_macos do
     on_arm do

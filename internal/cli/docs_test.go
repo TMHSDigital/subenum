@@ -327,6 +327,60 @@ func TestDockerLicenseLabelMatchesCitation(t *testing.T) {
 	if label != citation {
 		t.Errorf("Dockerfile licence label is %q, CITATION.cff says %q", label, citation)
 	}
+	// The Homebrew formula and Scoop manifest, as generated and as
+	// committed, declare the same licence too (#587).
+	for _, c := range []struct{ path, prefix string }{
+		{filepath.Join(".github", "scripts", "package-manifests.sh"), `  license "`},
+		{filepath.Join(".github", "scripts", "package-manifests.sh"), `"license": "`},
+		{filepath.Join("Formula", "subenum.rb"), `license "`},
+		{filepath.Join("bucket", "subenum.json"), `"license": "`},
+	} {
+		if got := strings.TrimSuffix(field(c.path, c.prefix), `",`); got != citation {
+			t.Errorf("%s declares licence %q, CITATION.cff says %q", c.path, got, citation)
+		}
+	}
+}
+
+// TestLicenceHeadersMatchCitation keeps every Go source header that grants
+// the GPL on the grant CITATION.cff declares (#587): "or any later version"
+// is GPL-3.0-or-later, its absence GPL-3.0-only.
+func TestLicenceHeadersMatchCitation(t *testing.T) {
+	contents, err := os.ReadFile("CITATION.cff")
+	if err != nil {
+		t.Fatal(err)
+	}
+	orLater := strings.Contains(string(contents), "license: GPL-3.0-or-later")
+	headers := 0
+	err = filepath.WalkDir(".", func(path string, d os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() && (strings.HasPrefix(d.Name(), ".") && path != ".") {
+			return filepath.SkipDir
+		}
+		if d.IsDir() || !strings.HasSuffix(path, ".go") {
+			return nil
+		}
+		src, err := os.ReadFile(path) //nolint:gosec // a repo file
+		if err != nil {
+			return err
+		}
+		head, _, _ := strings.Cut("\n"+string(src), "\npackage ") // the comments above the package clause
+		if !strings.Contains(head, "GNU General Public License") {
+			return nil
+		}
+		headers++
+		if later := strings.Contains(head, "any later version"); later != orLater {
+			t.Errorf("%s: header grants or-later = %v, CITATION.cff or-later = %v", path, later, orLater)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if headers == 0 {
+		t.Fatal("found no Go licence header; has the check drifted?")
+	}
 }
 
 // TestActionReleaseMatchesCitation keeps the release a SHA-pinned action

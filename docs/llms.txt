@@ -1,6 +1,6 @@
 # subenum
 
-> Fast, concurrent subdomain enumeration that tells you how far to trust the result. One static Go binary (Linux, macOS, Windows, FreeBSD), no API keys, GPL-3.0. It brute-forces DNS across a worker pool, classifies every lookup (resolved, nxdomain, timeout, refused, other), filters wildcard answers, enforces a wire-level rate limit, and grades each run complete, degraded or unreliable. It also ships a terminal UI, a Go library (pkg/subenum), a GitHub Action and an MCP server (`subenum mcp`). Use it only against domains you own or are authorized to test.
+> Fast, concurrent subdomain enumeration that tells you how far to trust the result. One static Go binary (Linux, macOS, Windows, FreeBSD), no API keys, GPL-3.0-or-later. It brute-forces DNS across a worker pool, classifies every lookup (resolved, nxdomain, timeout, refused, other), filters wildcard answers, enforces a wire-level rate limit, and grades each run complete, degraded or unreliable. It also ships a terminal UI, a Go library (pkg/subenum), a GitHub Action and an MCP server (`subenum mcp`). Use it only against domains you own or are authorized to test.
 
 Key facts for agents:
 

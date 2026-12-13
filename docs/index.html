@@ -14,7 +14,7 @@ body_class: is-home
     {%- if site.github.latest_release.tag_name %}
     <div><dt>Latest</dt><dd><a href="{{ site.github.latest_release.html_url }}">{{ site.github.latest_release.tag_name }}</a>{% if site.github.latest_release.published_at %}, {{ site.github.latest_release.published_at | date: "%Y-%m-%d" }}{% endif %}</dd></div>
     {%- endif %}
-    <div><dt>License</dt><dd>GPL-3.0</dd></div>
+    <div><dt>License</dt><dd>GPL-3.0-or-later</dd></div>
   </dl>
 
   <div class="rp-cover-main">

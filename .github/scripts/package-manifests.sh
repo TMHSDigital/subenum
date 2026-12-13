@@ -72,7 +72,7 @@ class Subenum < Formula
   desc "${desc}"
   homepage "${homepage}"
   version "${version}"
-  license "GPL-3.0-only"
+  license "GPL-3.0-or-later"
 
   on_macos do
     on_arm do
@@ -116,7 +116,7 @@ cat > "$root/bucket/subenum.json" <<EOF
     "version": "${version}",
     "description": "${desc}",
     "homepage": "${homepage}",
-    "license": "GPL-3.0-only",
+    "license": "GPL-3.0-or-later",
     "architecture": {
         "64bit": {
             "url": "${base}/${win_amd}",

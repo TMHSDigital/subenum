@@ -15,6 +15,6 @@ keywords:
   - subdomain enumeration
   - security education
   - go
-license: GPL-3.0-only
+license: GPL-3.0-or-later
 version: 0.17.0
 date-released: "2026-12-12"

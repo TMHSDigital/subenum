@@ -16,7 +16,7 @@ One static binary for Linux, macOS, Windows and FreeBSD. No API keys.
 [![Go Reference](https://pkg.go.dev/badge/github.com/TMHSDigital/subenum/pkg/subenum.svg)](https://pkg.go.dev/github.com/TMHSDigital/subenum/pkg/subenum)
 [![OpenSSF Scorecard](https://img.shields.io/ossf-scorecard/github.com/TMHSDigital/subenum?label=scorecard)](https://scorecard.dev/viewer/?uri=github.com/TMHSDigital/subenum)
 [![OpenSSF Best Practices](https://img.shields.io/cii/level/17878?label=best%20practices)](https://www.bestpractices.dev/projects/17878)
-[![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-blue)](LICENSE)
+[![License: GPL-3.0-or-later](https://img.shields.io/badge/license-GPL--3.0--or--later-blue)](LICENSE)
 
 **[Website](https://tmhsdigital.github.io/subenum/)** · [Quick start](#quick-start) · [Why subenum](#why-subenum) · [Install](#installation) · [Recipes](#recipes) · [Flags](#cli-flags) · [Labs](https://tmhsdigital.github.io/subenum/labs.html) · [Benchmark](#benchmark) · [MCP](#ai-agents-mcp) · [Changelog](CHANGELOG.md)
 
@@ -681,6 +681,6 @@ subenum/
 
 <div align="center">
 
-[GPL-3.0 License](./LICENSE) &nbsp;&middot;&nbsp; [Security Policy](./.github/SECURITY.md) &nbsp;&middot;&nbsp; [TM Hospitality Strategies](https://github.com/TMHSDigital)
+[GPL-3.0-or-later License](./LICENSE) &nbsp;&middot;&nbsp; [Security Policy](./.github/SECURITY.md) &nbsp;&middot;&nbsp; [TM Hospitality Strategies](https://github.com/TMHSDigital)
 
 </div>

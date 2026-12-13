@@ -2,7 +2,7 @@
     "version": "0.17.0",
     "description": "Subdomain enumeration with wildcard filtering, rate limiting and a run-quality report",
     "homepage": "https://tmhsdigital.github.io/subenum/",
-    "license": "GPL-3.0-only",
+    "license": "GPL-3.0-or-later",
     "architecture": {
         "64bit": {
             "url": "https://github.com/TMHSDigital/subenum/releases/download/v0.17.0/subenum_0.17.0_windows_amd64.zip",
