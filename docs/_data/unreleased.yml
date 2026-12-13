@@ -18,3 +18,4 @@ library:
   - FollowDropped
   - Unfiltered
   - NoticeResolver
+  - NSEC3Collect

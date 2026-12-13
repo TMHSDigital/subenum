@@ -122,7 +122,7 @@ func ptrPass(ctx context.Context, out chan<- Event, opts scan.Options, main scan
 // wildcard check. Its results are sent with Sources "permute" and added to
 // found for the PTR pass; its counts, notices and error go to p. It
 // returns the pass's EventDone.
-func permutePass(ctx context.Context, out chan<- Event, opts scan.Options, main scan.Event, found *foundLog, cands *candidates.Set, p *libhook.Permutation) scan.Event {
+func permutePass(ctx context.Context, out chan<- Event, opts scan.Options, main scan.Event, found *foundLog, cands *candidates.Set, p *libhook.Permutation, chain *dns.NSEC3Chain) scan.Event {
 	p.Ran = true
 	var seeds map[string]struct{}
 	if cands != nil {
@@ -130,6 +130,13 @@ func permutePass(ctx context.Context, out chan<- Event, opts scan.Options, main 
 	}
 	// The scan's names only: what the pass finds is not permuted again.
 	rel, perms, tooLong, capped := passes.Permutations(opts.Domain, found.names, seeds, nil, opts.Entries, opts.Extra)
+	// A complete NSEC3 chain lists every name: only the variants it holds
+	// can exist (#477, #608).
+	all := len(perms)
+	perms, narrowed := passes.NSEC3Narrow(ctx, opts.Domain, perms, chain)
+	if narrowed {
+		p.Notices = append(p.Notices, passes.NSEC3Narrowed(len(perms), all))
+	}
 	p.Seeds, p.Candidates, p.Capped = len(rel), len(perms), capped
 	finish := func(ev scan.Event) scan.Event {
 		p.Final, p.Stats = ev, stats(ev.Stats)

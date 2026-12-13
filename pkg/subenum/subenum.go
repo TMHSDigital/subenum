@@ -33,6 +33,7 @@ import (
 	"github.com/TMHSDigital/subenum/internal/candidates"
 	"github.com/TMHSDigital/subenum/internal/dns"
 	"github.com/TMHSDigital/subenum/internal/libhook"
+	"github.com/TMHSDigital/subenum/internal/passes"
 	"github.com/TMHSDigital/subenum/internal/permute"
 	"github.com/TMHSDigital/subenum/internal/ptrpass"
 	"github.com/TMHSDigital/subenum/internal/scan"
@@ -624,14 +625,34 @@ func run(ctx context.Context, cfg Config, h libhook.Hooks) (<-chan Event, error)
 		inScope := !scan.TargetOutOfScope(cfg.Exclude, internal.Domain)
 		sources := len(cfg.Sources) > 0 && !cfg.Simulate
 		var sourcesFailed []string // Stats.SourcesFailed (#563)
-		if (sources || cfg.ServiceNames) && inScope {
+		var chain *dns.NSEC3Chain  // what orders the candidates (#608)
+		if h.NSEC3 != nil {
+			chain = h.NSEC3.Chain
+		}
+		if (sources || cfg.ServiceNames || chain != nil) && inScope {
 			// Joined by the command line's code: each source's names in
 			// the order of Sources, then the service names (#419, #472).
 			plan := candidates.Plan{ServiceNames: cfg.ServiceNames}
 			if sources {
-				plan.Sources, sourcesFailed = sourceNames(ctx, out, cfg.Sources, internal.Domain, scan.Excluder(cfg.Exclude))
+				var collected *dns.NSEC3Chain
+				plan.Sources, sourcesFailed, collected = sourceNames(ctx, out, cfg.Sources, internal.Domain, scan.Excluder(cfg.Exclude))
+				if chain == nil {
+					chain = collected
+				}
 			}
 			cands, _ = candidates.Assemble(internal.Domain, internal.Entries, nil, plan)
+			if chain != nil {
+				// The candidates the chain holds are tested first, and name
+				// nsec3; none is added or skipped, as on the command line
+				// (#477).
+				entries, extra := cands.Lists()
+				first, matched, _ := passes.NSEC3Matches(ctx, internal.Domain, entries, extra, chain, scan.Excluder(cfg.Exclude))
+				cands.AddUnseeded(candidates.NSEC3, matched)
+				internal.First = first
+				if h.NSEC3 != nil {
+					h.NSEC3.Matched = len(first)
+				}
+			}
 			// The names stay apart from Words: no copy of the list (#365).
 			internal.Entries, internal.Extra = cands.Lists()
 		}
@@ -659,7 +680,7 @@ func run(ctx context.Context, cfg Config, h libhook.Hooks) (<-chan Event, error)
 		before := passesBefore{spent: done.Processed, wildcard: done.WildcardCheck, fingerprints: [][]dns.Record{done.Stats.Fingerprint}}
 		mayFollow := passMayFollow(ctx, done)
 		if permute && mayFollow {
-			perm := permutePass(ctx, out, internal, done, found, cands, h.Permute)
+			perm := permutePass(ctx, out, internal, done, found, cands, h.Permute, chain)
 			before.spent += perm.Processed
 			before.fingerprints = append(before.fingerprints, perm.Stats.Fingerprint)
 			if perm.WildcardCheck != nil {
@@ -853,7 +874,9 @@ func (c Config) options() (scan.Options, error) {
 		words = DefaultWords()
 	}
 	entries, _, _ := wordlist.Build(words, domain)
-	combo.NoWordlist, combo.Sources = len(entries) == 0, len(c.Sources) > 0
+	// NSEC3Collect adds no names to test (#608).
+	combo.NoWordlist = len(entries) == 0
+	combo.Sources = slices.ContainsFunc(c.Sources, func(s Source) bool { _, orders := s.(collectSource); return !orders })
 	if combo.CheckNames() != nil {
 		return scan.Options{}, ErrNoWords
 	}

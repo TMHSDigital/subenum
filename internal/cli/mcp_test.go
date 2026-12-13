@@ -665,6 +665,7 @@ func TestMCPReportSchemaCoversTheReport(t *testing.T) {
 	check("sources[]", reflect.TypeOf(mcpSource{}), props(top["sources"].(map[string]any)["items"].(map[string]any)))
 	check("zone_transfer", reflect.TypeOf(mcpZoneTransfer{}), props(top["zone_transfer"].(map[string]any)))
 	check("nsec_walk", reflect.TypeOf(mcpNSECWalk{}), props(top["nsec_walk"].(map[string]any)))
+	check("nsec3_collect", reflect.TypeOf(mcpNSEC3Collect{}), props(top["nsec3_collect"].(map[string]any)))
 	check("permutation", reflect.TypeOf(mcpPermutation{}), props(top["permutation"].(map[string]any)))
 	check("ptr", reflect.TypeOf(mcpPTR{}), props(top["ptr"].(map[string]any)))
 	check("lab", reflect.TypeOf(labzone.Score{}), props(top["lab"].(map[string]any)))
@@ -703,7 +704,7 @@ func TestMCPInputSchemasMatchArgs(t *testing.T) {
 		// zone_transfer argument; a call that passes one gets "sources are
 		// off" or "zone transfers and NSEC walks are off" rather than
 		// "unknown field".
-		{"scan without -sources", scanTool(noSources), scanArgs{}, []string{"sources", "zone_transfer", "nsec_walk"}},
+		{"scan without -sources", scanTool(noSources), scanArgs{}, []string{"sources", "zone_transfer", "nsec_walk", "nsec3_collect"}},
 		{"explain_stats", explainStatsTool(), explainStatsArgs{}, nil},
 		{"diff", diffTool(), diffArgs{}, nil},
 	} {

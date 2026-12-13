@@ -1,8 +1,11 @@
 package report
 
 import (
+	"encoding/hex"
+
 	"github.com/TMHSDigital/subenum/internal/axfr"
 	"github.com/TMHSDigital/subenum/internal/candidates"
+	"github.com/TMHSDigital/subenum/internal/dns"
 	"github.com/TMHSDigital/subenum/internal/output"
 )
 
@@ -18,6 +21,22 @@ func Zone(t *output.TargetSummary, r axfr.Result, foundBy map[string]int) {
 	t.NSECFound = foundBy[candidates.NSEC]
 	t.ZoneDenial = string(r.Denial)
 	t.QueriesSent += r.Queries
+}
+
+// NSEC3 adds a target's NSEC3 collection to t, the same way for the command
+// line and the TUI (#477, #608): the chain gathered, or stop, why none was,
+// and matched, the candidates whose hash it held. Nothing is added when no
+// collection was asked for (no chain and no stop).
+func NSEC3(t *output.TargetSummary, chain *dns.NSEC3Chain, stop string, matched int, foundBy map[string]int) {
+	if chain == nil && stop == "" {
+		return
+	}
+	n := &output.NSEC3Summary{Matched: matched, Found: foundBy[candidates.NSEC3], Stop: stop}
+	if c := chain; c != nil {
+		n.Hashes, n.Complete, n.Queries = len(c.Hashes), c.Complete, c.Queries
+		n.Iterations, n.Salt, n.OptOut = int(c.Params.Iterations), hex.EncodeToString(c.Params.Salt), c.Params.OptOut
+	}
+	t.NSEC3 = n
 }
 
 // SimulationNote is the notice that subject (a flag or a form field, with

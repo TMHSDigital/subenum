@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/TMHSDigital/subenum/internal/candidates"
+	"github.com/TMHSDigital/subenum/internal/dns"
 	"github.com/TMHSDigital/subenum/internal/passive"
 )
 
@@ -75,7 +76,10 @@ func sourceLabel(src Source, i int) string {
 // A failed source is reported as a NoticeSource event, and named in failed
 // for Stats.SourcesFailed (#563). ZoneTransfer skips the name servers
 // excluded rules out of scope (#372), and NSECWalk the names too (#437).
-func sourceNames(ctx context.Context, out chan<- Event, sources []Source, domain string, excluded func(string) bool) (proposals []candidates.Proposal, failed []string) {
+// chain is the first NSEC3 chain an NSEC3Collect gathered (#608); nil for
+// none.
+func sourceNames(ctx context.Context, out chan<- Event, sources []Source, domain string, excluded func(string) bool) (proposals []candidates.Proposal, failed []string, chain *dns.NSEC3Chain) {
+	chains := make([]*dns.NSEC3Chain, len(sources))
 	// The command line's fan-out (#355), over the caller's sources.
 	answers := passive.Gather(len(sources), func(i int) ([]string, error) {
 		if sources[i] == nil {
@@ -87,8 +91,19 @@ func sourceNames(ctx context.Context, out chan<- Event, sources []Source, domain
 		if w, ok := sources[i].(walkSource); ok {
 			return w.names(ctx, domain, excluded)
 		}
+		if c, ok := sources[i].(collectSource); ok {
+			var err error
+			chains[i], err = c.chain(ctx, domain, excluded)
+			return nil, err
+		}
 		return sources[i].Names(ctx, domain)
 	})
+	for _, c := range chains {
+		if c != nil {
+			chain = c
+			break
+		}
+	}
 	for i, a := range answers {
 		switch {
 		case a.Truncated != "":
@@ -103,5 +118,5 @@ func sourceNames(ctx context.Context, out chan<- Event, sources []Source, domain
 		}
 		proposals = append(proposals, candidates.Proposal{Source: sourceLabel(sources[i], i), Names: a.Names})
 	}
-	return proposals, failed
+	return proposals, failed, chain
 }

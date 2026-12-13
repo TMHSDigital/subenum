@@ -149,6 +149,7 @@ func TestSavedConfigFile(t *testing.T) {
   "axfr": true,
   "nsec_walk": true,
   "stats": "run.json",
+  "nsec3_collect": true,
   "follow_records": true,
   "srv": true,
   "ptr": true,

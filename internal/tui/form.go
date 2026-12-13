@@ -48,6 +48,7 @@ const (
 	fieldPermute       // -permute (#274)
 	fieldAXFR          // -axfr (#418)
 	fieldNSECWalk      // -nsec-walk (#418)
+	fieldNSEC3Collect  // -nsec3-collect (#608)
 	fieldFollowRecords // -follow-records (#476)
 	fieldSRV           // -srv (#476)
 	fieldPTR           // -ptr (#476)
@@ -152,6 +153,8 @@ var formFields = [fieldCount]formField{
 		saved: func(c *savedConfig) any { return &c.AXFR }},
 	fieldNSECWalk: {label: "NSEC Walk", flag: "nsec-walk", kind: toggleField,
 		saved: func(c *savedConfig) any { return &c.NSECWalk }},
+	fieldNSEC3Collect: {label: "NSEC3 Collect", flag: "nsec3-collect", kind: toggleField,
+		saved: func(c *savedConfig) any { return &c.NSEC3Collect }},
 	fieldFollowRecords: {label: "Follow Records", flag: "follow-records", kind: toggleField,
 		saved: func(c *savedConfig) any { return &c.FollowRecords }},
 	fieldSRV: {label: "Service Names", flag: "srv", kind: toggleField,
@@ -913,6 +916,7 @@ func (m *formModel) validate() (formValues, string) {
 		permute:      m.toggles[fieldPermute],
 		axfr:         m.toggles[fieldAXFR],
 		nsecWalk:     m.toggles[fieldNSECWalk],
+		nsec3Collect: m.toggles[fieldNSEC3Collect],
 		srv:          m.toggles[fieldSRV],
 		ptr:          m.toggles[fieldPTR],
 		outputFile:   outputFile,
@@ -958,6 +962,7 @@ type formValues struct {
 	permute      bool     // a second pass over permutations of the names found
 	axfr         bool     // ask the zone's name servers for a zone transfer first (#418)
 	nsecWalk     bool     // walk a plain-NSEC zone's chain first (#418)
+	nsec3Collect bool     // gather an NSEC3 zone's chain first, and test its names first (#608)
 	srv          bool     // also look up the built-in service names, as -srv (#476)
 	ptr          bool     // a PTR pass after the scan, as -ptr (#476)
 	outputFile   string
@@ -967,8 +972,9 @@ type formValues struct {
 }
 
 // zoneLookup reports whether the scan starts by asking the domain's name
-// servers: for a zone transfer, an NSEC walk or both (#418).
-func (v formValues) zoneLookup() bool { return v.axfr || v.nsecWalk }
+// servers: for a zone transfer, an NSEC walk, an NSEC3 collection or more
+// than one (#418, #608).
+func (v formValues) zoneLookup() bool { return v.axfr || v.nsecWalk || v.nsec3Collect }
 
 // formTargets reads the Domain field: one domain, a comma-separated list,
 // or "@file" naming a file of domains, one per line (# comments allowed),

@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- `-nsec3-collect` from every front end: `subenum mcp`'s `scan` (under the operator's `-axfr` opt-in) and `lab_scan` take `nsec3_collect`, whose queries come out of `max_queries` and whose report gives the `hashes` gathered, whether the chain is `complete`, the candidates `matched` and the `queries`, or the `stop` reason; the library has the `NSEC3Collect` source; and the TUI has an **NSEC3 Collect** toggle, whose chain also goes to the Stats File's `nsec3`. As on the command line, the candidates the chain holds are tested first with `nsec3` among their sources, and a complete chain narrows the permute pass (#608).
+
 ### Changed
 - The Action's job summary leaves out the lists of takeover candidates and of names added, removed and changed on a public repository (or one whose visibility it cannot read), showing the verdict, the problems and the counts, and the step warns that the summary and the baseline artifact are readable by anyone who can read the repository. The new `summary` input (`full` or `counts`) chooses; the default is `full` on a private repository. The monitoring and privacy docs recommend running monitors in a private repository.
 - `-exclude "*.x"` patterns are looked up by each name's own suffixes instead of checked one by one, so a long out-of-scope list no longer slows the scan: a simulated 1M-name scan with 1,000 such patterns takes 0.43 s instead of 38 s, and a name no longer allocates per pattern. `-diff`'s removal check, `-nsec3-collect` matches and PTR results share the speedup (#579).

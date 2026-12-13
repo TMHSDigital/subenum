@@ -46,7 +46,7 @@ Every package under `internal/` and `pkg/`, summarized from its `// Package` com
 | `internal/labzone` | Parses `-simulate-zone` scenario files for lab mode |
 | `internal/mcp` | Minimal Model Context Protocol server (JSON-RPC over stdio, tools only) behind `subenum mcp` |
 | `internal/libhook` | Lets `subenum mcp` run a `pkg/subenum` scan with engine settings the library's `Config` does not expose, and ask for its permute pass; `pkg/subenum` registers its scan in an `init` |
-| `internal/passes` | What follows a scan's main pass, shared by the CLI, the TUI, `pkg/subenum` and the MCP server: the remaining budget, the flat config of a later pass, the permutation candidates, and the pass notices |
+| `internal/passes` | What follows a scan's main pass, shared by the CLI, the TUI, `pkg/subenum` and the MCP server: the remaining budget, the flat config of a later pass, the permutation candidates, the `-nsec3-collect` matching and narrowing, and the pass notices |
 | `internal/dnssecwire` | The NSEC and NSEC3 wire formats the scanner and the lab server share: type numbers, canonical name order, uncompressed names, NSEC3 parameters and hashing |
 | `internal/lineio` | Reads lines of untrusted input with a length limit (MCP messages, the Wayback answer); decodes UTF-16 text files (#586) |
 | `internal/sysdns` | Finds the operating system's resolvers (up to three) for `-dns-server system` |
@@ -76,7 +76,6 @@ internal/cli/mcp.go            - subenum mcp: its flags, the server, and the lab
 internal/cli/mcp_tools.go      - the lab_scan, scan, explain_stats and diff tools: input schemas, argument checks, the allow-list and caps
 internal/cli/mcp_report.go     - the scan and diff reports the tools return, the scan verdict and their outputSchemas
 internal/cli/permute.go        - -permute / -seeds: the permutation pass
-internal/cli/nsec3.go          - -nsec3-collect: gather the chain, match the candidates' hashes, narrow -permute
 internal/cli/ptr.go            - -ptr: PTR lookups of the public addresses found, and the pass over the names they give
 internal/cli/resume.go         - -resume / -state: save and replay an interrupted run
 internal/cli/resume_sanitize.go - sanitize: drop what a hand-edited or foreign state file may not hold
@@ -358,7 +357,7 @@ Each subsystem below is small and documented in its source; this section says wh
 | SARIF (`-sarif`) | `internal/output/sarif.go`, `internal/dns/takeover.go` | Writes takeover candidates as SARIF 2.1.0 (5.7). |
 | Config and environment defaults | `internal/cli/config.go` | Flag > environment > config file > built-in default (5.8). |
 | Go API | `pkg/subenum` | The engine as a library (5.9). |
-| NSEC3 chain collection (`-nsec3-collect`) | `internal/dns/nsec3collect.go`, `internal/dnssecwire`, `internal/cli/nsec3.go` | Gathers an NSEC3-signed zone's hashed chain and tests the candidates whose hashes it holds first (5.10). |
+| NSEC3 chain collection (`-nsec3-collect`) | `internal/dns/nsec3collect.go`, `internal/dnssecwire`, `internal/passes/nsec3.go` | Gathers an NSEC3-signed zone's hashed chain and tests the candidates whose hashes it holds first (5.10). |
 
 ### 5.1. Run-Quality Verdict
 
@@ -411,4 +410,4 @@ With `-ct`, `ct.Client.Names` makes one HTTPS request per target to crt.sh (no A
 
 ### 5.10. NSEC3 Chain Collection
 
-`-nsec3-collect` handles a zone signed with NSEC3, whose chain holds hashes instead of names. When the DNSSEC probe reports `nsec3`, `dns.CollectNSEC3` asks the name server that answered it, with the DNSSEC OK bit, about random names whose hashes no record collected so far covers, so each answer proves a new span of the ring empty, until the ring closes or a bound ends it (`-max-queries`, else 10,000 queries; `-max-duration`; more than 100 extra hash iterations or a salt longer than 32 bytes; answers that add nothing; less than 0.01% of the ring left unproved; a cap on the SHA-1 blocks hashed in the search for names to ask about). `internal/cli/nsec3.go` then hashes every candidate with the zone's parameters (`internal/dnssecwire`) and moves the ones the chain holds to the front, with `nsec3` among their sources; nothing is skipped or added. With a complete chain and no opt-out, the chain is every name the zone has, so `-permute` tests only the variants it holds. The names are never recovered from the hashes: a name no wordlist or source proposes stays hidden.
+`-nsec3-collect` handles a zone signed with NSEC3, whose chain holds hashes instead of names. When the DNSSEC probe reports `nsec3`, `dns.CollectNSEC3` asks the name server that answered it, with the DNSSEC OK bit, about random names whose hashes no record collected so far covers, so each answer proves a new span of the ring empty, until the ring closes or a bound ends it (`-max-queries`, else 10,000 queries; `-max-duration`; more than 100 extra hash iterations or a salt longer than 32 bytes; answers that add nothing; less than 0.01% of the ring left unproved; a cap on the SHA-1 blocks hashed in the search for names to ask about). `internal/passes/nsec3.go`, shared by the CLI, the TUI, the library and the MCP server, then hashes every candidate with the zone's parameters (`internal/dnssecwire`) and moves the ones the chain holds to the front, with `nsec3` among their sources; nothing is skipped or added. With a complete chain and no opt-out, the chain is every name the zone has, so `-permute` tests only the variants it holds. The names are never recovered from the hashes: a name no wordlist or source proposes stays hidden.

@@ -28,12 +28,12 @@ type ZoneOptions struct {
 	// the probe, one query per name.
 	WalkNSEC bool
 
-	// Rate paces the NSEC walk's queries, per second. Zero sends them
-	// unpaced.
+	// Rate paces the NSEC walk's queries, and NSEC3Collect's, per second.
+	// Zero sends them unpaced.
 	Rate int
 
-	// MaxQueries caps the NSEC walk's queries. Zero means the built-in cap
-	// of 10,000.
+	// MaxQueries caps the NSEC walk's queries, and NSEC3Collect's. Zero
+	// means the built-in cap of 10,000.
 	MaxQueries int
 
 	// Attempts is how many times a step of the NSEC walk is sent when the
@@ -88,41 +88,50 @@ func ProbeZone(ctx context.Context, domain string, opts ZoneOptions) (ZoneInfo, 
 // skip reports (#372), nor returns or asks about names it reports in an NSEC
 // walk; nil skips none. noTransfer skips the transfers, for NSECWalk.
 func probeZone(ctx context.Context, domain string, opts ZoneOptions, skip func(string) bool, noTransfer bool) (ZoneInfo, error) {
+	info, _, err := askZone(ctx, domain, opts, skip, axfr.Ask{Transfer: !noTransfer, Walk: opts.WalkNSEC})
+	return info, err
+}
+
+// askZone checks domain and opts and makes the request ask describes (its
+// Transfer, Walk and Collect) of domain's name servers, with opts' bounds,
+// skipping what skip reports, as probeZone does. It returns the attempt's
+// whole result too, for NSEC3Collect's chain (#608).
+func askZone(ctx context.Context, domain string, opts ZoneOptions, skip func(string) bool, ask axfr.Ask) (ZoneInfo, axfr.Result, error) {
 	domain, _, err := validate.NormalizeDomain(domain)
 	if err != nil {
-		return ZoneInfo{}, fmt.Errorf("subenum: domain: %w", err)
+		return ZoneInfo{}, axfr.Result{}, fmt.Errorf("subenum: domain: %w", err)
 	}
 	if opts.Timeout < 0 {
-		return ZoneInfo{}, fmt.Errorf("subenum: Timeout must not be negative, got %s", opts.Timeout)
+		return ZoneInfo{}, axfr.Result{}, fmt.Errorf("subenum: Timeout must not be negative, got %s", opts.Timeout)
 	}
 	if opts.Rate < 0 || opts.MaxQueries < 0 {
-		return ZoneInfo{}, fmt.Errorf("subenum: Rate and MaxQueries must not be negative, got %d and %d", opts.Rate, opts.MaxQueries)
+		return ZoneInfo{}, axfr.Result{}, fmt.Errorf("subenum: Rate and MaxQueries must not be negative, got %d and %d", opts.Rate, opts.MaxQueries)
 	}
 	if opts.Attempts < 0 {
-		return ZoneInfo{}, fmt.Errorf("subenum: Attempts must not be negative, got %d", opts.Attempts)
+		return ZoneInfo{}, axfr.Result{}, fmt.Errorf("subenum: Attempts must not be negative, got %d", opts.Attempts)
 	}
 	resolver := orDefaultString(opts.Resolver, DefaultResolver)
 	if normalized, err := validate.NormalizeDNSServer(resolver); err == nil {
 		resolver = normalized
 	}
 	if err := validate.DNSServer(resolver); err != nil {
-		return ZoneInfo{}, fmt.Errorf("subenum: Resolver %s: %w", dns.DisplayServer(resolver), err)
+		return ZoneInfo{}, axfr.Result{}, fmt.Errorf("subenum: Resolver %s: %w", dns.DisplayServer(resolver), err)
 	}
 	timeout := opts.Timeout
 	if timeout == 0 {
 		timeout = DefaultTimeout
 	}
-	ask := axfr.Ask{Transfer: !noTransfer, Walk: opts.WalkNSEC, Resolver: resolver, Port: zonePort, Timeout: timeout,
-		MaxQueries: opts.MaxQueries, Rate: opts.Rate, Attempts: opts.Attempts, Skip: skip}
+	ask.Resolver, ask.Port, ask.Timeout, ask.Skip = resolver, zonePort, timeout, skip
+	ask.MaxQueries, ask.Rate, ask.Attempts = opts.MaxQueries, opts.Rate, opts.Attempts
 	r := axfr.Try(ctx, domain, ask.Options())
 	info := ZoneInfo{Names: r.Names, TransferAllowed: r.Allowed, Denial: string(r.Denial), Walked: r.Walked, WalkStop: r.WalkStop}
 	if err := ctx.Err(); err != nil {
-		return info, err
+		return info, r, err
 	}
 	if r.Err != "" {
-		return info, fmt.Errorf("subenum: zone transfer of %s: %s", domain, r.Err)
+		return info, r, fmt.Errorf("subenum: zone transfer of %s: %s", domain, r.Err)
 	}
-	return info, nil
+	return info, r, nil
 }
 
 // zonePort is the port transfers go to; tests point it at a local server.
@@ -161,7 +170,7 @@ func (z zoneSource) names(ctx context.Context, domain string, skip func(string) 
 // ProbeZone with WalkNSEC set but no transfer. The walk asks the domain's own
 // name server, paced by opts.Rate (not Config.Rate) and capped by
 // opts.MaxQueries; Config.Exclude applies to it. An NSEC3 or unsigned zone
-// gives no names and no error.
+// gives no names and no error; for an NSEC3 zone, use NSEC3Collect.
 func NSECWalk(opts ZoneOptions) Source {
 	return walkSource(opts)
 }
@@ -185,4 +194,39 @@ func (w walkSource) names(ctx context.Context, domain string, skip func(string) 
 		return nil, err
 	}
 	return info.Walked, nil
+}
+
+// NSEC3Collect returns the source behind the CLI's -nsec3-collect (#477,
+// #608): when the domain's zone is signed with NSEC3, a scan gathers its
+// chain of hashed names, with no zone transfer, and hashes every candidate
+// (Words, then the other Sources' names) with the zone's parameters. The
+// candidates whose hash the chain holds are tested before the rest, and
+// their results name "nsec3" among their Sources. It adds no names and
+// skips none. The collection asks the domain's own name server about random
+// names, never a real one, paced by opts.Rate (not Config.Rate) and capped
+// by opts.MaxQueries; Config.Exclude applies to the name servers. A zone
+// signed with plain NSEC or unsigned is not collected, which is no error.
+//
+// Used directly, outside a scan, Names gathers nothing and returns no
+// names: the chain only orders a scan's candidates.
+func NSEC3Collect(opts ZoneOptions) Source {
+	return collectSource(opts)
+}
+
+type collectSource ZoneOptions
+
+// Name labels the source in Result.Sources as the CLI does.
+func (collectSource) Name() string { return candidates.NSEC3 }
+
+// Names returns no names: see NSEC3Collect.
+func (collectSource) Names(context.Context, string) ([]string, error) { return nil, nil }
+
+// chain gathers domain's NSEC3 chain, skipping the name servers skip rules
+// out of scope; nil, with no error, when the zone is not signed with NSEC3.
+func (c collectSource) chain(ctx context.Context, domain string, skip func(string) bool) (*dns.NSEC3Chain, error) {
+	_, r, err := askZone(ctx, domain, ZoneOptions(c), skip, axfr.Ask{Collect: true})
+	if err != nil {
+		return nil, err
+	}
+	return r.Chain, nil
 }

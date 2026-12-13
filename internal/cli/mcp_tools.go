@@ -15,6 +15,7 @@ import (
 	"github.com/TMHSDigital/subenum/internal/candidates"
 	"github.com/TMHSDigital/subenum/internal/diff"
 	"github.com/TMHSDigital/subenum/internal/dns"
+	"github.com/TMHSDigital/subenum/internal/libhook"
 	"github.com/TMHSDigital/subenum/internal/mcp"
 	"github.com/TMHSDigital/subenum/internal/passive"
 	"github.com/TMHSDigital/subenum/internal/scan"
@@ -163,6 +164,9 @@ type labScanArgs struct {
 	// -axfr and -nsec-walk do; the lab server answers for them (#475).
 	ZoneTransfer bool `json:"zone_transfer"`
 	NSECWalk     bool `json:"nsec_walk"`
+	// NSEC3Collect gathers the lab zone's NSEC3 chain first, as
+	// -nsec3-collect does (#608).
+	NSEC3Collect bool `json:"nsec3_collect"`
 	remediation
 }
 
@@ -178,6 +182,7 @@ func labScanTool(cfg mcpConfig) mcp.Tool {
 		{"force", map[string]any{"type": "boolean", "description": "Scan a wildcard zone anyway, filtering answers that match the wildcard."}},
 		{"zone_transfer", map[string]any{"type": "boolean", "description": "Before the scan, ask the zone's name servers for a full zone transfer (AXFR), as in lab7-zone-transfer. The names it gives are added like a source's and verified by a lookup; the report's zone_transfer says which name servers allowed one."}},
 		{"nsec_walk", map[string]any{"type": "boolean", "description": "Before the scan, walk the zone's NSEC chain to list its names, as in lab8-nsec-walk. Works only on a zone signed with plain NSEC; the walk's queries come out of max_queries and are paced by rate. The report's nsec_walk says how many names it listed, or why it stopped."}},
+		{"nsec3_collect", map[string]any{"type": "boolean", "description": nsec3CollectDescription}},
 	}, remediationProps...))
 	return mcp.Tool{
 		Name:         "lab_scan",
@@ -231,15 +236,16 @@ func labScanTool(cfg mcpConfig) mcp.Tool {
 			defer srv.Close()
 			scanCfg.Resolver = srv.Addr
 			var zone mcpZone
-			if (args.ZoneTransfer || args.NSECWalk) && !scan.TargetOutOfScope(scanCfg.Exclude, labDomain) {
+			if (args.ZoneTransfer || args.NSECWalk || args.NSEC3Collect) && !scan.TargetOutOfScope(scanCfg.Exclude, labDomain) {
 				// The lab server answers for every name server, so nothing
 				// leaves the machine (#434, #475).
-				zone = mcpAskZone(ctx, labDomain, &scanCfg, mcpZoneAsk{transfer: args.ZoneTransfer, walk: args.NSECWalk,
+				zone = mcpAskZone(ctx, labDomain, &scanCfg, mcpZoneAsk{transfer: args.ZoneTransfer, walk: args.NSECWalk, collect: args.NSEC3Collect,
 					resolver: srv.Addr, server: srv.Addr, timeout: labTimeout, rate: args.Rate})
 			}
-			report := runMCPCall(ctx, scanCfg, args.Offset, args.Permute, mcpZoneAccess{server: srv.Addr})
+			report := runMCPCall(ctx, scanCfg, args.Offset, args.Permute, mcpZoneAccess{server: srv.Addr}, zone.order)
 			report.Scenario = args.Scenario
 			report.ZoneTransfer, report.NSECWalk = zone.transfer, zone.walk
+			report.NSEC3Collect = zone.collectReport()
 			// What the call found against the names the scenario defines,
 			// so an agent can tell a partial run from a complete one (#529).
 			if report.Verdict != "not_run" {
@@ -271,8 +277,15 @@ type scanArgs struct {
 	// under the same -axfr opt-in, since its queries go to the zone's own
 	// name servers (#475).
 	NSECWalk bool `json:"nsec_walk"`
+	// NSEC3Collect gathers an NSEC3 zone's chain before the scan; offered
+	// under the same -axfr opt-in (#608).
+	NSEC3Collect bool `json:"nsec3_collect"`
 	remediation
 }
+
+// nsec3CollectDescription is the nsec3_collect argument of lab_scan and
+// scan (#608).
+const nsec3CollectDescription = "Before the scan, gather the zone's chain of hashed names when it is signed with NSEC3 (zone_transfer's denial says nsec3), as the command line's -nsec3-collect does, asking about random names, never a real one. It adds no names: the candidates whose hash the chain holds are tested first, and with a complete chain, permute tests only the variants it holds. The collection's queries go to the zone's own name servers, are paced by the rate and come out of max_queries; the report's nsec3_collect says how many hashes it gathered and candidates it matched, or why it stopped."
 
 func scanTool(cfg mcpConfig) mcp.Tool {
 	props := schemaObject{
@@ -288,6 +301,7 @@ func scanTool(cfg mcpConfig) mcp.Tool {
 	if cfg.axfr {
 		props = append(props, schemaField{"zone_transfer", map[string]any{"type": "boolean", "description": "Before the scan, ask each of the domain's name servers for a full zone transfer (AXFR), and one how the zone proves a name does not exist. The names a transfer gives are added like a source's and verified by a lookup. A server that allows it is a finding: the report's zone_transfer lists them. These queries go to the domain's own name servers, about four per server, and are not paced."}})
 		props = append(props, schemaField{"nsec_walk", map[string]any{"type": "boolean", "description": "Before the scan, walk the zone's NSEC chain to list its names, when the domain is signed with plain NSEC (zone_transfer's denial says nsec). Walked names are added like a source's and verified by a lookup. The walk's queries go to the domain's own name servers, are paced by the operator's rate and come out of max_queries; the report's nsec_walk says how many names it listed, or why it stopped."}})
+		props = append(props, schemaField{"nsec3_collect", map[string]any{"type": "boolean", "description": nsec3CollectDescription}})
 	}
 	schema := inputSchema(append(props, remediationProps...), "domain")
 	var calls atomic.Int64 // scan calls this session has made
@@ -304,8 +318,8 @@ func scanTool(cfg mcpConfig) mcp.Tool {
 			if err := strictUnmarshal(raw, &args); err != nil {
 				return mcp.Errorf("invalid arguments: %v", err)
 			}
-			if (args.ZoneTransfer || args.NSECWalk) && !cfg.axfr {
-				return mcp.Errorf("zone transfers and NSEC walks are off: the operator did not start the server with -axfr")
+			if (args.ZoneTransfer || args.NSECWalk || args.NSEC3Collect) && !cfg.axfr {
+				return mcp.Errorf("zone transfers, NSEC walks and NSEC3 collections are off: the operator did not start the server with -axfr")
 			}
 			var counted []*countedSource
 			for _, name := range args.Sources {
@@ -372,12 +386,13 @@ func scanTool(cfg mcpConfig) mcp.Tool {
 				return mcp.Errorf("session budget spent: the operator allows %d scan calls per session (-max-calls)", cfg.maxCalls)
 			}
 			var zone mcpZone
-			if (args.ZoneTransfer || args.NSECWalk) && !scan.TargetOutOfScope(scanCfg.Exclude, domain) {
-				zone = mcpAskZone(ctx, domain, &scanCfg, mcpZoneAsk{transfer: args.ZoneTransfer, walk: args.NSECWalk,
+			if (args.ZoneTransfer || args.NSECWalk || args.NSEC3Collect) && !scan.TargetOutOfScope(scanCfg.Exclude, domain) {
+				zone = mcpAskZone(ctx, domain, &scanCfg, mcpZoneAsk{transfer: args.ZoneTransfer, walk: args.NSECWalk, collect: args.NSEC3Collect,
 					resolver: cfg.dnsServer, port: cfg.transferPort, timeout: cfg.timeout, rate: cfg.rate})
 			}
-			report := runMCPCall(ctx, scanCfg, args.Offset, args.Permute, mcpZoneAccess{allowed: cfg.axfr})
+			report := runMCPCall(ctx, scanCfg, args.Offset, args.Permute, mcpZoneAccess{allowed: cfg.axfr}, zone.order)
 			report.ZoneTransfer, report.NSECWalk = zone.transfer, zone.walk
+			report.NSEC3Collect = zone.collectReport()
 			for _, c := range counted {
 				s := mcpSource{Name: c.name, Names: c.names}
 				var tr *passive.Truncated
@@ -395,20 +410,35 @@ func scanTool(cfg mcpConfig) mcp.Tool {
 }
 
 // mcpZoneAsk is what a call asks a domain's name servers for before its
-// scan, and how: zone_transfer and nsec_walk (#405, #475).
+// scan, and how: zone_transfer, nsec_walk and nsec3_collect (#405, #475,
+// #608).
 type mcpZoneAsk struct {
-	transfer, walk bool
-	resolver       string // finds the name servers
-	server         string // set in a lab: receives every zone query (#434)
-	port           string // transfers' port outside a lab; "" is 53
-	timeout        time.Duration
-	rate           int // paces the walk; 0 is unpaced
+	transfer, walk, collect bool
+	resolver                string // finds the name servers
+	server                  string // set in a lab: receives every zone query (#434)
+	port                    string // transfers' port outside a lab; "" is 53
+	timeout                 time.Duration
+	rate                    int // paces the walk and the collection; 0 is unpaced
 }
 
 // mcpZone is what the name servers gave, for the report.
 type mcpZone struct {
 	transfer *mcpZoneTransfer
 	walk     *mcpNSECWalk
+	// collect is the NSEC3 collection's report, and order the chain it
+	// gathered, which the library fills in with the candidates it matched
+	// (#608); both nil without nsec3_collect.
+	collect *mcpNSEC3Collect
+	order   *libhook.NSEC3Order
+}
+
+// collectReport is the report's nsec3_collect, with the candidates the
+// scan matched against the chain.
+func (z mcpZone) collectReport() *mcpNSEC3Collect {
+	if z.collect != nil && z.order != nil {
+		z.collect.Matched = z.order.Matched
+	}
+	return z.collect
 }
 
 // mcpAskZone asks domain's name servers for a zone transfer and walks a
@@ -423,7 +453,7 @@ func mcpAskZone(ctx context.Context, domain string, scanCfg *subenum.Config, ask
 	if scanCfg.MaxDuration > 0 {
 		deadline = time.Now().Add(scanCfg.MaxDuration)
 	}
-	req := axfr.Ask{Transfer: ask.transfer, Walk: ask.walk, Resolver: ask.resolver, Port: ask.port, Server: ask.server, Timeout: ask.timeout,
+	req := axfr.Ask{Transfer: ask.transfer, Walk: ask.walk, Collect: ask.collect, Resolver: ask.resolver, Port: ask.port, Server: ask.server, Timeout: ask.timeout,
 		MaxQueries: scanCfg.MaxQueries, Rate: ask.rate, Attempts: 2, Deadline: deadline, Skip: skip}
 	r := axfr.Try(ctx, domain, req.Options())
 	var z mcpZone
@@ -438,8 +468,18 @@ func mcpAskZone(ctx context.Context, domain string, scanCfg *subenum.Config, ask
 	if ask.walk {
 		z.walk = &mcpNSECWalk{Names: len(r.Walked), Queries: r.Queries, Stop: r.WalkStop, Error: r.Err}
 		scanCfg.Sources = append(scanCfg.Sources, namesSource{name: candidates.NSEC, names: r.Walked})
-		// The walk's queries come out of the call's budget; the scan keeps
-		// at least one name, and what is left of the time.
+	}
+	if ask.collect {
+		z.collect = &mcpNSEC3Collect{Queries: r.Queries, Stop: r.CollectStop, Error: r.Err}
+		if c := r.Chain; c != nil {
+			z.collect.Hashes, z.collect.Complete = len(c.Hashes), c.Complete
+		}
+		z.order = &libhook.NSEC3Order{Chain: r.Chain}
+	}
+	if ask.walk || ask.collect {
+		// The walk's and the collection's queries come out of the call's
+		// budget; the scan keeps at least one name, and what is left of
+		// the time.
 		scanCfg.MaxQueries = max(scanCfg.MaxQueries-int(r.Queries), 1)
 		if !deadline.IsZero() {
 			scanCfg.MaxDuration = max(time.Until(deadline), time.Millisecond)

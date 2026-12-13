@@ -75,7 +75,7 @@ func finishedPermutation(ctx context.Context, p permuteInput) *permutationResult
 	if len(rel) == 0 {
 		return nil
 	}
-	perms, _ = nsec3Narrow(ctx, p.target, perms, p.nsec3)
+	perms, _ = passes.NSEC3Narrow(ctx, p.target, perms, p.nsec3)
 	res := &permutationResult{seeds: len(rel), candidates: len(perms), found: p.restoredHits}
 	if p.prev != nil {
 		res.pass = targetResult{done: true, final: p.prev.event()}
@@ -100,9 +100,9 @@ func runPermutationPass(ctx context.Context, s *session, p permuteInput) *permut
 	// A complete NSEC3 chain without opt-out lists every name the zone
 	// holds: only the variants it holds can exist (#477).
 	all := len(perms)
-	perms, narrowed := nsec3Narrow(ctx, target, perms, p.nsec3)
+	perms, narrowed := passes.NSEC3Narrow(ctx, target, perms, p.nsec3)
 	if narrowed {
-		out.Info("Permutation pass for %s: the NSEC3 chain is complete; testing only the %d of %d candidates it holds", target, len(perms), all)
+		out.Info("Permutation pass for %s: %s", target, passes.NSEC3Narrowed(len(perms), all))
 	}
 	res := &permutationResult{seeds: len(rel), candidates: len(perms), found: p.restoredHits}
 	if len(perms) == 0 {

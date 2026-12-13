@@ -38,7 +38,8 @@ type mcpReport struct {
 	// ZoneTransfer and Permutation are set when the call asked for them
 	// (#405).
 	ZoneTransfer *mcpZoneTransfer `json:"zone_transfer,omitempty"`
-	NSECWalk     *mcpNSECWalk     `json:"nsec_walk,omitempty"` // nsec_walk calls only (#475)
+	NSECWalk     *mcpNSECWalk     `json:"nsec_walk,omitempty"`     // nsec_walk calls only (#475)
+	NSEC3Collect *mcpNSEC3Collect `json:"nsec3_collect,omitempty"` // nsec3_collect calls only (#608)
 	Permutation  *mcpPermutation  `json:"permutation,omitempty"`
 	Lab          *labzone.Score   `json:"lab,omitempty"` // lab_scan only: the score against the scenario (#529)
 	PTR          *mcpPTR          `json:"ptr,omitempty"` // ptr calls only (#476)
@@ -67,6 +68,19 @@ type mcpNSECWalk struct {
 	Queries int64  `json:"queries"`
 	Stop    string `json:"stop,omitempty"`
 	Error   string `json:"error,omitempty"`
+}
+
+// mcpNSEC3Collect is what a call's nsec3_collect gathered (#608): the
+// hashes of the zone's NSEC3 chain, whether it closed, the candidates whose
+// hash it held, which were tested first, the queries sent to the zone's
+// name servers, and why the collection stopped early, or did not run.
+type mcpNSEC3Collect struct {
+	Hashes   int    `json:"hashes"`
+	Complete bool   `json:"complete"`
+	Matched  int    `json:"matched"`
+	Queries  int64  `json:"queries"`
+	Stop     string `json:"stop,omitempty"`
+	Error    string `json:"error,omitempty"`
 }
 
 // mcpPTR is the pass a call's ptr ran after the scan (#476): how many
@@ -133,7 +147,7 @@ func noInconclusiveList(o *scan.Options) { o.ListInconclusive = false }
 // name servers (the delegation checks NS in types asks for), as the command
 // line's lab mode sends them, so a lab call sends nothing off the machine
 // (#515). "" sends them to the name servers' addresses.
-func runMCPScan(ctx context.Context, cfg subenum.Config, offset int, zone mcpZoneAccess, perm *libhook.Permutation) *mcpReport {
+func runMCPScan(ctx context.Context, cfg subenum.Config, offset int, zone mcpZoneAccess, perm *libhook.Permutation, order *libhook.NSEC3Order) *mcpReport {
 	cfg.Logf = func(string, ...any) {} // standard output carries the protocol
 	// The report never lists inconclusive names, so the scan keeps none (#349).
 	events, err := libhook.Run[subenum.Config, subenum.Event](ctx, cfg, libhook.Hooks{Tweak: func(o *scan.Options) {
@@ -142,7 +156,7 @@ func runMCPScan(ctx context.Context, cfg subenum.Config, offset int, zone mcpZon
 		// The delegation check of NS names asks the zone's own name
 		// servers: only a lab's server, or with the operator's -axfr.
 		o.NoParentChecks = zone.server == "" && !zone.allowed
-	}, Permute: perm})
+	}, Permute: perm, NSEC3: order})
 	if err != nil {
 		return notRunReport(cfg, err)
 	}
@@ -195,12 +209,12 @@ func runMCPScan(ctx context.Context, cfg subenum.Config, offset int, zone mcpZon
 // runMCPCall runs a call's scan and, when it asked for permute, the
 // permutation pass the library runs after the scan and before the PTR
 // pass, as the command line does (#405, #506).
-func runMCPCall(ctx context.Context, cfg subenum.Config, offset int, permute bool, zone mcpZoneAccess) *mcpReport {
+func runMCPCall(ctx context.Context, cfg subenum.Config, offset int, permute bool, zone mcpZoneAccess, order *libhook.NSEC3Order) *mcpReport {
 	var perm *libhook.Permutation
 	if permute {
 		perm = &libhook.Permutation{}
 	}
-	report := runMCPScan(ctx, cfg, offset, zone, perm)
+	report := runMCPScan(ctx, cfg, offset, zone, perm, order)
 	if permute {
 		report.Permutation = permutationReport(ctx, report, perm)
 	}
@@ -409,6 +423,14 @@ var mcpReportSchema = json.RawMessage(`{
       "stop": {"type": "string", "description": "why the walk ended before listing the whole zone, or did not run (an NSEC3 or unsigned zone cannot be walked)"},
       "error": {"type": "string"}
     }, "required": ["names", "queries"]},
+    "nsec3_collect": {"type": "object", "description": "nsec3_collect calls only", "properties": {
+      "hashes": {"type": "integer", "description": "hashed names gathered from the zone's NSEC3 chain"},
+      "complete": {"type": "boolean", "description": "the chain closed: hashes is every name of the zone"},
+      "matched": {"type": "integer", "description": "candidates whose hash the chain holds; they were tested first"},
+      "queries": {"type": "integer", "description": "queries sent to the zone's name servers, the lookups that found them included; they came out of max_queries"},
+      "stop": {"type": "string", "description": "why the collection ended before the chain closed, or did not run (a zone signed with plain NSEC, or unsigned, has no NSEC3 chain)"},
+      "error": {"type": "string"}
+    }, "required": ["hashes", "complete", "matched", "queries"]},
     "permutation": {"type": "object", "description": "permute calls only: the pass over variants of the names found", "properties": {
       "candidates": {"type": "integer", "description": "variants not already tested"},
       "tested": {"type": "integer"},

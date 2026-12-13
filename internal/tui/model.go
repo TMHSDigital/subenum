@@ -352,8 +352,9 @@ func loadWordlistCmd(ctx context.Context, vals formValues, o Options) tea.Cmd {
 		if err != nil || poolErr != nil || len(entries) == 0 && !vals.noWordlist || !sources && !zone && !srv {
 			return msg
 		}
-		if vals.nsecWalk && vals.MaxDuration > 0 {
-			// Max Duration covers the walk, as -max-duration does (#437).
+		if (vals.nsecWalk || vals.nsec3Collect) && vals.MaxDuration > 0 {
+			// Max Duration covers the walk and the collection, as
+			// -max-duration does (#437, #477).
 			msg.deadline = time.Now().Add(vals.MaxDuration)
 		}
 		// The zone is asked while the sources are, as on the command line
@@ -392,6 +393,19 @@ func loadWordlistCmd(ctx context.Context, vals formValues, o Options) tea.Cmd {
 		}
 		if z := msg.zone; z != nil {
 			z.addedAXFR, z.addedNSEC = added.Transfer, added.Walked
+			if vals.nsec3Collect && z.Chain != nil {
+				// The candidates the chain holds are tested first and name
+				// nsec3; none is added or skipped, as -nsec3-collect does
+				// (#477, #608).
+				entries, extra := msg.cands.Lists()
+				first, matched, checked := passes.NSEC3Matches(ctx, vals.Domain, entries, extra, z.Chain, scan.Excluder(vals.Exclude))
+				msg.cands.AddUnseeded(candidates.NSEC3, matched)
+				z.first = first
+				if all := len(entries) + len(extra); checked < all && ctx.Err() == nil {
+					z.matchNotes = append(z.matchNotes, passes.NSEC3PartialNote(checked, all))
+				}
+				z.matchNotes = append(z.matchNotes, passes.NSEC3MatchedNote(len(first), vals.Domain))
+			}
 		}
 		if srv {
 			msg.srvNames, msg.srvAdded = len(candidates.ServiceNames()), added.ServiceNames
@@ -401,8 +415,17 @@ func loadWordlistCmd(ctx context.Context, vals formValues, o Options) tea.Cmd {
 	}
 }
 
+// nsec3Chain is the chain NSEC3 Collect gathered, which narrows the
+// permutation pass when it is complete (#608); nil without one.
+func (m Model) nsec3Chain() *dns.NSEC3Chain {
+	if m.zone == nil || !m.vals.nsec3Collect {
+		return nil
+	}
+	return m.zone.Chain
+}
+
 // askingZone reports whether the scan asks the domain's name servers first:
-// Zone Transfer or NSEC Walk is on, outside simulation mode, for a domain
+// Zone Transfer, NSEC Walk or NSEC3 Collect is on, outside simulation mode, for a domain
 // Exclude does not rule out, which the scan's preflight refuses (#372, #418).
 func askingZone(vals formValues) bool {
 	return vals.zoneLookup() && !vals.Simulate && !scan.TargetOutOfScope(vals.Exclude, vals.Domain)
@@ -553,7 +576,14 @@ func (m Model) startTarget(ctx context.Context, loaded wordlistLoadedMsg) (tea.M
 		m.scanView.addMessage(dimStyle.Render(passive.AddedLine(label, len(l.Names), vals.Domain, l.added)))
 	}
 	if vals.zoneLookup() && vals.Simulate {
-		m.scanView.addMessage(dimStyle.Render(report.SimulationNote("Zone Transfer and NSEC Walk are", false)))
+		subject := "Zone Transfer and NSEC Walk are"
+		switch {
+		case !vals.axfr && !vals.nsecWalk:
+			subject = "NSEC3 Collect is"
+		case vals.nsec3Collect:
+			subject = "Zone Transfer, NSEC Walk and NSEC3 Collect are"
+		}
+		m.scanView.addMessage(dimStyle.Render(report.SimulationNote(subject, false)))
 	}
 	// Same lines as the CLI's -axfr and -nsec-walk (#418).
 	if z := m.zone; z != nil {
@@ -569,6 +599,9 @@ func (m Model) startTarget(ctx context.Context, loaded wordlistLoadedMsg) (tea.M
 		}
 		if vals.nsecWalk && len(z.Walked) > 0 {
 			m.scanView.addMessage(dimStyle.Render(passive.AddedLine("NSEC walk", len(z.Walked), vals.Domain, z.addedNSEC)))
+		}
+		for _, note := range z.matchNotes {
+			m.scanView.addMessage(dimStyle.Render(note))
 		}
 	}
 
@@ -588,6 +621,9 @@ func (m Model) startTarget(ctx context.Context, loaded wordlistLoadedMsg) (tea.M
 	opts := vals.options(entries, seed)
 	opts.Extra = loaded.extra
 	opts.Pool = pool
+	if z := loaded.zone; z != nil {
+		opts.First = z.first // the candidates the NSEC3 chain holds (#608)
+	}
 	if vals.MaxDuration > 0 {
 		// The budget starts with the scan, as -max-duration's starts when the
 		// CLI's scans do (#274), or with the NSEC walk before it (#418).
@@ -730,7 +766,7 @@ func (m Model) updateScan(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// The main pass finished and a permutation pass follows (#274): its
 		// candidates are built off the event loop, and beginPermutation runs
 		// when they arrive.
-		return m, tea.Batch(svCmd, permutationCmd(m.vals.Domain, m.entries, m.extra, m.names, m.cands))
+		return m, tea.Batch(svCmd, permutationCmd(m.vals.Domain, m.entries, m.extra, m.names, m.cands, m.nsec3Chain()))
 	case ev.Kind == scan.EventDone && ev.Stopped && m.scanView.main == nil:
 		// The scan stopped before testing candidates (an early error such as a
 		// wildcard zone without Force, #99): close the file without finalizing,
@@ -828,6 +864,9 @@ func (m Model) beginPermutation(msg permutationReadyMsg) (tea.Model, tea.Cmd) {
 	}
 	if msg.seeds > 0 {
 		sv.perm = &permutationPass{seeds: msg.seeds, candidates: len(msg.candidates)}
+	}
+	if msg.narrowed != "" {
+		sv.addMessage(dimStyle.Render("Permutation pass: " + msg.narrowed))
 	}
 	if len(msg.candidates) == 0 || sv.aborted {
 		return m.afterPermutation()
@@ -1166,6 +1205,7 @@ func (m *Model) summaryTarget(final scan.Event) output.TargetSummary {
 	report.Sources(&t, lookups, m.foundBy)
 	if z := m.zone; z != nil {
 		report.Zone(&t, z.Result, m.foundBy) // the same zone fields as the CLI's
+		report.NSEC3(&t, z.Chain, z.CollectStop, len(z.first), m.foundBy)
 	}
 	m.scanView.perm.summarize(&t, m.scanView.aborted, m.scanView.errText)
 	m.scanView.ptrp.summarize(&t, m.scanView.aborted, m.scanView.errText)

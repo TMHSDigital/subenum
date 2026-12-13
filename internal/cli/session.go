@@ -19,6 +19,7 @@ import (
 	"github.com/TMHSDigital/subenum/internal/dns"
 	"github.com/TMHSDigital/subenum/internal/labzone"
 	"github.com/TMHSDigital/subenum/internal/output"
+	"github.com/TMHSDigital/subenum/internal/passes"
 	"github.com/TMHSDigital/subenum/internal/passive"
 	"github.com/TMHSDigital/subenum/internal/report"
 	"github.com/TMHSDigital/subenum/internal/scan"
@@ -995,13 +996,13 @@ func (s *session) prepareTarget(ctx context.Context, i int, target string, la *l
 		entries, extra := cands.Lists()
 		var matched []string
 		var checked int
-		first, matched, checked = nsec3Matches(ctx, target, entries, extra, p.axfr.chain, scan.Excluder(s.in.excludes))
+		first, matched, checked = passes.NSEC3Matches(ctx, target, entries, extra, p.axfr.chain, scan.Excluder(s.in.excludes))
 		cands.AddUnseeded(candidates.NSEC3, matched)
 		p.axfr.matched = len(first)
 		if all := len(entries) + len(extra); checked < all && ctx.Err() == nil {
-			out.Info("NSEC3 collection: hashing the candidates with the zone's parameters reached its limit; only the first %d of %d were matched", checked, all)
+			out.Info("%s", passes.NSEC3PartialNote(checked, all))
 		}
-		out.Info("NSEC3 collection: %d of the candidates under %s are in the chain; testing them first", len(first), target)
+		out.Info("%s", passes.NSEC3MatchedNote(len(first), target))
 	}
 	// The source names stay apart from the wordlist's entries, which every
 	// -dL target shares: joining them would copy the whole list (#365).

@@ -38,8 +38,8 @@ defines: how many were found, which were missed and the record types that
 find them, the names it makes fail, and results it does not define. It is the place for an agent to learn what wildcards, rate limits and a
 failing resolver do to a scan. Its `scenario` argument describes each
 scenario, from the opening comment of its zone file, so an agent can pick one
-and explain it. Its `zone_transfer` and `nsec_walk` arguments ask the lab
-zone's name servers first, as `-axfr` and `-nsec-walk` do, so an agent can
+and explain it. Its `zone_transfer`, `nsec_walk` and `nsec3_collect` arguments ask the lab
+zone's name servers first, as `-axfr`, `-nsec-walk` and `-nsec3-collect` do, so an agent can
 practise Lab 7 (`lab7-zone-transfer`) and Lab 8 (`lab8-nsec-walk`); the lab
 server answers for the name servers, so they need no operator opt-in.
 
@@ -133,7 +133,7 @@ subenum mcp -allow example.com,example.org    # adds scan, for these domains
 | `-max-duration` | 2m | Longest one call may scan |
 | `-timeout` | 1000 | Live-scan lookup timeout in milliseconds |
 | `-sources` | none | Passive sources (`ct`, `wayback`, `certspotter`, `otx`) a `scan` call may ask for |
-| `-axfr` | off | Let a `scan` call ask the domain's name servers for a zone transfer (`zone_transfer`), walk its NSEC chain (`nsec_walk`), or check a SERVFAIL name for a dangling delegation (`NS` in `types`) |
+| `-axfr` | off | Let a `scan` call ask the domain's name servers for a zone transfer (`zone_transfer`), walk its NSEC chain (`nsec_walk`), gather its NSEC3 chain (`nsec3_collect`), or check a SERVFAIL name for a dangling delegation (`NS` in `types`) |
 | `-max-calls` | 100 | Most `scan` calls one session may make; with `-max-queries` it caps the session's live lookups. A call refused for its arguments (`not_run` before any query) does not count |
 
 Passive sources are off unless you enable them, because they send the domain
@@ -157,8 +157,16 @@ the chain, and the names are verified like a transfer's. The walk is paced by
 `-rate`, stops at `-max-duration`, and its queries come out of the call's
 `max_queries` (the scan keeps at least one name). The report's `nsec_walk`
 gives the `names` it listed, the `queries` sent, and a `stop` reason when it
-ended early or could not run (an NSEC3 or unsigned zone). Without `-axfr`, a
-call that sets `zone_transfer` or `nsec_walk` is refused.
+ended early or could not run (an NSEC3 or unsigned zone). For an NSEC3 zone,
+`-axfr` also gives `scan` an `nsec3_collect` argument, the command line's
+`-nsec3-collect`: it gathers the zone's chain of hashed names, adds no names,
+and has the candidates whose hash the chain holds tested first; with a
+complete chain, `permute` tests only the variants it holds. Its queries are
+paced and counted like the walk's, and the report's `nsec3_collect` gives the
+`hashes` gathered, whether the chain is `complete`, the candidates `matched`,
+the `queries` sent, and a `stop` reason when it ended early or could not run.
+Without `-axfr`, a call that sets `zone_transfer`, `nsec_walk` or
+`nsec3_collect` is refused.
 
 `NS` in a `scan` call's `types` also checks a name that fails with SERVFAIL
 for a dangling delegation by asking the domain's own name servers, as the

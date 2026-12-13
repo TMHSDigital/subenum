@@ -10,6 +10,7 @@ import (
 
 	"github.com/TMHSDigital/subenum/internal/axfr"
 	"github.com/TMHSDigital/subenum/internal/candidates"
+	"github.com/TMHSDigital/subenum/internal/dns"
 	"github.com/TMHSDigital/subenum/internal/output"
 	"github.com/TMHSDigital/subenum/internal/passes"
 	"github.com/TMHSDigital/subenum/internal/passive"
@@ -119,8 +120,9 @@ func (p *permutationPass) summarize(t *output.TargetSummary, interrupted bool, e
 type permutationReadyMsg struct {
 	seeds      int
 	candidates []string
-	tooLong    int  // candidates dropped: their full name would pass 253 characters
-	capped     bool // the candidates stopped at candidates.MaxPermutations (#472)
+	tooLong    int    // candidates dropped: their full name would pass 253 characters
+	capped     bool   // the candidates stopped at candidates.MaxPermutations (#472)
+	narrowed   string // a complete NSEC3 chain narrowed the candidates: the notice that says so (#608)
 }
 
 // permutationCmd builds the permutation pass's candidates in a tea.Cmd
@@ -128,7 +130,12 @@ type permutationReadyMsg struct {
 // main pass found and the ones the sources proposed; candidates that are
 // entries or seeds already are left out, so nothing is queried twice, and no
 // map as large as the wordlist is built (#321).
-func permutationCmd(domain string, entries, extra, found []string, cands *candidates.Set) tea.Cmd {
+//
+// A complete NSEC3 chain narrows them to the ones it holds, as on the
+// command line (#477, #608); chain is nil without NSEC3 Collect. The
+// hashing is bounded by its own budget, as the candidates are by
+// candidates.MaxPermutations.
+func permutationCmd(domain string, entries, extra, found []string, cands *candidates.Set, chain *dns.NSEC3Chain) tea.Cmd {
 	return func() tea.Msg {
 		var seeds map[string]struct{}
 		if cands != nil {
@@ -138,17 +145,28 @@ func permutationCmd(domain string, entries, extra, found []string, cands *candid
 		if len(rel) == 0 {
 			return permutationReadyMsg{}
 		}
-		return permutationReadyMsg{seeds: len(rel), candidates: perms, tooLong: tooLong, capped: capped}
+		msg := permutationReadyMsg{seeds: len(rel), tooLong: tooLong, capped: capped}
+		all := len(perms)
+		if kept, narrowed := passes.NSEC3Narrow(context.Background(), domain, perms, chain); narrowed {
+			perms, msg.narrowed = kept, passes.NSEC3Narrowed(len(kept), all)
+		}
+		msg.candidates = perms
+		return msg
 	}
 }
 
-// zoneAnswer is what the Zone Transfer and NSEC Walk fields got from the
-// domain's name servers before the scan (#418).
+// zoneAnswer is what the Zone Transfer, NSEC Walk and NSEC3 Collect fields
+// got from the domain's name servers before the scan (#418, #608).
 type zoneAnswer struct {
 	axfr.Result
 	notes     []string // the attempt's findings and warnings, for the scan screen
 	addedAXFR int      // transferred names that were not candidates already
 	addedNSEC int      // walked names that were not candidates already
+	// What the NSEC3 chain held of the candidates, as -nsec3-collect
+	// matches them (#608): their root indexes, tested first, and the notes
+	// that say so.
+	first      []int
+	matchNotes []string
 }
 
 // askZone asks the domain's name servers for a zone transfer, walks a
@@ -167,6 +185,7 @@ func askZone(ctx context.Context, vals formValues, o Options, deadline time.Time
 	ask := axfr.Ask{
 		Transfer: vals.axfr,
 		Walk:     vals.nsecWalk,
+		Collect:  vals.nsec3Collect,
 		Resolver: vals.DNSServer,
 		Server:   vals.ZoneServer, // a lab's server answers for every name server (#528)
 		Port:     o.TransferPort,

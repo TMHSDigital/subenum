@@ -60,7 +60,7 @@ func TestPermutationCappedNotice(t *testing.T) {
 	for i := range found {
 		found[i] = fmt.Sprintf("h%06d.example.com", i)
 	}
-	msg, ok := permutationCmd("example.com", nil, nil, found, nil)().(permutationReadyMsg)
+	msg, ok := permutationCmd("example.com", nil, nil, found, nil, nil)().(permutationReadyMsg)
 	if !ok || !msg.capped || len(msg.candidates) != candidates.MaxPermutations {
 		t.Fatalf("capped %v with %d candidates; want capped at %d", msg.capped, len(msg.candidates), candidates.MaxPermutations)
 	}
