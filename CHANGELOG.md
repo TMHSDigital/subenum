@@ -19,6 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The licence is declared as `GPL-3.0-or-later` everywhere, matching the grant in the source headers ("or (at your option) any later version"): `CITATION.cff`, the image's `org.opencontainers.image.licenses` label, the Homebrew formula, the Scoop manifest, the README and the site said `GPL-3.0-only` or `GPL-3.0`. A test now keeps every declaration and every Go licence header on the same grant (#587).
 
 ### Fixed
+- When `-axfr`, `-nsec-walk` or `-nsec3-collect` cannot look up a target's name servers, the error names the server that was asked (`-dns-server`, or the lab's local server) instead of the machine's system resolver, which never saw the query (#615).
 - A wordlist or `-hosts` entry in Unicode (`café`, `bücher.example.de`) is looked up in its punycode form, as a target is, instead of being skipped as invalid, and a Wayback host in Unicode is kept. In the TUI, an internationalized result is shown with its Unicode form next to the `xn--` one, and the filter matches either spelling (#610).
 
 ## [0.17.0] - 2026-12-12

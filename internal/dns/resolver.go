@@ -503,6 +503,19 @@ func (l Lookup) lookupOne(ctx context.Context, domain, t string, sendAt time.Tim
 	return recs, nil
 }
 
+// LookupNS is resolver.LookupNS under a wire budget, so a failure names the
+// server that was dialed rather than the system resolver Go's own
+// configuration holds, which saw no query (#615). It sends one query, and a
+// TCP retry of a truncated answer; ctx's limiter is not waited on.
+func LookupNS(ctx context.Context, resolver *net.Resolver, name string) ([]*net.NS, error) {
+	b := &wireBudget{prepaid: queriesPerType["NS"]}
+	ns, err := resolver.LookupNS(context.WithValue(ctx, budgetKey{}, b), name)
+	if err != nil {
+		return ns, b.fixErr(err)
+	}
+	return ns, nil
+}
+
 // probeExists is nameExists under one rate slot, l.Timeout and a wire
 // budget, as lookupOne runs a type's lookup.
 func (l Lookup) probeExists(ctx context.Context, domain string) error {

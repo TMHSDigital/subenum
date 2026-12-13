@@ -155,7 +155,7 @@ func NameServers(ctx context.Context, resolver *net.Resolver, target string, o O
 		return nil, 0, fmt.Errorf("%w: %w", ErrLookupFailed, err)
 	}
 	lookupCtx, cancel := context.WithTimeout(ctx, o.Timeout)
-	found, err := resolver.LookupNS(lookupCtx, target+".")
+	found, err := dns.LookupNS(lookupCtx, resolver, target+".") // names the queried server on failure (#615)
 	cancel()
 	queries++
 	// Go reports an answer without NS records as a not-found error, not as
