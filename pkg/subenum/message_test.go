@@ -42,7 +42,7 @@ func TestOptionsSetsEveryField(t *testing.T) {
 		"ResumeFollow":   "the library does not resume interrupted scans",
 		"Resolver":       "scan.Run builds the resolver from DNSServer",
 		"ZoneServer":     "the library does not run labs; delegation queries go to the zone's name servers",
-		"First":          "the library has no NSEC3 collection (#477): command line only",
+		"First":          "run sets it from the NSEC3 chain an NSEC3Collect source gathered (#608)",
 		"NoParentChecks": "set through libhook by subenum mcp without -axfr; the library always runs the check NS in Types asks for",
 		"Extra":          "run sets it from the Sources' names, apart from Words (#365)",
 	}

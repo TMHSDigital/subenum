@@ -221,3 +221,107 @@ func TestLaunchWarningsOnForm(t *testing.T) {
 		t.Errorf("form without warnings shows one:\n%s", view)
 	}
 }
+
+// TestNSEC3CollectScan covers #608: with NSEC3 Collect on, the TUI gathers
+// an NSEC3-signed zone's chain before the scan, as -nsec3-collect does: the
+// candidates it holds are tested first and name nsec3 among their sources,
+// the Stats File has the nsec3 object, and a complete chain narrows the
+// permutation pass to the variants it holds.
+func TestNSEC3CollectScan(t *testing.T) {
+	redirectConfig(t)
+	b, err := labs.Files.ReadFile("lab8-nsec-walk.zone")
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := strings.Replace(strings.Replace(string(b), "192.0.2.53", "127.0.0.1", 1), "$DNSSEC nsec", "$DNSSEC nsec3", 1)
+	zone, err := labzone.Parse(strings.NewReader(text))
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv, err := dnsserver.Listen(dnsserver.Options{}, zone.Handler([]string{"lab.example"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(srv.Close)
+	_, port, err := net.SplitHostPort(srv.Addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	wl := filepath.Join(dir, "wl.txt")
+	if err := os.WriteFile(wl, []byte("nope\nwww\nmail\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out := filepath.Join(dir, "out.jsonl")
+	stats := filepath.Join(dir, "run.json")
+
+	m := New(Options{Version: "test", TransferPort: port})
+	sized, _ := m.Update(tea.WindowSizeMsg{Width: 120, Height: 60})
+	m = sized.(Model)
+	for f, v := range map[int]string{
+		fieldDomain: "lab.example", fieldWordlist: wl, fieldDNSServer: srv.Addr,
+		fieldTypes: "A", fieldOutput: out, fieldFormat: "jsonl", fieldStats: stats,
+	} {
+		m.form.inputs[f].SetValue(v)
+	}
+	m.form.toggles[fieldNSEC3Collect] = true
+	m.form.toggles[fieldPermute] = true
+
+	next, load := m.Update(keyCtrlR)
+	m = next.(Model)
+	if m.form.err != "" || load == nil {
+		t.Fatalf("ctrl+r: error %q, load started %v", m.form.err, load != nil)
+	}
+	next, listen := m.Update(load())
+	m = drive(t, next.(Model), listen)
+
+	sv := m.scanView
+	notices := strings.Join(sv.messages, "\n")
+	if !sv.done || sv.failed() || sv.found != 2 {
+		t.Fatalf("done %v, failed %v, found %d; want a finished scan with 2 names\n%s", sv.done, sv.failed(), sv.found, notices)
+	}
+	for _, want := range []string{
+		"the chain of lab.example holds 8 hashed names",
+		"2 of the candidates under lab.example are in the chain; testing them first",
+		"the NSEC3 chain is complete; testing only the 0 of",
+	} {
+		if !strings.Contains(notices, want) {
+			t.Errorf("scan notices lack %q:\n%s", want, notices)
+		}
+	}
+
+	data, err := os.ReadFile(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSpace(string(data)), "\n")
+	got := map[string][]string{}
+	for _, line := range lines[:len(lines)-1] {
+		var r output.Result
+		if err := json.Unmarshal([]byte(line), &r); err != nil {
+			t.Fatalf("result line %q: %v", line, err)
+		}
+		got[r.Subdomain] = r.Sources
+	}
+	for _, name := range []string{"www.lab.example", "mail.lab.example"} {
+		if want := []string{"wordlist", "nsec3"}; !reflect.DeepEqual(got[name], want) {
+			t.Errorf("%s sources = %v, want %v (all results: %v)", name, got[name], want, got)
+		}
+	}
+
+	b, err = os.ReadFile(stats)
+	if err != nil {
+		t.Fatalf("no stats file: %v", err)
+	}
+	var s output.Summary
+	if err := json.Unmarshal(b, &s); err != nil || len(s.Targets) != 1 {
+		t.Fatalf("stats file (err %v): %s", err, b)
+	}
+	if n := s.Targets[0].NSEC3; n == nil || n.Hashes != 8 || !n.Complete || n.Matched != 2 || n.Found != 2 || n.Queries == 0 {
+		t.Errorf("stats nsec3 = %+v", n)
+	}
+	// The field is remembered for the next session, as NSEC Walk is.
+	if saved, _ := loadSavedConfig(); !saved.NSEC3Collect || !newFormModel(saved).toggles[fieldNSEC3Collect] {
+		t.Errorf("NSEC3 Collect was not saved: %+v", saved)
+	}
+}

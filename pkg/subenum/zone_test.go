@@ -13,6 +13,7 @@ import (
 
 	"github.com/TMHSDigital/subenum/internal/dnstest"
 	"github.com/TMHSDigital/subenum/internal/labzone"
+	"github.com/TMHSDigital/subenum/internal/libhook"
 	"github.com/TMHSDigital/subenum/pkg/subenum"
 )
 
@@ -306,5 +307,104 @@ func TestProbeZoneWalkAttempts(t *testing.T) {
 	opts.Attempts = -1
 	if _, err := subenum.ProbeZone(context.Background(), "example.test", opts); err == nil || !strings.Contains(err.Error(), "Attempts") {
 		t.Errorf("a negative Attempts: err = %v", err)
+	}
+}
+
+// TestNSEC3CollectSource covers #608: NSEC3Collect, the source behind the
+// CLI's -nsec3-collect, gathers an NSEC3-signed zone's chain without a zone
+// transfer and adds no names; the candidates whose hash the chain holds are
+// tested first and name nsec3 among their sources. Used directly, it gives
+// no names. A permute pass tests only the variants the complete chain holds.
+// A zone signed with plain NSEC is not collected and is no error.
+func TestNSEC3CollectSource(t *testing.T) {
+	z, err := labzone.Parse(strings.NewReader("$DNSSEC nsec3\n@ NS ns1\nns1 A 127.0.0.1\nadmin-legacy A 192.0.2.10\nsecret A 192.0.2.11\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := dnstest.Start(t, z.Handler([]string{"example.test"}))
+	_, port, err := net.SplitHostPort(srv.Addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(subenum.SetZonePort(port))
+	// With room for one name, the one tested is the chain's, though it is
+	// the wordlist's last.
+	results, stats, err := subenum.Scan(context.Background(), subenum.Config{
+		Domain:     "example.test",
+		Words:      []string{"mail", "www", "admin-legacy"},
+		Resolver:   srv.Addr,
+		Types:      []string{"A"},
+		Timeout:    10 * time.Second, // no flake under full-suite load (#452)
+		Attempts:   2,
+		MaxQueries: 1,
+		Sources:    []subenum.Source{subenum.NSEC3Collect(subenum.ZoneOptions{Resolver: srv.Addr})},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, r := range results {
+		names = append(names, r.Name)
+		if want := []string{"wordlist", "nsec3"}; !slices.Equal(r.Sources, want) {
+			t.Errorf("%s: sources = %q, want %q", r.Name, r.Sources, want)
+		}
+	}
+	if want := []string{"admin-legacy.example.test"}; !slices.Equal(names, want) {
+		t.Errorf("results = %q, want %q", names, want)
+	}
+	if stats.Total() != 1 || stats.Skipped != 2 || len(stats.SourcesFailed) != 0 {
+		t.Errorf("stats = %+v, want 1 name tested, 2 skipped and no failed source", stats)
+	}
+	if n := srv.QueriesFor("example.test", dnsmessage.TypeAXFR); n != 0 {
+		t.Errorf("AXFR queries = %d, want 0", n)
+	}
+	if got, err := subenum.NSEC3Collect(subenum.ZoneOptions{Resolver: srv.Addr}).Names(context.Background(), "example.test"); err != nil || len(got) != 0 {
+		t.Errorf("Names = %q, %v; want no names and no error", got, err)
+	}
+
+	// The permute pass the MCP server runs through libhook tests only the
+	// variants the complete chain holds (#477, #608).
+	pz, err := labzone.Parse(strings.NewReader("$DNSSEC nsec3\n@ NS ns1\nns1 A 127.0.0.1\nadmin-legacy A 192.0.2.10\nadmin-legacy-dev A 192.0.2.12\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	psrv := dnstest.Start(t, pz.Handler([]string{"example.test"}))
+	_, pport, err := net.SplitHostPort(psrv.Addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(subenum.SetZonePort(pport))
+	perm := &libhook.Permutation{}
+	events, err := libhook.Run[subenum.Config, subenum.Event](context.Background(), subenum.Config{
+		Domain: "example.test", Words: []string{"mail", "www", "admin-legacy"}, Resolver: psrv.Addr, Types: []string{"A"},
+		Timeout: 10 * time.Second, Attempts: 2,
+		Sources: []subenum.Source{subenum.NSEC3Collect(subenum.ZoneOptions{Resolver: psrv.Addr})},
+	}, libhook.Hooks{Permute: perm})
+	if err != nil {
+		t.Fatal(err)
+	}
+	names = nil
+	for ev := range events {
+		if ev.Kind == subenum.KindResult {
+			names = append(names, ev.Result.Name)
+		}
+	}
+	if !slices.Contains(names, "admin-legacy-dev.example.test") {
+		t.Errorf("permute results = %q, want the variant admin-legacy-dev.example.test", names)
+	}
+	if perm.Candidates != 1 || !slices.ContainsFunc(perm.Notices, func(n string) bool {
+		return strings.HasPrefix(n, "the NSEC3 chain is complete; testing only the 1 of ")
+	}) {
+		t.Errorf("permute pass: %d candidates, notices %q; want the 1 variant the chain holds", perm.Candidates, perm.Notices)
+	}
+
+	walk := walkZone(t)
+	results, stats, err = subenum.Scan(context.Background(), subenum.Config{
+		Domain: "example.test", Words: []string{"admin-legacy"}, Resolver: walk.Addr, Types: []string{"A"},
+		Timeout: 10 * time.Second, Attempts: 2,
+		Sources: []subenum.Source{subenum.NSEC3Collect(subenum.ZoneOptions{Resolver: walk.Addr})},
+	})
+	if err != nil || len(results) != 1 || !slices.Equal(results[0].Sources, []string{"wordlist"}) || len(stats.SourcesFailed) != 0 {
+		t.Errorf("plain NSEC zone: results %+v, failed %v, err %v", results, stats.SourcesFailed, err)
 	}
 }

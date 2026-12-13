@@ -12,4 +12,4 @@ values: []
 # action.yml inputs and outputs
 action: [axfr, walkable]
 # pkg/subenum identifiers
-library: []
+library: [NSEC3Collect]

@@ -7,6 +7,7 @@ package libhook
 import (
 	"context"
 
+	"github.com/TMHSDigital/subenum/internal/dns"
 	"github.com/TMHSDigital/subenum/internal/scan"
 )
 
@@ -17,6 +18,18 @@ type Hooks struct {
 	// Permute, if set, asks for the command line's permute pass between
 	// the scan and the PTR pass (#506); the library fills it in.
 	Permute *Permutation
+	// NSEC3, if set, orders the scan's candidates by a chain the front end
+	// gathered, as an NSEC3Collect source's does (#608); the library fills
+	// in Matched.
+	NSEC3 *NSEC3Order
+}
+
+// NSEC3Order is an NSEC3 chain gathered before a library scan: the
+// candidates whose hash it holds are tested first, and a complete chain
+// narrows the permute pass, as -nsec3-collect does (#477).
+type NSEC3Order struct {
+	Chain   *dns.NSEC3Chain
+	Matched int // candidates whose hash the chain holds
 }
 
 // Permutation is what a library scan's permute pass did. Its results are

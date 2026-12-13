@@ -47,6 +47,8 @@ type savedConfig struct {
 	AXFR     bool   `json:"axfr,omitempty"`
 	NSECWalk bool   `json:"nsec_walk,omitempty"`
 	Stats    string `json:"stats,omitempty"`
+	// NSEC3Collect is -nsec3-collect (#608).
+	NSEC3Collect bool `json:"nsec3_collect,omitempty"`
 	// FollowRecords is -follow-records (#476).
 	FollowRecords bool `json:"follow_records,omitempty"`
 	// SRV is -srv, the Service Names toggle (#476).

@@ -93,7 +93,8 @@ func TestSources(t *testing.T) {
 }
 
 // TestSourcesWithoutWords covers #527: an empty Words with Sources tests
-// only the sources' names, where without Sources it is ErrNoWords.
+// only the sources' names, where without Sources, or with only NSEC3Collect
+// (#608), it is ErrNoWords.
 func TestSourcesWithoutWords(t *testing.T) {
 	srv := dnstest.Start(t, func(q dnstest.Query) dnstest.Reply {
 		switch q.Name {
@@ -109,6 +110,11 @@ func TestSourcesWithoutWords(t *testing.T) {
 		Timeout: 10 * time.Second, Attempts: 2}
 	if err := cfg.Validate(); !errors.Is(err, subenum.ErrNoWords) {
 		t.Errorf("no words and no sources: got %v, want ErrNoWords", err)
+	}
+	// NSEC3Collect only orders the names to test and adds none (#608).
+	cfg.Sources = []subenum.Source{subenum.NSEC3Collect(subenum.ZoneOptions{Resolver: srv.Addr})}
+	if err := cfg.Validate(); !errors.Is(err, subenum.ErrNoWords) {
+		t.Errorf("no words and only NSEC3Collect: got %v, want ErrNoWords", err)
 	}
 	cfg.Sources = []subenum.Source{staticSource{"legacy", "gone"}}
 	events, err := subenum.Run(context.Background(), cfg)
