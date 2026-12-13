@@ -201,6 +201,11 @@ func TestNormalize(t *testing.T) {
 		{"*", "", false},
 		{"#x", "", false},
 		{"", "", false},
+		// Unicode entries become punycode, as targets do (#610).
+		{"café", "xn--caf-dma", true},
+		{"Bücher.example.de", "xn--bcher-kva.example.de", true},
+		{"dev.почта", "dev.xn--80a1acny", true},
+		{"a b", "", false}, // a no-break space is not a valid name
 	}
 	for _, tt := range tests {
 		got, ok := Normalize(tt.in)
