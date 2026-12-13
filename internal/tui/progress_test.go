@@ -96,7 +96,9 @@ func TestTUISaveProgressAndResume(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := json.Unmarshal(data, &st); err != nil || len(st.Targets) != 1 || st.Targets[0].RootDone == 0 {
+	// RootDone may be 0: it counts the settled entries from the first one on,
+	// and with many in flight the first may not have settled yet.
+	if err := json.Unmarshal(data, &st); err != nil || len(st.Targets) != 1 || len(st.Targets[0].Results) == 0 {
 		t.Fatalf("state %s (err %v)", data, err)
 	}
 	if !slices.Contains(st.Args, "-seed") || st.Args[len(st.Args)-1] != "example.com" || st.Inputs[wl] == "" {
