@@ -36,6 +36,8 @@ for _, r := range results {
 }
 ```
 
+`Result` and `Record` have no JSON tags: to write results files the other tools read, map the fields as [One result, three shapes](output.html#one-result-three-shapes) shows.
+
 `Takeover` is a lead to check by hand: `dangling`, `provider:<name>` or `dangling:<name>` for a CNAME (or an AliasMode HTTPS target), `dangling-ns` for a delegation to a name server that does not resolve, or `dangling-srv` for a service whose SRV target host does not exist. With `NS` in `Types`, a name whose lookup ends SERVFAIL (a subzone whose every name server is gone) is asked of the zone's own name servers without recursion, and reported with `dangling-ns` when the name servers they delegate it to do not exist; `Stats.ParentChecks`{% include unreleased.html library="ParentChecks" %} and `Stats.ParentQueries` count those checks and their queries, which `Rate` paces and `MaxQueries` caps. `Internal`{% include unreleased.html library="Internal" %} names the non-public scope (`private`, `loopback`, `link-local`, `cgnat`, `unspecified`) of an address a public name answers with, and is empty when every address is public. `Sources`{% include unreleased.html library="Sources" %} names what proposed the result: `wordlist` for `Words`, and each source in `Config.Sources` that returned it, by its `Name()` method when it has one (`ct`, `wayback`, `certspotter`, `otx`, `axfr`, `nsec` for the built-in ones) or else as `Sources[i]`, its index in `Config.Sources`.
 
 Every zero value in `Config` takes the same default as the CLI, so `Config{Domain: "example.com"}` is a complete configuration that uses the bundled 5,000-word list.

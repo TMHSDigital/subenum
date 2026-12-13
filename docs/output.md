@@ -37,6 +37,48 @@ A run's results all carry the same time, taken when the run starts. Pass each ru
 
 A record's `type` is `A`, `AAAA`, `CNAME`, `NS`, `MX`, `TXT`, `SRV` or `HTTPS`. Its `value` is an address, a host name (`CNAME`, `NS`), `<preference> <host>` (`MX`), the text (`TXT`), with a backslash and non-printable bytes written as `\DDD`, `<priority> <weight> <port> <target>` (`SRV`), or `<priority> <target>` followed by the `alpn` and `port` parameters, if any (`HTTPS`, such as `1 . alpn=h2,h3 port=443`; a target of `.` names no other host, and an AliasMode record, priority `0`, has no parameters).
 
+## One result, three shapes
+
+The same found name comes in three shapes: a line of a results file (above,
+`result.v1`), an entry of an MCP `scan` or `lab_scan` report's `results`
+([MCP server](mcp.html)), and a `subenum.Result` from the
+[Go library](library.html). They carry the same facts under different names,
+and the MCP shape is deliberately compact. None of them will be renamed, so
+a program that reads more than one maps the fields as below.
+
+| Meaning | Results file (`result.v1`) | MCP `results[]` | Library `subenum.Result` |
+|---|---|---|---|
+| The full name | `subdomain` | `name` | `Name` |
+| Its records | `records`: objects `{type, value}` | `records`: strings `"TYPE value"`, split at the first space | `Records`: `[]Record`, each `Type` and `Value` |
+| Takeover hint | `takeover_candidate` | `takeover` | `Takeover` |
+| Non-public address scope | `internal_address` | `internal` | `Internal` |
+| A record type failed | `partial` | not carried | `Partial` |
+| What proposed it | `sources` | not carried; the report's `sources[]` counts each passive source's names | `Sources` |
+| Found by `-permute` | `permutation` | not carried; the report's `permutation` counts the pass | `Sources` is `["permute"]` |
+| A simulated run | `simulated` | not carried: the MCP server never simulates (`lab_scan` answers from a local lab server) | not carried: the caller set `Config.Simulate` |
+| The target that found it | `target` | the report's `domain` | the caller's `Config.Domain` |
+| First and last seen | `first_seen`, `last_seen` | not carried | not carried |
+| A `-diff` change | `change`, `previous_records` | the `diff` tool's `added`, `missing` and `changed` lists, each name with `records` and, when changed, `previous_records` | `subenum.Diff`'s `Changes`: `Added`, `Removed`, `Changed` |
+
+The library's types have no JSON tags, so `json.Marshal` of a
+`subenum.Result` gives Go's field names (`"Name"`, `"Records"` with `"Type"`
+and `"Value"`, `"Takeover"`, `"Internal"`, `"Partial"`, `"Sources"`), not the
+keys of `result.v1`. To write results that the rest of this page describes,
+map them as in the table.
+
+How each lookup ended is counted the same way in all three, under these
+names:
+
+| Outcome | `-stats` target `outcomes` | MCP report | Library `subenum.Stats` |
+|---|---|---|---|
+| Resolved and reported | `resolved` | `found` (top level) | `Found` |
+| The name does not exist | `nxdomain` | `outcomes.nxdomain` | `NXDomain` |
+| No answer in time | `timeout` | `outcomes.timeout` | `Timeout` |
+| Refused | `refused` | `outcomes.refused` | `Refused` |
+| Any other failure | `other` | `outcomes.other` | `Other` |
+| Matched the wildcard | `wildcard_filtered` | `outcomes.wildcard_filtered` | `WildcardFiltered` |
+| Out of scope, never queried | `excluded` | `excluded` (top level) | `Excluded` |
+
 ## Results: CSV
 
 CSV has one row per record, so a name with three records has three rows, and a name without records (a removed one) has one row with empty `type` and `value`. The header names the columns; optional ones are added in this order:

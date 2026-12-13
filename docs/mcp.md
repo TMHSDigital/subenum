@@ -48,6 +48,11 @@ offered only when `-allow` names at least one domain, and it refuses any domain
 that is not an allowed one or a subdomain of one. Only allow domains you own or
 have permission to test.
 
+A report's `results` are compact: each has the `name`, its `records` as
+`"TYPE value"` strings, and `takeover` and `internal` when set.
+[One result, three shapes](output.html#one-result-three-shapes) maps them to
+the results file's fields and to the library's `subenum.Result`.
+
 **`explain_stats`** explains a run-quality report from the command line: pass
 the contents of a `-stats` file, or `-format jsonl` output, which ends with the
 same summary. It says how far the results can be trusted, why, and what to
