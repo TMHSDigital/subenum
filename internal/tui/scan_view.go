@@ -76,6 +76,7 @@ type scanViewModel struct {
 	stats        scan.Stats
 	done         bool
 	aborted      bool   // the user pressed ctrl+c
+	canSave      bool   // the stopped scan can be saved for a resume: p (#609)
 	stopped      bool   // the scan stopped before testing candidates (preflight, wildcard abort, #99)
 	errText      string // first scan error; the reason shown for a failed scan
 	scanFailed   bool   // a pass's EventDone said it failed (#308)
@@ -303,6 +304,9 @@ func (m scanViewModel) doneHint() string {
 			return m.hint("  file exists: enter overwrite  •  esc cancel  •  " + m.savePath + "█")
 		}
 		return m.hint("  save to: " + m.savePath + "█  (enter save  •  esc cancel)")
+	}
+	if m.canSave {
+		return m.hint("  r new scan  •  s save  •  p save progress  •  q quit  •  " + m.filterHint())
 	}
 	return m.hint("  r new scan  •  s save  •  q quit  •  " + m.filterHint())
 }

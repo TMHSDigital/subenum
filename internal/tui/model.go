@@ -16,6 +16,7 @@ import (
 
 	"github.com/TMHSDigital/subenum/data"
 	"github.com/TMHSDigital/subenum/internal/candidates"
+	"github.com/TMHSDigital/subenum/internal/checkpoint"
 	"github.com/TMHSDigital/subenum/internal/dns"
 	"github.com/TMHSDigital/subenum/internal/labzone"
 	"github.com/TMHSDigital/subenum/internal/output"
@@ -87,6 +88,10 @@ type Model struct {
 	ti          int
 	doneTargets []output.TargetSummary
 	anyFailed   bool
+
+	// progress is the stopped main pass, which "save progress" writes for
+	// a resume (#609); nil when the scan cannot be continued.
+	progress *checkpoint.Target
 }
 
 // Options configure the TUI.
@@ -120,11 +125,26 @@ type Options struct {
 	// LabWords is the lab wordlist, which a lab scans when the Wordlist
 	// field is empty, as -simulate-zone does without -w.
 	LabWords string
+	// Seed is a simulated scan's seed (-seed); 0 picks a random one.
+	Seed uint64
+	// StateFile is where "save progress" writes a stopped scan's state
+	// (-state); empty is DefaultStateFile (#609).
+	StateFile string
+	// Resume is the target of a saved state to continue, from
+	// `subenum -tui -resume` (#609): the scan starts at once with the form
+	// as Settings and Domain fill it, and goes on where that one stopped.
+	Resume *checkpoint.Target
 }
 
 // New creates the root model starting on the form screen.
 func New(opts Options) Model {
 	saved, _ := loadSavedConfig()
+	if opts.Resume != nil {
+		// A resume's form is the stopped scan's: its arguments over the
+		// built-in defaults, not the fields the last session remembered,
+		// which the stopped scan may not have used (#609).
+		saved = savedConfig{}
+	}
 	form := newFormModel(opts.prefill(saved))
 	form.warnings = opts.Warnings
 	form.labs = opts.Labs
@@ -208,9 +228,16 @@ func exitCode(final tea.Model) int {
 
 // Init satisfies tea.Model.
 func (m Model) Init() tea.Cmd {
+	if m.opts.Resume != nil {
+		// `subenum -tui -resume`: the scan goes on at once (#609).
+		return tea.Batch(m.form.initCmd(), func() tea.Msg { return resumeStartMsg{} })
+	}
 	// Kick off cursor blink for the initially focused form field.
 	return m.form.initCmd()
 }
+
+// resumeStartMsg starts the scan Options.Resume continues, as ctrl+r would.
+type resumeStartMsg struct{}
 
 // Update satisfies tea.Model.
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -245,66 +272,14 @@ func (m Model) updateForm(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 
 		case "ctrl+r":
-			if m.form.loading {
-				return m, nil
-			}
-			vals, errStr := m.form.validate()
-			if errStr != "" {
-				m.form.err = errStr
-				return m, nil
-			}
-			m.form.err = ""
-			m.form.loading = true
-			m.form.asking = len(vals.sources) > 0 && !vals.Simulate
-			m.form.zoning = askingZone(vals)
-			// Load the wordlist off the event loop so a large list cannot
-			// freeze the UI (#55); beginScan runs when it arrives.
-			ctx, cancel := context.WithCancel(context.Background())
-			m.loadCancel = cancel
-			return m, loadWordlistCmd(ctx, vals, m.opts)
+			return m.run()
 		}
 
+	case resumeStartMsg:
+		return m.run()
+
 	case wordlistLoadedMsg:
-		if msg.ctx != nil && msg.ctx.Err() != nil {
-			if msg.labStop != nil {
-				msg.labStop()
-			}
-			return m, nil // a load esc cancelled; another may be running
-		}
-		started := false // beginScan takes over the lab server
-		defer func() {
-			if !started && msg.labStop != nil {
-				msg.labStop()
-			}
-		}()
-		if m.loadCancel != nil {
-			m.loadCancel() // done: release the context
-			m.loadCancel = nil
-		}
-		m.form.loading = false
-		if msg.labErr != nil {
-			m.form.err = "cannot start the lab: " + msg.labErr.Error()
-			return m, nil
-		}
-		if msg.err != nil {
-			m.form.err = "cannot read wordlist: " + msg.err.Error()
-			return m, nil
-		}
-		switch {
-		case msg.cfg.noWordlist && len(msg.entries)+len(msg.extra) == 0:
-			m.form.err = "no names to test: the sources, name servers and service names gave none"
-			return m, nil
-		case len(msg.entries) == 0 && !msg.cfg.noWordlist:
-			m.form.err = "wordlist has no valid entries"
-			return m, nil
-		}
-		if msg.poolErr != nil {
-			m.form.err = msg.poolErr.Error()
-			return m, nil
-		}
-		next, cmd := m.beginScan(msg)
-		started = next.(Model).labStop != nil
-		return next, cmd
+		return m.loaded(msg)
 
 	case tea.WindowSizeMsg:
 		m.width = msg.Width
@@ -314,6 +289,71 @@ func (m Model) updateForm(msg tea.Msg) (tea.Model, tea.Cmd) {
 	var cmd tea.Cmd
 	m.form, cmd = m.form.Update(msg)
 	return m, cmd
+}
+
+// run starts the scan the form describes: ctrl+r, or a resume (#609).
+func (m Model) run() (tea.Model, tea.Cmd) {
+	if m.form.loading {
+		return m, nil
+	}
+	vals, errStr := m.form.validate()
+	if errStr != "" {
+		m.form.err = errStr
+		return m, nil
+	}
+	m.form.err = ""
+	m.form.loading = true
+	m.form.asking = len(vals.sources) > 0 && !vals.Simulate
+	m.form.zoning = askingZone(vals)
+	// Load the wordlist off the event loop so a large list cannot
+	// freeze the UI (#55); beginScan runs when it arrives.
+	ctx, cancel := context.WithCancel(context.Background())
+	m.loadCancel = cancel
+	return m, loadWordlistCmd(ctx, vals, m.opts)
+}
+
+// loaded starts the scan once its wordlist and sources are in.
+func (m Model) loaded(msg wordlistLoadedMsg) (tea.Model, tea.Cmd) {
+	if msg.ctx != nil && msg.ctx.Err() != nil {
+		if msg.labStop != nil {
+			msg.labStop()
+		}
+		return m, nil // a load esc cancelled; another may be running
+	}
+	started := false // beginScan takes over the lab server
+	defer func() {
+		if !started && msg.labStop != nil {
+			msg.labStop()
+		}
+	}()
+	if m.loadCancel != nil {
+		m.loadCancel() // done: release the context
+		m.loadCancel = nil
+	}
+	m.form.loading = false
+	if msg.labErr != nil {
+		m.form.err = "cannot start the lab: " + msg.labErr.Error()
+		return m, nil
+	}
+	if msg.err != nil {
+		m.form.err = "cannot read wordlist: " + msg.err.Error()
+		return m, nil
+	}
+	switch {
+	case msg.cfg.noWordlist && len(msg.entries)+len(msg.extra) == 0:
+		m.form.err = "no names to test: the sources, name servers and service names gave none"
+		return m, nil
+	case len(msg.entries) == 0 && !msg.cfg.noWordlist:
+		m.form.err = "wordlist has no valid entries"
+		return m, nil
+	}
+	if msg.poolErr != nil {
+		m.form.err = msg.poolErr.Error()
+		return m, nil
+	}
+	next, cmd := m.beginScan(msg)
+	started = next.(Model).labStop != nil
+	return next, cmd
 }
 
 // loadWordlistCmd reads and normalizes the wordlist, builds the resolver
@@ -367,7 +407,14 @@ func loadWordlistCmd(ctx context.Context, vals formValues, o Options) tea.Cmd {
 			})
 		}
 		if sources {
-			msg.lookups = fetchSources(ctx, vals.Domain, vals.sources, o)
+			var replayed bool
+			if o.Resume != nil && o.Resume.Domain == vals.Domain {
+				// A resume reuses what the sources gave the stopped scan (#609).
+				msg.lookups, replayed = replayLookups(vals.sources, o.Resume.Sources)
+			}
+			if !replayed {
+				msg.lookups = fetchSources(ctx, vals.Domain, vals.sources, o)
+			}
 		}
 		wg.Wait()
 		// The same candidate set as the command line's, joined by the same
@@ -492,6 +539,9 @@ func (m Model) beginScan(loaded wordlistLoadedMsg) (tea.Model, tea.Cmd) {
 	m.cancel = cancel
 
 	seed := rand.Uint64()
+	if m.opts.Seed != 0 {
+		seed = m.opts.Seed // -seed, which a resumed simulation needs (#609)
+	}
 	started := time.Now()
 
 	// Open the optional output file before switching screens so a create error
@@ -640,6 +690,13 @@ func (m Model) startTarget(ctx context.Context, loaded wordlistLoadedMsg) (tea.M
 
 	events := make(chan scan.Event, 128)
 	m.events = events
+	m.progress = nil
+	if t := m.opts.Resume; t != nil && t.Domain == vals.Domain {
+		m.opts.Resume = nil // once: a new scan from the form starts afresh
+		m.scanView.addMessage(dimStyle.Render(fmt.Sprintf("Resuming %s at candidate %d of %d (%d results restored)", vals.Domain, t.RootDone, len(entries)+len(loaded.extra), len(t.Results))))
+		go resumeRun(ctx, cfg, t, events)
+		return m, listenForEvents(events)
+	}
 	go scan.Run(ctx, cfg, events)
 
 	return m, listenForEvents(events)
@@ -703,6 +760,18 @@ func (m Model) updateScan(msg tea.Msg) (tea.Model, tea.Cmd) {
 			// Mark the scan as aborted so the upcoming EventDone (scan.Run still
 			// drains and emits EventDone) renders the "Aborted" status line.
 			m.scanView.aborted = true
+		case "p":
+			if m.scanView.done && m.progress != nil {
+				path := m.opts.StateFile
+				if path == "" {
+					path = DefaultStateFile
+				}
+				if line, err := m.saveProgress(path); err != nil {
+					m.scanView.addMessage(errorStyle.Render("Cannot save progress: " + err.Error()))
+				} else {
+					m.scanView.addMessage(resultStyle.Render(line))
+				}
+			}
 		case "q":
 			if m.scanView.done {
 				return m, tea.Quit
@@ -795,6 +864,12 @@ func (m Model) updateScan(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.moreTargets() {
 			next, cmd := m.nextTarget(ev.Event)
 			return next, tea.Batch(svCmd, cmd)
+		}
+		if m.canSaveProgress(ev.Event) {
+			// A main pass stopped early can be continued (#609).
+			t := m.progressTarget(ev.Event)
+			m.progress = &t
+			m.scanView.canSave = true
 		}
 		m.finishOutput(ev.Event)
 		return m, svCmd

@@ -52,8 +52,20 @@ With any of the discovery fields set, the results file says what proposed each n
 | `ctrl+c` | Abort a running scan; quit the form or a finished scan |
 | `r` | New scan - restores the values just scanned |
 | `q` | Quit after scan completes |
+| `p` | After a scan that `ctrl+c`, Max Duration or the reliability guard stopped, save its progress for a resume (see below) |
 | `/` | Filter the results by name (during or after a scan); an internationalized name, shown with its Unicode form next to the `xn--` one, matches either spelling. `enter` keeps the filter, `esc` clears it. While typing, every key but `ctrl+c` goes to the filter |
 | `t` | Show takeover candidates only (toggle) |
 | `v` | Show each result's records under it (toggle) |
 | `s` | Save the results after the scan: type a path and press `enter` (`esc` cancels). An existing file requires a second `enter` to confirm overwriting. The extension picks the format (`.txt`, `.json`, `.jsonl`, `.csv`; otherwise the form's Format), and with a filter on only the results it shows are saved |
 | `esc` | Clear the filter |
+
+## Saving progress and resuming
+
+A scan of one domain that `ctrl+c`, Max Duration or the reliability guard stopped before its candidates ran out shows `p save progress`. `p` writes the scan's state to `subenum-resume.json` in the current directory, or the file `-tui -state <file>` names, in the same format the command line saves an interrupted run in: the form as a command line, a checksum of each input file, the position in the candidates, the results so far and what each passive source gave. Either front end continues it:
+
+```bash
+subenum -resume subenum-resume.json        # on the command line
+subenum -tui -resume subenum-resume.json   # in the TUI
+```
+
+`-tui -resume` opens the TUI with the stopped scan's fields, not the remembered ones, and goes on at once: the results found so far are shown again (and written to the output file), the rest of the candidates are tested, and the counts join both parts, so a name found again past the resume point counts once. The passive sources are not asked again. The checks are the command line's: a changed input file or setting is refused, and the pacing flags may change, as with `-resume`. The TUI continues one domain's main pass, so a state of several domains, or one whose main pass had finished and a Permute or PTR pass was left, is continued with `subenum -resume`. A scan that asked the zone's name servers (Zone Transfer, NSEC Walk or NSEC3 Collect) offers no progress to save. `-tui -seed <n>` sets a simulated scan's seed, which a resumed simulation reuses.

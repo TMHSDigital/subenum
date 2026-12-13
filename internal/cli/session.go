@@ -227,7 +227,18 @@ func (s *session) parse() (code int, done bool) {
 			diag.Error("-tui runs only the built-in lab scenarios (%s), and %s names a scenario file: run the lab without -tui", strings.Join(labScenarios(), ", "), defaults.describe(fs, "simulate-zone"))
 			return exitUsage, true
 		}
-		return tui.Start(tuiOptions(f, fs, positionals, defaults, diag)), true
+		opts := tuiOptions(f, fs, positionals, defaults, diag)
+		if resume != nil {
+			// `subenum -tui -resume`: the form is the stopped scan's, and
+			// the TUI goes on where it stopped (#609).
+			t, err := tuiResumeTarget(resume, f, fs, defaults)
+			if err != nil {
+				diag.Error("cannot resume in the TUI: %v", err)
+				return exitUsage, true
+			}
+			opts.Resume = t
+		}
+		return tui.Start(opts), true
 	}
 
 	if f.printConfig || f.verbose {
@@ -272,6 +283,10 @@ func tuiOptions(f cliFlags, fs *flag.FlagSet, positionals []string, defaults *de
 		case fl.Name == "tui", fl.Name == "ct": // -ct goes to Sources, below
 		case fl.Name == "exclude-file": // read into Exclude, below
 		case fl.Name == "dL": // the Domain field's @file form, below (#531)
+		case fl.Name == "seed": // a simulated scan's seed, as on the command line (#609)
+			opts.Seed = f.seed
+		case fl.Name == "state": // where "save progress" writes (#609)
+			opts.StateFile = f.stateFile
 		case wired[fl.Name]:
 			settings[fl.Name] = fl.Value.String()
 		default:

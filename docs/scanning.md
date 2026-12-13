@@ -52,6 +52,8 @@ subenum also saves where it stopped to `subenum-resume.json` (or the path given 
 subenum -resume subenum-resume.json
 ```
 
+A TUI scan that was stopped can be saved in the same format with `p`, and `subenum -tui -resume <file>` continues a saved scan of one domain in the TUI ([Terminal UI](tui.html#saving-progress-and-resuming)). The library's `Stats.Checkpoint` and `Config.ResumeFrom` do the same for a Go program ([Library](library.html#resuming-a-stopped-scan)).
+
 The only flags `-resume` accepts next to the state file are the pacing flags `-attempts`, `-auto-rate`, `-max-duration`, `-no-abort`, `-rate`, `-rate-per-resolver`, `-t` and `-timeout`: for example `subenum -resume subenum-resume.json -rate 20 -auto-rate` continues a scan that timeouts slowed down at a gentler rate. They apply over the saved command line and are recorded in the next state file. Flags that change which names are queried or how wildcards are detected (`-w`, `-type`, `-dns-server`, `-depth` and the rest) cannot change on a resume.
 
 ### What a resume checks and repeats

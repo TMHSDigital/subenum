@@ -7,6 +7,8 @@ package checkpoint
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"io"
+	"os"
 	"slices"
 	"strings"
 
@@ -276,4 +278,28 @@ func RecordTargets(results []output.Result) []string {
 		}
 	}
 	return out
+}
+
+// StateVersion is the resume state file's format, written by the CLI and the
+// TUI and read by -resume.
+const StateVersion = 1
+
+// FileDigest fingerprints an input file for the resume state's inputs: ""
+// for no file or standard input.
+func FileDigest(path string) (string, error) {
+	if path == "" || path == "-" {
+		return "", nil
+	}
+	// Streamed: a large wordlist is not read whole at Ctrl+C or on resume
+	// (#411). The digest is the same as hashing the whole file at once.
+	f, err := os.Open(path) //nolint:gosec // the user's own input file
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = f.Close() }()
+	h := sha256.New()
+	if _, err := io.Copy(h, f); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(h.Sum(nil)), nil
 }

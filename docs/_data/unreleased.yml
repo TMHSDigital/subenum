@@ -13,4 +13,4 @@ values: []
 # action.yml inputs and outputs
 action: [axfr, walkable, names-file]
 # pkg/subenum identifiers
-library: [NSEC3Collect, NamesSource]
+library: [NSEC3Collect, NamesSource, Checkpoint, ResumeFrom, ErrCheckpointMismatch]

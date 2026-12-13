@@ -114,6 +114,20 @@ With `ZoneOptions.WalkNSEC`, `ProbeZone` also walks a zone signed with plain NSE
 
 These queries go to the domain's own name servers, not to `Resolver`, and they are **not paced by `Rate`**, just as the CLI's `-axfr` is not: at most 34 queries in all (the name server lookup, two address lookups and up to two transfers per name server, and one DNSSEC probe). `ZoneOptions.Timeout` (default `1s`) bounds each lookup; a transfer gets at least 10 seconds.
 
+## Resuming a stopped scan
+
+A scan that `MaxDuration`, the reliability guard or a cancelled context stopped before its candidates ran out sets `Stats.Checkpoint`{% include unreleased.html library="Checkpoint" %}: opaque bytes that hold its results, how far it got and what each of `Sources` returned. Store them as they are, and pass them back as `Config.ResumeFrom`{% include unreleased.html library="ResumeFrom" %} with the same settings to test the rest:
+
+```go
+_, stats, err := subenum.Scan(ctx, cfg) // cfg.MaxDuration: 10 * time.Minute
+if stats.Checkpoint != nil {
+    cfg.ResumeFrom = stats.Checkpoint
+    results, stats, err = subenum.Scan(ctx, cfg)
+}
+```
+
+The resumed scan sends the stopped one's results again, then the ones it finds, and its `Stats` count both parts as one scan, each name once. Sources are not asked again: the names they gave are reused, so the candidates keep their order, and a simulated scan reuses its seed. A different `Domain`, `Words`, `Types`, `Sources`, `Exclude` or other setting that decides what is tested is refused with `ErrCheckpointMismatch`{% include unreleased.html library="ErrCheckpointMismatch" %}; the pacing settings (`Rate`, `Timeout`, `Attempts`, `Concurrency`, `MaxDuration`, `AutoRate`, `NoAbort`) may change. A scan whose main pass finished sets no checkpoint, and `ResumeFrom` cannot be used with `NSEC3Collect`, whose chain is not saved. The checkpoint is the command line's resume state for one target, so the two count and repeat lookups the same way.
+
 ## Configuration
 
 | Field | Default | What it does |

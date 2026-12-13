@@ -1,12 +1,9 @@
 package cli
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"flag"
 	"fmt"
-	"io"
 	"os"
 	"slices"
 	"sort"
@@ -27,7 +24,7 @@ import (
 // stopped (#294).
 
 const (
-	resumeStateVersion = 1
+	resumeStateVersion = checkpoint.StateVersion
 	defaultStateFile   = "subenum-resume.json"
 )
 
@@ -144,12 +141,17 @@ func resumeArgs(args []string) ([]string, *resumeState, error) {
 	idx := -1
 	path := ""
 	var others []string // every argument but -resume and its state file
+	tuiMode := false    // -tui -resume continues the scan in the TUI (#609)
 scan:
 	for i := 0; i < len(args); i++ {
 		a := args[i]
 		if a == "--" {
 			others = append(others, args[i:]...)
 			break scan // everything after is a positional argument (#166)
+		}
+		if a == "-tui" || a == "--tui" {
+			tuiMode = true
+			continue
 		}
 		if a == "-resume" || a == "--resume" {
 			rest := args[i+1:]
@@ -192,7 +194,32 @@ scan:
 		return nil, nil, fmt.Errorf("-resume %s: unsupported state version %d", path, st.Version)
 	}
 	st.path = path
-	return withOverrides(st.Args, overrides), &st, nil
+	args = withOverrides(st.Args, overrides)
+	if tuiMode {
+		args = append([]string{"-tui"}, args...)
+	}
+	return args, &st, nil
+}
+
+// tuiResumeTarget checks that st can go on in the TUI, which scans one
+// target and continues its main pass (#609), and returns that target. The
+// inputs and settings are checked as a resume on the command line checks
+// them.
+func tuiResumeTarget(st *resumeState, f cliFlags, fs *flag.FlagSet, d *defaultsLoader) (*resumeTarget, error) {
+	if len(st.Targets) != 1 {
+		return nil, fmt.Errorf("the state holds %d targets and the TUI continues one; run subenum -resume %s", len(st.Targets), st.path)
+	}
+	t := &st.Targets[0]
+	if t.Done || t.MainDone {
+		return nil, fmt.Errorf("its main pass had finished; run subenum -resume %s to finish the passes after it", st.path)
+	}
+	if err := st.checkInputs(f); err != nil {
+		return nil, err
+	}
+	if err := st.checkSettings(fs, d); err != nil {
+		return nil, err
+	}
+	return t, nil
 }
 
 // pacingOverrides checks that the arguments given next to -resume are all
@@ -271,21 +298,7 @@ func withoutFlag(args []string, name string) []string {
 
 // fileDigest returns the sha256 of a file, or "" for none or stdin.
 func fileDigest(path string) (string, error) {
-	if path == "" || path == "-" {
-		return "", nil
-	}
-	// Streamed: a large wordlist is not read whole at Ctrl+C or on resume
-	// (#411). The digest is the same as hashing the whole file at once.
-	f, err := os.Open(path)
-	if err != nil {
-		return "", err
-	}
-	defer func() { _ = f.Close() }()
-	h := sha256.New()
-	if _, err := io.Copy(h, f); err != nil {
-		return "", err
-	}
-	return hex.EncodeToString(h.Sum(nil)), nil
+	return checkpoint.FileDigest(path)
 }
 
 // inputDigests fingerprints the inputs a resume must find unchanged. That
