@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -222,7 +223,7 @@ func readSARIF(t *testing.T, path string) (sarifLog, []byte) {
 func TestWriteSARIFNoResults(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "out.sarif")
 	results := []Result{{Result: scan.Result{Subdomain: "www.example.com", Records: []dns.Record{{Type: "A", Value: "192.0.2.1"}}}}}
-	if err := WriteSARIF(path, "v1.2.3", results); err != nil {
+	if err := WriteSARIF(path, "v1.2.3", results, nil); err != nil {
 		t.Fatal(err)
 	}
 	doc, data := readSARIF(t, path)
@@ -237,12 +238,46 @@ func TestWriteSARIFNoResults(t *testing.T) {
 	}
 }
 
+// TestWriteSARIFZoneExposure covers #590: a target whose name servers
+// allowed a zone transfer, or whose zone is NSEC-walkable, becomes a SARIF
+// result on its own rule, located on the target.
+func TestWriteSARIFZoneExposure(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "out.sarif")
+	targets := []TargetSummary{
+		{Domain: "a.example", AXFRAllowed: []string{"ns1.a.example", "ns2.a.example"}, ZoneDenial: "nsec"},
+		{Domain: "b.example", ZoneDenial: "nsec3"},
+	}
+	if err := WriteSARIF(path, "v1", nil, targets); err != nil {
+		t.Fatal(err)
+	}
+	doc, _ := readSARIF(t, path)
+	run := doc.Runs[0]
+	var rules []string
+	for _, r := range run.Tool.Driver.Rules {
+		rules = append(rules, r.ID)
+	}
+	if !slices.Equal(rules, []string{"subenum/axfr-allowed", "subenum/nsec-walkable"}) {
+		t.Fatalf("rules = %v", rules)
+	}
+	if len(run.Results) != 2 {
+		t.Fatalf("results = %+v; want one per exposure of a.example", run.Results)
+	}
+	for _, r := range run.Results {
+		if r.Locations[0].PhysicalLocation.ArtifactLocation.URI != "a.example" || len(r.PartialFingerprints) != 1 {
+			t.Errorf("result %+v; want located on a.example with a fingerprint", r)
+		}
+	}
+	if m := run.Results[0].Message.Text; run.Results[0].RuleID != "subenum/axfr-allowed" || !strings.Contains(m, "ns1.a.example, ns2.a.example") {
+		t.Errorf("zone transfer result %q (%s)", m, run.Results[0].RuleID)
+	}
+}
+
 // TestWriteSARIFHTTPSAlias covers #438: a takeover hint from an AliasMode
 // HTTPS target names the alias target in its message.
 func TestWriteSARIFHTTPSAlias(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "out.sarif")
 	results := []Result{{Result: scan.Result{Subdomain: "pages.example.com", Records: []dns.Record{{Type: "HTTPS", Value: "0 acme.github.io"}}, Takeover: "provider:github-pages"}}}
-	if err := WriteSARIF(path, "v1", results); err != nil {
+	if err := WriteSARIF(path, "v1", results, nil); err != nil {
 		t.Fatal(err)
 	}
 	doc, _ := readSARIF(t, path)
@@ -263,7 +298,7 @@ func TestWriteSARIFTakeovers(t *testing.T) {
 	}
 	dir := t.TempDir()
 	path := filepath.Join(dir, "out.sarif")
-	if err := WriteSARIF(path, "v1", results); err != nil {
+	if err := WriteSARIF(path, "v1", results, nil); err != nil {
 		t.Fatal(err)
 	}
 	doc, first := readSARIF(t, path)
@@ -306,7 +341,7 @@ func TestWriteSARIFTakeovers(t *testing.T) {
 	// The same input writes the same bytes, so fingerprints are stable
 	// across runs.
 	again := filepath.Join(dir, "again.sarif")
-	if err := WriteSARIF(again, "v1", results); err != nil {
+	if err := WriteSARIF(again, "v1", results, nil); err != nil {
 		t.Fatal(err)
 	}
 	if _, second := readSARIF(t, again); !bytes.Equal(first, second) {
@@ -317,7 +352,7 @@ func TestWriteSARIFTakeovers(t *testing.T) {
 func TestWriteSARIFUnwritablePath(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "missing", "out.sarif")
-	if err := WriteSARIF(path, "v1", []Result{{Result: scan.Result{Subdomain: "a.example.com", Takeover: "dangling"}}}); err == nil {
+	if err := WriteSARIF(path, "v1", []Result{{Result: scan.Result{Subdomain: "a.example.com", Takeover: "dangling"}}}, nil); err == nil {
 		t.Fatal("WriteSARIF to a missing directory succeeded")
 	}
 	if _, err := os.Stat(path); !os.IsNotExist(err) {
@@ -433,7 +468,7 @@ func TestQuietKeepsNoticesAndErrors(t *testing.T) {
 func TestWriteSARIFDanglingSRV(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "out.sarif")
 	results := []Result{{Result: scan.Result{Subdomain: "_sip._tcp.example.com", Records: []dns.Record{{Type: "SRV", Value: "10 60 5060 gone.example.net"}}, Takeover: dns.DanglingSRV}}}
-	if err := WriteSARIF(path, "v1", results); err != nil {
+	if err := WriteSARIF(path, "v1", results, nil); err != nil {
 		t.Fatal(err)
 	}
 	doc, _ := readSARIF(t, path)

@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 - With a `-dns-server` list, each target in the `-stats` report has a `dns_servers` array: per server, in list order, the answers it gave, its failures and how many times it was skipped for failing, so a dead or refusing member of the list is visible. A resumed scan adds both parts' counts (#567).
+- Zone exposure found by `-axfr` or `-nsec-walk` reaches the surfaces a monitoring job reads: `subenum report` (and so the Action's job summary) has a "Zone exposure" list naming the name servers that allowed a zone transfer and the NSEC-walkable zones, the Action has `axfr` and `walkable` outputs and a warning annotation for each, and `-sarif` adds `subenum/axfr-allowed` and `subenum/nsec-walkable` results located on the target (#590).
 
 ### Fixed
 - A wordlist or `-hosts` entry in Unicode (`café`, `bücher.example.de`) is looked up in its punycode form, as a target is, instead of being skipped as invalid, and a Wayback host in Unicode is kept. In the TUI, an internationalized result is shown with its Unicode form next to the `xn--` one, and the filter matches either spelling (#610).
