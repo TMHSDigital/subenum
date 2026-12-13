@@ -99,7 +99,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - id: subenum
-        uses: TMHSDigital/subenum@v0.16.1  # pin a release, or its commit SHA
+        uses: TMHSDigital/subenum@v0.17.0  # pin a release, or its commit SHA
         with:
           domain: example.com            # a domain you own or may test
           wordlist: wordlist.txt
@@ -124,7 +124,7 @@ jobs:
 | `sarif` | | Write takeover candidates as SARIF |
 | `max-duration`{% include unreleased.html action="max-duration" %} | | Time budget, e.g. `20m` (`-max-duration`). Keep it under the job's `timeout-minutes`: a job killed by its timeout leaves no report, while a scan that reaches its budget stops testing new names and still writes results and a `degraded` report. The CLI also saves a resume state then (`subenum-resume.json`, or the `-state` path), and `subenum -resume <file>` tests the names the budget left. With `baseline-artifact`, the action keeps that state in the artifact, next to the previous results it still diffs against, and the next run resumes the scan instead of starting over, so a scheduled job works through a large wordlist over several runs; the baseline is replaced once a run completes. A change to the inputs or to the wordlist file discards the state with a notice and starts a new scan |
 | `fail-on` | `unreliable` | Fail on this verdict or worse: `unreliable`, `degraded` or `never`. With `never`, a failed scan (verdict `unreliable`) still passes the step; a usage error or a run with no report always fails |
-| `version` | the action's release | Release to install. Empty installs the one matching the action: the tag in `uses:` (`@v0.16.1`), or for a commit SHA or branch the release that `action.yml` shipped with, so a pinned action never picks up a newer binary. `latest` installs the newest release, a tag such as `v0.11.0` that one, and `source` builds the action's checkout |
+| `version` | the action's release | Release to install. Empty installs the one matching the action: the tag in `uses:` (`@v0.17.0`), or for a commit SHA or branch the release that `action.yml` shipped with, so a pinned action never picks up a newer binary. `latest` installs the newest release, a tag such as `v0.11.0` that one, and `source` builds the action's checkout |
 | `summary`{% include unreleased.html action="summary" %} | `counts` on a public repository, `full` on a private one | What the job summary shows: `full` adds the lists of takeover candidates and of names added, removed and changed; `counts` shows the verdict, the problems and the counts table only. A repository whose visibility cannot be read counts as public |
 | `token` | `github.token` | Token for downloading the release and the baseline artifact, and for reading whether the repository is private |
 
@@ -191,7 +191,7 @@ permissions:
 
 env:
   TARGET: example.com     # a domain you own or are authorized to scan
-  SUBENUM_VERSION: 0.16.1 # a release tag without the "v"
+  SUBENUM_VERSION: 0.17.0 # a release tag without the "v"
 
 jobs:
   monitor:
