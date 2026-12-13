@@ -8,14 +8,26 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"unicode/utf8"
+
+	"github.com/TMHSDigital/subenum/internal/validate"
 )
 
 // referenceBuild is Build as it was before #182: a regexp per label and
-// normalization per target. Prepare and For must agree with it exactly.
+// normalization per target, with Unicode entries in punycode (#610).
+// Prepare and For must agree with it exactly.
 func referenceBuild(lines []string, domain string) (entries []string, duplicates, skipped int) {
 	labelRE := regexp.MustCompile(`^[a-z0-9_]([a-z0-9_-]{0,61}[a-z0-9_])?$`)
 	normalize := func(line string) (string, bool) {
-		entry := strings.TrimSuffix(strings.ToLower(SanitizeLine(line)), ".")
+		s := SanitizeLine(line)
+		if strings.ContainsFunc(s, func(r rune) bool { return r >= utf8.RuneSelf }) && !strings.HasPrefix(s, "#") {
+			ascii, err := validate.ToASCII(s)
+			if err != nil {
+				return "", false
+			}
+			s = ascii
+		}
+		entry := strings.TrimSuffix(strings.ToLower(s), ".")
 		if entry == "" || strings.HasPrefix(entry, "#") {
 			return "", false
 		}

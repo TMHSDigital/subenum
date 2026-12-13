@@ -16,6 +16,7 @@ import (
 	"github.com/TMHSDigital/subenum/internal/output"
 	"github.com/TMHSDigital/subenum/internal/report"
 	"github.com/TMHSDigital/subenum/internal/scan"
+	"github.com/TMHSDigital/subenum/internal/validate"
 )
 
 var (
@@ -49,6 +50,7 @@ const (
 // and for saving the results after the scan (#332).
 type resultLine struct {
 	name     string
+	uname    string // name with its xn-- labels in Unicode, when it has any (#610)
 	takeover bool
 	line     string
 	res      output.Result
@@ -204,7 +206,12 @@ func (m *scanViewModel) refresh() {
 
 // matches reports whether the filter lets r through.
 func (m *scanViewModel) matches(r resultLine) bool {
-	return (!m.takeoverOnly || r.takeover) && strings.Contains(r.name, strings.ToLower(m.filter))
+	if m.takeoverOnly && !r.takeover {
+		return false
+	}
+	filter := strings.ToLower(m.filter)
+	// A name typed as users read it (bücher) matches its xn-- form (#610).
+	return strings.Contains(r.name, filter) || (r.uname != "" && strings.Contains(r.uname, filter))
 }
 
 // recordsText renders a result's records as "A=192.0.2.1 CNAME=x.example.net",
@@ -376,7 +383,12 @@ func (m *scanViewModel) applyEvent(ev scan.Event) {
 		}
 		// Model.record fills in what proposed the result.
 		res := output.Result{Result: ev.Result, Permutation: m.stage == stagePermute}
-		m.results = append(m.results, resultLine{name: strings.ToLower(ev.Result.Subdomain), takeover: ev.Result.Takeover != "", line: line, res: res})
+		name := strings.ToLower(ev.Result.Subdomain)
+		uname := ""
+		if strings.Contains(name, "xn--") {
+			uname = strings.ToLower(validate.ToUnicode(name))
+		}
+		m.results = append(m.results, resultLine{name: name, uname: uname, takeover: ev.Result.Takeover != "", line: line, res: res})
 		if len(m.results) > maxResultLines {
 			// Evict in chunks so the copy cost is amortized across results.
 			n := len(m.results) - maxResultLines + maxResultLines/10
