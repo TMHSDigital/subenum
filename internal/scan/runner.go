@@ -392,6 +392,15 @@ func Run(ctx context.Context, cfg Config, events chan<- Event) {
 		return
 	}
 	wildcardRoot, fingerprint, checked := pre.wildcardRoot, pre.fp, pre.checked
+	// The near-miss probes are bounded, by MaxQueries too when it is set,
+	// and say once when they stop: the results after that are not filtered
+	// against answers the wildcard has not shown yet.
+	if cfg.MaxQueries > 0 && cfg.MaxQueries <= fingerprint.probeLimit {
+		fingerprint.probeLimit, fingerprint.limitIsMaxQueries = cfg.MaxQueries, true
+	}
+	fingerprint.stopped = func(why string) {
+		events <- Event{Kind: EventNotice, Notice: NoticeWildcard, Message: "wildcard near-miss probes stopped: " + why + "; a result that shares only some records with the wildcard's answers is now reported as found, unfiltered"}
+	}
 	if !cfg.Deadline.IsZero() && checksStarted.Before(cfg.Deadline) {
 		// The preflight and wildcard probes do not use up the budget: under a
 		// low -rate they can take all of a short one, and a -resume probes
