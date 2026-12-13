@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.18.0] - 2026-12-13
+
 ### Added
 - With a `-dns-server` list, each target in the `-stats` report has a `dns_servers` array: per server, in list order, the answers it gave, its failures and how many times it was skipped for failing, so a dead or refusing member of the list is visible. A resumed scan adds both parts' counts (#567).
 - Zone exposure found by `-axfr` or `-nsec-walk` reaches the surfaces a monitoring job reads: `subenum report` (and so the Action's job summary) has a "Zone exposure" list naming the name servers that allowed a zone transfer and the NSEC-walkable zones, the Action has `axfr` and `walkable` outputs and a warning annotation for each, and `-sarif` adds `subenum/axfr-allowed` and `subenum/nsec-walkable` results located on the target (#590).
@@ -720,7 +722,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - DNS resolution with configurable timeout
 - Command-line flags for wordlist, concurrency, and timeout
 
-[Unreleased]: https://github.com/TMHSDigital/subenum/compare/v0.17.0...HEAD
+[Unreleased]: https://github.com/TMHSDigital/subenum/compare/v0.18.0...HEAD
+[0.18.0]: https://github.com/TMHSDigital/subenum/compare/v0.17.0...v0.18.0
 [0.17.0]: https://github.com/TMHSDigital/subenum/compare/v0.16.1...v0.17.0
 [0.16.1]: https://github.com/TMHSDigital/subenum/compare/v0.16.0...v0.16.1
 [0.16.0]: https://github.com/TMHSDigital/subenum/compare/v0.15.1...v0.16.0

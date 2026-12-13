@@ -15,7 +15,7 @@
 | `-dry-run` | - | Print the plan without scanning: candidates after dedupe and -exclude, query and duration estimates, and the resolver preflight (its only DNS query, also sent to each -r pool resolver); then exit |
 | `-exclude <patterns>` | - | Comma-separated out-of-scope names and \*.parent patterns; never queried or expanded; adds to the list from SUBENUM\_EXCLUDE and the config |
 | `-exclude-file <string>` | - | File of out-of-scope names and \*.parent patterns, one per line (# comments allowed) |
-| `-fail-on <string>` {% include unreleased.html flag="fail-on" %} | - | Comma-separated conditions that end a finished run with exit 5: degraded (the verdict is degraded or unreliable), unreliable (the verdict is unreliable), takeover (a takeover candidate), internal (a name with an internal address), axfr (a name server allowed a zone transfer); a failed run keeps its own exit code |
+| `-fail-on <string>` | - | Comma-separated conditions that end a finished run with exit 5: degraded (the verdict is degraded or unreliable), unreliable (the verdict is unreliable), takeover (a takeover candidate), internal (a name with an internal address), axfr (a name server allowed a zone transfer); a failed run keeps its own exit code |
 | `-follow-records` | - | Also test the names under the target that found names' CNAME, MX, NS and HTTPS records point at, once each, unless they are already candidates; they count against -max-queries |
 | `-force` | - | Scan a wildcard zone, filtering its answers; also scans unfiltered when the wildcard check fails, and lifts the -recursive query ceiling |
 | `-format <string>` | text | Output format: text, json, jsonl, or csv |
@@ -26,7 +26,7 @@
 | `-log-format <string>` | text | Diagnostics format on stderr: text, or json for one JSON object per line (level, kind, target, message); results on stdout are unchanged |
 | `-max-duration <duration>` | 0s | Time budget for the whole run, e.g. 20m (0 = unlimited); then no new names are tested, lookups in flight finish, and the run ends with its report, a degraded verdict and saved state for -resume to continue from |
 | `-max-queries <int>` | - | Max candidate names to test per target, shared by the scan and its -permute and -ptr passes (0 = unlimited); each name sends one query per record type, per attempt |
-| `-names <file>` {% include unreleased.html flag="names" %} | - | A file of full host names, such as another tool's output, tested alongside the wordlist (- for stdin): each target tests the names under it, with source names, and they seed -permute; names under no target are skipped |
+| `-names <file>` | - | A file of full host names, such as another tool's output, tested alongside the wordlist (- for stdin): each target tests the names under it, with source names, and they seed -permute; names under no target are skipped |
 | `-no-abort` | - | Do not abort when the resolver failure rate exceeds 20% (warning is still emitted) |
 | `-no-wordlist` | - | Test no wordlist: look up only the names -ct, -sources, -names, -axfr, -nsec-walk and -srv add (one of them is needed); cannot be used with -w, -hosts or -permute-only, and -recursive needs -recursive-w |
 | `-nsec-walk` | - | When the target's zone is signed with plain DNSSEC NSEC, list it by walking the NSEC chain at its name server first, and add the names as candidates and -permute seeds; one query per name, paced by -rate and bounded by -max-queries, -max-duration and -exclude |

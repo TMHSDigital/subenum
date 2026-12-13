@@ -5,12 +5,10 @@
 # In the release commit, empty these lists and run `make docs-flags`.
 # subcommands (#245)
 commands: []
-flags:
-  - fail-on
-  - names
+flags: []
 # new values of a flag that is itself released, as flag=VALUE (#306)
 values: []
 # action.yml inputs and outputs
-action: [axfr, walkable, names-file]
+action: []
 # pkg/subenum identifiers
-library: [NSEC3Collect, NamesSource, Checkpoint, ResumeFrom, ErrCheckpointMismatch]
+library: []
