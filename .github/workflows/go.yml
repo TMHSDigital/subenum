@@ -273,6 +273,9 @@ jobs:
         # check gets retries too.
         args: -simulate-zone examples/labs/lab1-first-scan.zone -type A,CNAME -attempts 3
         previous: previous.jsonl
+        # The lab's names are not private: list them, so the long removed
+        # list is still cut on this public repository.
+        summary: full
 
     - name: Check the diff
       shell: bash

@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bytes"
 	"errors"
 	"maps"
 	"os"
@@ -272,5 +273,127 @@ func TestActionStateKeyIsAHash(t *testing.T) {
 	}
 	if got := run("other\n"); got[1] != "differ" {
 		t.Error("a different key matches")
+	}
+}
+
+// actionSummary runs the action's job summary block with a stand-in for
+// subenum that prints the arguments the report got, for a repository whose
+// visibility is private ("true", "false" or "" when unknown) and a summary
+// input. It returns the job summary and the step's log.
+func actionSummary(t *testing.T, private, summary string) (string, string) {
+	t.Helper()
+	bash, err := exec.LookPath("bash")
+	if err != nil {
+		t.Skip("no bash")
+	}
+	data, err := os.ReadFile("action.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(data)
+	start := strings.Index(text, "# Anyone who can read the repository can read the job summary")
+	end := strings.Index(text, `carry="$RUNNER_TEMP/subenum-carry"`)
+	if start < 0 || end < start {
+		t.Fatal("action.yml has no job summary block")
+	}
+	dir := t.TempDir()
+	stub := `subenum() { if [ "$2" = -h ]; then echo "Usage: subenum report"; return 0; fi; echo "### subenum: complete"; echo "args: $*"; }` + "\n"
+	cmd := exec.CommandContext(t.Context(), bash, "-s")
+	cmd.Stdin = strings.NewReader(stub + text[start:end])
+	slash := filepath.ToSlash
+	summaryFile := filepath.Join(dir, "summary")
+	cmd.Env = append(os.Environ(), "out="+slash(dir), "GITHUB_STEP_SUMMARY="+slash(summaryFile), "prev=previous.jsonl",
+		"verdict=complete", "reason_md=ok", "REPO_PRIVATE="+private, "SUMMARY="+summary)
+	log, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("summary block: %v\n%s", err, log)
+	}
+	got, err := os.ReadFile(summaryFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(got), string(log)
+}
+
+// TestActionSummaryOnPublicRepository checks that on a public repository, or
+// one whose visibility is unknown, the job summary is the report without the
+// results and changes it would list names from, and the step warns; that
+// summary: full lists them there with a warning; and that a private
+// repository gets the full summary without one.
+func TestActionSummaryOnPublicRepository(t *testing.T) {
+	for _, tc := range []struct {
+		private, summary string
+		lists, warns     bool
+	}{
+		{"false", "", false, true},
+		{"", "", false, true},
+		{"unknown", "", false, true},
+		{"false", "full", true, true},
+		{"true", "", true, false},
+		{"true", "counts", false, false},
+	} {
+		summary, log := actionSummary(t, tc.private, tc.summary)
+		lists := strings.Contains(summary, "-results") && strings.Contains(summary, "-changes")
+		if lists != tc.lists || (!lists && (strings.Contains(summary, "-results") || strings.Contains(summary, "-changes"))) {
+			t.Errorf("private=%q summary=%q: report %q, want the lists %v", tc.private, tc.summary, summary, tc.lists)
+		}
+		if !tc.lists && !strings.Contains(summary, "left out of this summary") {
+			t.Errorf("private=%q summary=%q: the summary does not say the lists are left out:\n%s", tc.private, tc.summary, summary)
+		}
+		if warns := strings.Contains(log, "::warning::"); warns != tc.warns {
+			t.Errorf("private=%q summary=%q: warns %v, want %v:\n%s", tc.private, tc.summary, warns, tc.warns, log)
+		}
+	}
+}
+
+// TestActionSummaryInputIsChecked checks that a summary value other than
+// full, counts or empty is a usage error, not a silent full summary.
+func TestActionSummaryInputIsChecked(t *testing.T) {
+	bash, err := exec.LookPath("bash")
+	if err != nil {
+		t.Skip("no bash")
+	}
+	data, err := os.ReadFile("action.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(data)
+	start := strings.Index(text, `case "$SUMMARY" in`)
+	end := strings.Index(text[max(start, 0):], "esac\n")
+	if start < 0 || end < 0 {
+		t.Fatal("action.yml does not check the summary input")
+	}
+	for value, want := range map[string]int{"": 0, "full": 0, "counts": 0, "Full": 2, "names": 2} {
+		cmd := exec.CommandContext(t.Context(), bash, "-s")
+		cmd.Stdin = strings.NewReader(text[start : start+end+len("esac\n")])
+		cmd.Env = append(os.Environ(), "SUMMARY="+value)
+		out, err := cmd.CombinedOutput()
+		code := 0
+		if ee, ok := errors.AsType[*exec.ExitError](err); ok {
+			code = ee.ExitCode()
+		}
+		if code != want {
+			t.Errorf("summary %q: exit %d, want %d (%s)", value, code, want, out)
+		}
+	}
+}
+
+// TestReportCountsOnly checks what the action's counts summary relies on: a
+// report given only the -stats file shows the counts of takeover candidates
+// and changes but names none of them.
+func TestReportCountsOnly(t *testing.T) {
+	stats := writeFile(t, "run.json", `{"type":"summary","verdict":"complete","reason":"ok",`+
+		`"targets":[{"domain":"example.com","verdict":"complete","found":3,"takeover_candidates":2}],`+
+		`"diff":{"added":1,"removed":1,"changed":0}}`)
+	var out, errOut bytes.Buffer
+	if code := runReport([]string{"-stats", stats}, &out, &errOut); code != exitOK {
+		t.Fatalf("exit %d: %s", code, errOut.String())
+	}
+	got := out.String()
+	if !strings.Contains(got, "**Takeover candidates:** 2") || !strings.Contains(got, "1 added, 1 removed, 0 changed") {
+		t.Errorf("report lacks the counts:\n%s", got)
+	}
+	if strings.Contains(got, "\n- `") {
+		t.Errorf("report lists names without -results or -changes:\n%s", got)
 	}
 }

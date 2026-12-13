@@ -24,6 +24,7 @@ subenum has no telemetry, no update check and no account. Everything it sends is
 | `-sources wayback` | One HTTPS request naming the target | The Internet Archive (`web.archive.org`) |
 | `-sources certspotter` | Up to 10 HTTPS requests naming the target, with `CERTSPOTTER_API_KEY` as a Bearer token when set | SSLMate Cert Spotter |
 | `-sources otx` | One HTTPS request naming the target, with `OTX_API_KEY` as the `X-OTX-API-KEY` header when set | AlienVault OTX |
+| The GitHub Action | The same as the scan it runs, plus GitHub API requests for the release, the baseline artifact and whether the repository is private | As above for the scan. The job summary and the `baseline-artifact` artifact are readable by anyone who can read the repository, which on a public one is anyone (see below) |
 | `subenum mcp` | The same as the scans the agent runs, within `-allow`; `lab_scan` stays on loopback | As above. The model sees the results it asks for, as with any tool output |
 
 `-exclude` names are never queried, probed or expanded, so an out-of-scope name never reaches any resolver or source. `-rate` caps everything sent through the resolvers, retries and probes included.
@@ -45,8 +46,10 @@ The `CERTSPOTTER_API_KEY` and `OTX_API_KEY` values are never printed or saved.
 
 The [Action](monitoring.html) sends what the scan it runs sends. What it publishes stays with the repository:
 
-- The job summary lists the verdict, the targets, the problems, the takeover candidates and the names added, removed and changed. Anyone who can read the repository's Actions runs can read it, which on a public repository is anyone.
+- The job summary shows the verdict, the targets, the problems and the counts, and with `summary: full` lists the takeover candidates and the names added, removed and changed. Anyone who can read the repository's Actions runs can read it, which on a public repository is anyone. On a public repository, or one whose visibility cannot be read, the lists are left out unless `summary: full` is set, and the step warns.
 - With `baseline-artifact`, it uploads an artifact kept for 90 days: `results.jsonl`, the results of the last complete run, and after a run that `max-duration` stopped, `state.json`, the resume state, which holds the full command line and every setting's value, and `state.key`, a SHA-256 of the inputs the state belongs to (`domain`, `domains-file`, `wordlist`, `args`, `sarif`, `previous` and the output directory). The state is not saved when a `tls://` or `https://` resolver in it (from `args`, `SUBENUM_DNS_SERVER` or a config file) has a user name, a query or a path other than `/dns-query`, which can hold a credential; the next run then starts a new scan. The artifact can be downloaded by the same readers as the runs.
+
+Run monitors in a private repository: on a public one the artifact still publishes every name and record found, and a takeover candidate is a name someone else could claim.
 
 ## The other side of the query
 

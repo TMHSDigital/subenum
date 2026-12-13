@@ -38,7 +38,9 @@ inputs:
       than starting over. The state holds the command line and every
       setting, so it is not saved when a tls:// or https:// resolver URL has a
       user name, a query or a path other than /dns-query, which can hold a
-      credential: such a run starts over next time. Empty disables it.
+      credential: such a run starts over next time. The artifact holds every
+      name and record found and can be downloaded by anyone who can read the
+      repository, which on a public one is anyone. Empty disables it.
     required: false
     default: ""
   sarif:
@@ -73,8 +75,20 @@ inputs:
       checkout (needs Go).
     required: false
     default: ""
+  summary:
+    description: >-
+      What the job summary shows: "full" adds the lists of takeover
+      candidates and of names added, removed and changed; "counts" shows the
+      verdict, the problems and the counts table only. Empty (the default)
+      is counts on a public repository, or one whose visibility cannot be
+      read, and full on a private one. The job summary, like the
+      baseline-artifact artifact, can be read by anyone who can read the
+      repository, which on a public one is anyone: run monitors in a private
+      repository.
+    required: false
+    default: ""
   token:
-    description: Token for downloading the release and the baseline artifact.
+    description: Token for downloading the release and the baseline artifact, and for reading whether the repository is private.
     required: false
     default: ${{ github.token }}
 
@@ -244,10 +258,27 @@ runs:
           echo "::warning::None of the newest $((pages * 100)) artifacts named $NAME is from this workflow on $branch, so this run has no baseline to compare with, and the first complete run sets a new one. Use a different baseline-artifact name for pull-request runs."
         fi
 
+    - name: Check whether the repository is private
+      id: visibility
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.token }}
+        EVENT_PRIVATE: ${{ github.event.repository.private }}
+      run: |
+        # Some events (a schedule's) carry no repository: ask the API then.
+        # A visibility that cannot be read counts as public.
+        private="$EVENT_PRIVATE"
+        if [ "$private" != true ] && [ "$private" != false ]; then
+          private=$(gh api "repos/$GITHUB_REPOSITORY" --jq .private 2> /dev/null || echo unknown)
+        fi
+        echo "private=$private" >> "$GITHUB_OUTPUT"
+
     - name: Scan
       id: scan
       shell: bash
       env:
+        SUMMARY: ${{ inputs.summary }}
+        REPO_PRIVATE: ${{ steps.visibility.outputs.private }}
         DOMAIN: ${{ inputs.domain }}
         DOMAINS_FILE: ${{ inputs.domains-file }}
         WORDLIST: ${{ inputs.wordlist }}
@@ -283,6 +314,10 @@ runs:
         case "$FAIL_ON" in
           unreliable | degraded | never) ;;
           *) echo "::error::fail-on must be unreliable, degraded or never, got '$FAIL_ON'"; exit 2 ;;
+        esac
+        case "$SUMMARY" in
+          full | counts | "") ;;
+          *) echo "::error::summary must be full, counts or empty, got '$SUMMARY'"; exit 2 ;;
         esac
 
         # The runner's bash has -e: capture the exit code instead of dying on 4.
@@ -377,8 +412,26 @@ runs:
         # the subcommand gets the verdict alone. Whether the release has it
         # is asked of the binary, so a report that fails on a release that
         # does is not passed off as an old release (#542).
-        report=(report -stats "$out/run.json" -results "$out/results.jsonl")
-        if [ -n "$prev" ]; then report+=(-changes "$out/changes.jsonl"); fi
+        # Anyone who can read the repository can read the job summary and
+        # the artifact. On a public repository (or one whose visibility could
+        # not be read) the summary leaves out the lists of names unless
+        # summary is full: the report without -results and -changes gives
+        # the counts only.
+        if [ -z "$SUMMARY" ]; then
+          if [ "$REPO_PRIVATE" = true ]; then SUMMARY=full; else SUMMARY=counts; fi
+        fi
+        if [ "$REPO_PRIVATE" != true ]; then
+          if [ "$SUMMARY" = full ]; then
+            echo "::warning::This repository is public or its visibility could not be read: the job summary lists the takeover candidates and the names added, removed and changed for anyone who can read it. Run monitors in a private repository."
+          else
+            echo "::warning::This repository is public or its visibility could not be read, so the job summary shows counts only; set summary: full to list the names. Anyone who can read the repository can read the summary and download the baseline artifact. Run monitors in a private repository."
+          fi
+        fi
+        report=(report -stats "$out/run.json")
+        if [ "$SUMMARY" = full ]; then
+          report+=(-results "$out/results.jsonl")
+          if [ -n "$prev" ]; then report+=(-changes "$out/changes.jsonl"); fi
+        fi
         # Not piped into grep -q: under pipefail a reader that stops early
         # would make the test fail.
         help=$(subenum report -h 2>&1 || true)
@@ -386,6 +439,9 @@ runs:
           # Written to a file first: a failed report must not leave half a
           # summary behind. Its error goes to the log.
           if subenum "${report[@]}" > "$out/summary.md"; then
+            if [ "$SUMMARY" = counts ]; then
+              printf '\nThe lists of names are left out of this summary (summary: counts); later steps can read them from the results and changes outputs.\n' >> "$out/summary.md"
+            fi
             cat "$out/summary.md" >> "$GITHUB_STEP_SUMMARY"
           else
             echo "::warning::subenum report failed (exit $?); the job summary carries the verdict only"
