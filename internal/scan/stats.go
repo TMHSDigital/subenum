@@ -73,6 +73,10 @@ type Stats struct {
 	RateBackoffs int64 `json:"RateBackoffs"`
 	FinalRate    int64 `json:"FinalRate"`
 
+	// Servers is each -dns-server list member's accounting, in list order;
+	// nil when DNSServer is a single server (#567).
+	Servers []dns.ServerStats `json:"Servers,omitempty"`
+
 	// Repeat is the part of the counters above that a resume from RootDone
 	// does again; not saved in the state file (#341).
 	Repeat Repeat `json:"-"`
@@ -171,6 +175,7 @@ func (s Stats) AddCounts(o Stats) Stats {
 	s.Recovered += o.Recovered
 	s.Inconclusive = append(append([]string(nil), s.Inconclusive...), o.Inconclusive...)
 	s.RateBackoffs += o.RateBackoffs
+	s.Servers = dns.AddServerStats(s.Servers, o.Servers)
 	return s
 }
 

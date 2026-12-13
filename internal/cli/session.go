@@ -1280,7 +1280,7 @@ func (s *session) finish(ctx context.Context) int {
 		}
 	}
 	if f.sarifFile != "" && s.anyDone {
-		if err := output.WriteSARIF(f.sarifFile, resolveVersion(), s.takeovers); err != nil {
+		if err := output.WriteSARIF(f.sarifFile, resolveVersion(), s.takeovers, summary.Targets); err != nil {
 			out.Error("writing -sarif file: %v", err)
 			s.fileErr = true
 		}

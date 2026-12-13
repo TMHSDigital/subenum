@@ -68,7 +68,7 @@ inputs:
   version:
     description: >-
       subenum release to install. Empty (the default) installs the release that
-      matches the action: the tag it is pinned to (uses: ...@v0.16.1), else the
+      matches the action: the tag it is pinned to (uses: ...@v0.17.0), else the
       release this action.yml shipped with, so a commit-SHA pin also gets the
       binary it was tested with. "latest" installs the newest release, a tag
       such as v0.9.0 that release, and "source" builds the action's own
@@ -123,6 +123,12 @@ outputs:
   internal:
     description: Names found that answer with an address that is not public.
     value: ${{ steps.scan.outputs.internal }}
+  axfr:
+    description: Targets whose name servers allowed a full zone transfer (add -axfr to args).
+    value: ${{ steps.scan.outputs.axfr }}
+  walkable:
+    description: Targets whose zone is signed with NSEC, so anyone can list its names (add -axfr or -nsec-walk to args).
+    value: ${{ steps.scan.outputs.walkable }}
   results:
     description: Path of the full results (JSONL).
     value: ${{ steps.scan.outputs.results }}
@@ -143,7 +149,7 @@ runs:
         # installs when the action is pinned to a commit SHA or a branch
         # (#462). A test keeps it on CITATION.cff's version, which the release
         # job checks against the tag.
-        ACTION_RELEASE: v0.16.1
+        ACTION_RELEASE: v0.17.0
       run: |
         set -euo pipefail
         bin="$RUNNER_TEMP/subenum-bin"
@@ -389,9 +395,13 @@ runs:
         changed=$(jq '.diff.changed // 0' "$out/run.json")
         takeovers=$(jq '[.targets[].takeover_candidates // 0] | add // 0' "$out/run.json")
         internal=$(jq '[.targets[].internal_addresses // 0] | add // 0' "$out/run.json")
+        # Zone exposure (#590): targets a zone transfer was allowed for, and
+        # NSEC-walkable ones.
+        axfr=$(jq '[.targets[] | select((.axfr_allowed // []) | length > 0)] | length' "$out/run.json")
+        walkable=$(jq '[.targets[] | select(.zone_denial == "nsec")] | length' "$out/run.json")
         {
           echo "verdict=$verdict"; echo "resumed=$resumed"; echo "found=$found";echo "added=$added"; echo "removed=$removed"; echo "changed=$changed"
-          echo "takeovers=$takeovers"; echo "internal=$internal"
+          echo "takeovers=$takeovers"; echo "internal=$internal"; echo "axfr=$axfr"; echo "walkable=$walkable"
           echo "results=$out/results.jsonl"; echo "stats=$out/run.json"
           # Without -diff the scan prints every result, not changes.
           if [ -n "$prev" ]; then echo "changes=$out/changes.jsonl"; fi
@@ -406,6 +416,12 @@ runs:
             + (if .error then [.error] else [] end))[]
           | "\($d): \(.)" | explode | map(if . < 32 or . == 127 then 32 else . end) | implode' "$out/run.json" |
           while IFS= read -r problem; do problem=${problem%$'\r'}; echo "::warning::${problem//%/%25}"; done
+        # Zone exposure (#590), annotated the same way.
+        jq -r '.targets[] | .domain as $d
+          | ((if (.axfr_allowed // []) | length > 0 then ["zone transfer allowed by \(.axfr_allowed | join(", "))"] else [] end)
+            + (if .zone_denial == "nsec" then ["NSEC zone, every name can be listed by walking it"] else [] end))[]
+          | "\($d): \(.)" | explode | map(if . < 32 or . == 127 then 32 else . end) | implode' "$out/run.json" |
+          while IFS= read -r exposure; do exposure=${exposure%$'\r'}; echo "::warning::${exposure//%/%25}"; done
 
         # The job summary is subenum report's (#421): each list stops at 50
         # entries and says how many more there are. A release from before

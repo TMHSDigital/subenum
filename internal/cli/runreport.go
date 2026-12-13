@@ -254,6 +254,13 @@ func markdownReport(s output.Summary, results, changes *reportList, withChanges 
 		p("**Problems:**")
 		list(problems, len(problems))
 	}
+	// The zone's own exposure, from -axfr and -nsec-walk (#590): it is in
+	// the stats file, so it is shown with or without -results.
+	if exposure := zoneExposure(s.Targets); len(exposure) > 0 {
+		p("")
+		p("**Zone exposure:**")
+		list(exposure, len(exposure))
+	}
 	if takeovers > 0 {
 		p("")
 		p("**Takeover candidates:** %d", takeovers)
@@ -323,6 +330,25 @@ func targetProblems(t output.TargetSummary, several bool) []string {
 		problems = append(problems, "zone transfer could not be attempted: "+t.AXFRError)
 	}
 	return problems
+}
+
+// zoneExposure lists, as Markdown lines, each target whose name servers
+// allowed a zone transfer or whose zone can be walked with NSEC (#590).
+func zoneExposure(targets []output.TargetSummary) []string {
+	var lines []string
+	for _, t := range targets {
+		if len(t.AXFRAllowed) > 0 {
+			servers := make([]string, len(t.AXFRAllowed))
+			for i, ns := range t.AXFRAllowed {
+				servers[i] = "`" + mdSpan(ns) + "`"
+			}
+			lines = append(lines, fmt.Sprintf("- `%s`: zone transfer allowed by %s", mdSpan(t.Domain), strings.Join(servers, ", ")))
+		}
+		if t.ZoneDenial == "nsec" {
+			lines = append(lines, fmt.Sprintf("- `%s`: NSEC zone, every name can be listed by walking it", mdSpan(t.Domain)))
+		}
+	}
+	return lines
 }
 
 // recordSpan renders records as one code span, "none" when there are none.

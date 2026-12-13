@@ -118,11 +118,52 @@ func takeoverRule(marker string) sarifRule {
 	return r
 }
 
-// WriteSARIF writes the takeover candidates among results to path as a
-// SARIF 2.1.0 log, atomically. version is the tool version.
-func WriteSARIF(path, version string, results []Result) error {
+// zoneRules are the zone exposures a -stats target records (#590): a name
+// server that allows a zone transfer, and a zone signed with NSEC, whose
+// names anyone can list by walking it.
+var zoneRules = map[string]sarifRule{
+	"axfr": {
+		ID: "subenum/axfr-allowed", Name: "ZoneTransferAllowed", HelpURI: sarifHelp + "discovery.html",
+		ShortDescription:     sarifText{Text: "A name server allows a full zone transfer"},
+		FullDescription:      sarifText{Text: "A name server of the zone answered an AXFR request from this host, so anyone can download every name and record in the zone. Allow zone transfers only to your secondary name servers (by address or TSIG key)."},
+		DefaultConfiguration: sarifRuleLevel{Level: "warning"},
+		Properties:           sarifRuleProps{Tags: []string{"security", "dns", "zone-transfer"}, SecuritySeverity: "5.3"},
+	},
+	"nsec": {
+		ID: "subenum/nsec-walkable", Name: "NSECWalkableZone", HelpURI: sarifHelp + "discovery.html",
+		ShortDescription:     sarifText{Text: "The zone is signed with NSEC, so its names can be listed"},
+		FullDescription:      sarifText{Text: "The zone proves that names do not exist with NSEC records, which chain its names in order, so anyone can list every name by walking the chain. If the names should not be public, sign the zone with NSEC3 (with opt-out off) or use compact denial of existence."},
+		DefaultConfiguration: sarifRuleLevel{Level: "note"},
+		Properties:           sarifRuleProps{Tags: []string{"security", "dns", "dnssec"}, SecuritySeverity: "3.1"},
+	},
+}
+
+// WriteSARIF writes the takeover candidates among results, and the zone
+// exposures targets record (#590), to path as a SARIF 2.1.0 log,
+// atomically. version is the tool version.
+func WriteSARIF(path, version string, results []Result, targets []TargetSummary) error {
 	rules := map[string]sarifRule{}
 	var out []sarifResult
+	zone := func(kind, domain, msg string) {
+		rule := zoneRules[kind]
+		rules[rule.ID] = rule
+		sum := sha256.Sum256([]byte(domain + "\x00" + rule.ID))
+		out = append(out, sarifResult{
+			RuleID:              rule.ID,
+			Level:               rule.DefaultConfiguration.Level,
+			Message:             sarifText{Text: msg},
+			Locations:           []sarifLocation{{PhysicalLocation: sarifPhysical{ArtifactLocation: sarifArtifact{URI: domain}}}},
+			PartialFingerprints: map[string]string{"subenumZone/v1": hex.EncodeToString(sum[:16])},
+		})
+	}
+	for _, t := range targets {
+		if len(t.AXFRAllowed) > 0 {
+			zone("axfr", t.Domain, fmt.Sprintf("%s: %s allowed a full zone transfer. %s.", t.Domain, strings.Join(t.AXFRAllowed, ", "), zoneRules["axfr"].ShortDescription.Text))
+		}
+		if t.ZoneDenial == "nsec" {
+			zone("nsec", t.Domain, fmt.Sprintf("%s: %s.", t.Domain, zoneRules["nsec"].ShortDescription.Text))
+		}
+	}
 	for _, r := range results {
 		if r.Takeover == "" {
 			continue
