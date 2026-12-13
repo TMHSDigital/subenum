@@ -415,6 +415,39 @@ func TestPrintConfigEffectiveAttempts(t *testing.T) {
 	}
 }
 
+// -print-config shows a tls:// or https:// resolver, from a flag, the
+// environment or an inline -r list, as its scheme and host only, as reports
+// and logs do: the path, query and user name stay out of the output.
+func TestPrintConfigShowsResolverHostOnly(t *testing.T) {
+	const doh = "https://user:pw@doh.example/dns-query/abc123?key=xyz789"
+	for _, tc := range []struct {
+		args []string
+		env  map[string]string
+		want string
+	}{
+		{[]string{"-dns-server", doh}, nil, `dns-server     = "https://doh.example/…"`},
+		{nil, map[string]string{"SUBENUM_DNS_SERVER": doh}, `dns-server     = "https://doh.example/…"`},
+		{[]string{"-r", "192.0.2.1," + doh + ",tls://dot.example:853/p"}, nil, `r              = "192.0.2.1,https://doh.example/…,tls://dot.example:853/…"`},
+	} {
+		d := &defaultsLoader{getenv: func(k string) string { return tc.env[k] }}
+		_, _, fs, err := parseFlagsWith(append(tc.args, "example.com"), d.apply, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out bytes.Buffer
+		d.printConfig(&out, fs, nil)
+		got := out.String()
+		if !strings.Contains(got, tc.want) {
+			t.Errorf("%v %v: -print-config lacks %q:\n%s", tc.args, tc.env, tc.want, got)
+		}
+		for _, part := range []string{"abc123", "xyz789", "user:pw", "/p\""} {
+			if strings.Contains(got, part) {
+				t.Errorf("%v %v: -print-config shows %q of the resolver URL:\n%s", tc.args, tc.env, part, got)
+			}
+		}
+	}
+}
+
 // tuiOmittedFlags are flags the TUI form deliberately has no field for: they
 // control CLI-only output, input sources, run state or modes the form does not
 // offer, so a command-line, SUBENUM_* or config file value for them never

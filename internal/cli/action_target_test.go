@@ -2,10 +2,12 @@ package cli
 
 import (
 	"errors"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -127,5 +129,148 @@ func TestActionAnnotatesProblems(t *testing.T) {
 		"::warning::b.example.com: no valid wordlist entries\n"
 	if string(got) != want {
 		t.Errorf("annotations:\n%s\nwant:\n%s", got, want)
+	}
+}
+
+// actionCarry runs the action's step that picks what the baseline artifact
+// carries, after a stopped run whose resume state is state, and returns the
+// files it put in the artifact. It skips without bash or jq.
+func actionCarry(t *testing.T, state, resumed string) map[string]string {
+	t.Helper()
+	bash, err := exec.LookPath("bash")
+	if err != nil {
+		t.Skip("no bash")
+	}
+	if _, err := exec.LookPath("jq"); err != nil {
+		t.Skip("no jq")
+	}
+	data, err := os.ReadFile("action.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(data)
+	start := strings.Index(text, `carry="$RUNNER_TEMP/subenum-carry"`)
+	end := strings.Index(text, "# 0 = ok, 4 = changes found")
+	if start < 0 || end < start {
+		t.Fatal("action.yml has no baseline carry block")
+	}
+	dir := t.TempDir()
+	out := filepath.Join(dir, "out")
+	if err := os.MkdirAll(out, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(out, "state.json"), []byte(state), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.CommandContext(t.Context(), bash, "-s")
+	cmd.Stdin = strings.NewReader(text[start:end])
+	slash := filepath.ToSlash
+	cmd.Env = append(os.Environ(), "RUNNER_TEMP="+slash(dir), "GITHUB_OUTPUT="+slash(filepath.Join(dir, "github_output")),
+		"BASELINE=b", "PREVIOUS=", "verdict=degraded", "out="+slash(out), "base="+slash(filepath.Join(dir, "base")),
+		"resumed="+resumed, "key=0123abcd")
+	if msg, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("carry block: %v\n%s", err, msg)
+	}
+	files := map[string]string{}
+	entries, _ := os.ReadDir(filepath.Join(dir, "subenum-carry"))
+	for _, e := range entries {
+		b, _ := os.ReadFile(filepath.Join(dir, "subenum-carry", e.Name()))
+		files[e.Name()] = string(b)
+	}
+	return files
+}
+
+// TestActionCarriesStateWithoutResolverCredential checks that the baseline
+// artifact carries a stopped run's resume state when its resolvers are plain
+// addresses or DoH URLs with only the /dns-query path, and leaves the state
+// out when a tls:// or https:// resolver has a user name, a query or another
+// path, from the command line or from a setting.
+func TestActionCarriesStateWithoutResolverCredential(t *testing.T) {
+	state := func(args, settings string) string {
+		return `{"version":1,"args":` + args + `,"settings":` + settings + `,"targets":[]}`
+	}
+	for _, tc := range []struct {
+		name, state string
+		carried     bool
+	}{
+		{"plain", state(`["-dns-server","1.1.1.1:53","--","example.com"]`, `{"dns-server":"1.1.1.1:53"}`), true},
+		{"dns-query", state(`["-dns-server=https://doh.example/dns-query","example.com"]`, `{"dns-server":"https://doh.example/dns-query"}`), true},
+		{"dot", state(`["example.com"]`, `{"dns-server":"tls://dot.example:853","r":"192.0.2.1,tls://dot.example"}`), true},
+		{"path", state(`["-dns-server","https://doh.example/q/abc123","example.com"]`, `{}`), false},
+		{"query", state(`["example.com"]`, `{"dns-server":"https://doh.example/dns-query?key=abc123"}`), false},
+		{"userinfo", state(`["example.com"]`, `{"dns-server":"tls://user:abc123@dot.example"}`), false},
+		{"inline -r", state(`["-r","192.0.2.1,HTTPS://doh.example/abc123","example.com"]`, `{}`), false},
+	} {
+		files := actionCarry(t, tc.state, "false")
+		_, has := files["state.json"]
+		if has != tc.carried {
+			t.Errorf("%s: artifact carries state.json = %v, want %v", tc.name, has, tc.carried)
+		}
+		if tc.carried && files["state.key"] != "0123abcd\n" {
+			t.Errorf("%s: state.key = %q, want the key", tc.name, files["state.key"])
+		}
+		for name, body := range files {
+			if strings.Contains(body, "abc123") {
+				t.Errorf("%s: artifact file %s holds the resolver's path, query or user name", tc.name, name)
+			}
+		}
+	}
+	// A resumed run that stops again with such a resolver still spends the
+	// state it resumed, so the next run does not resume it again.
+	files := actionCarry(t, state(`["example.com"]`, `{"dns-server":"https://doh.example/q/abc123"}`), "true")
+	if _, ok := files["state-spent.txt"]; !ok || files["state.json"] != "" {
+		t.Errorf("resumed run that stopped again: artifact %v, want only the spent marker", slices.Collect(maps.Keys(files)))
+	}
+}
+
+// TestActionStateKeyIsAHash checks that the resume state's key, saved in the
+// baseline artifact, is a SHA-256 of the inputs rather than their text, and
+// that a key saved as text by an earlier release still matches.
+func TestActionStateKeyIsAHash(t *testing.T) {
+	bash, err := exec.LookPath("bash")
+	if err != nil {
+		t.Skip("no bash")
+	}
+	data, err := os.ReadFile("action.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	re := regexp.MustCompile(`(?m)^\s*(keytext=\$\(printf .*|key=\$\(printf .*|saved_key=.*)$`)
+	lines := re.FindAllString(string(data), -1)
+	if len(lines) != 3 {
+		t.Fatalf("found %d of the step's 3 key lines in action.yml", len(lines))
+	}
+	script := strings.Join(lines, "\n") + "\nprintf '%s\\n' \"$key\"\n" +
+		`if [ "$saved_key" = "$key" ] || [ "$saved_key" = "$keytext" ]; then echo match; else echo differ; fi` + "\n"
+	run := func(saved string) []string {
+		dir := t.TempDir()
+		if saved != "" {
+			if err := os.WriteFile(filepath.Join(dir, "state.key"), []byte(saved), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		cmd := exec.CommandContext(t.Context(), bash, "-s")
+		cmd.Stdin = strings.NewReader(script)
+		cmd.Env = append(os.Environ(), "DOMAIN=example.com", "DOMAINS_FILE=", "WORDLIST=w.txt",
+			"ARGS=-dns-server https://doh.example/q/abc123", "SARIF=", "out=/o", "prev=", "base="+filepath.ToSlash(dir))
+		got, err := cmd.Output()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return strings.Fields(string(got))
+	}
+	got := run("")
+	if len(got) != 2 || !regexp.MustCompile(`^[0-9a-f]{64}$`).MatchString(got[0]) {
+		t.Fatalf("key %q: want a SHA-256 in hex", got)
+	}
+	if got := run(got[0] + "\n"); got[1] != "match" {
+		t.Error("a hashed key saved by this release does not match")
+	}
+	legacy := "example.com\n\nw.txt\n-dns-server https://doh.example/q/abc123\n\n/o\n\n"
+	if got := run(legacy); got[1] != "match" {
+		t.Error("a key saved as text by an earlier release does not match")
+	}
+	if got := run("other\n"); got[1] != "differ" {
+		t.Error("a different key matches")
 	}
 }

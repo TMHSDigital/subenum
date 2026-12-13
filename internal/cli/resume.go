@@ -706,16 +706,16 @@ func saveResumeState(s *session) bool {
 }
 
 // writeResumeState saves where an interrupted run stopped. The default file
-// is written without following a symlink there: the user never named it.
+// is written without following a symlink there: the user never named it. A
+// new file is created 0600, as the TUI's last.json is, since it holds the
+// command line, its resolvers and every result so far; an existing file
+// keeps its mode.
 func writeResumeState(path string, st resumeState) error {
 	data, err := json.MarshalIndent(st, "", "  ")
 	if err != nil {
 		return err
 	}
-	if path == defaultStateFile {
-		return output.WriteFileNoFollow(path, append(data, '\n'))
-	}
-	return output.WriteFile(path, append(data, '\n'))
+	return output.WriteFilePrivate(path, append(data, '\n'), path != defaultStateFile)
 }
 
 // displaySetting is a setting's value as messages show it: a resolver,

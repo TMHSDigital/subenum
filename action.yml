@@ -35,7 +35,10 @@ inputs:
       requests, is downloaded and diffed against, and a complete run uploads its results
       under the same name for next time. A run that max-duration stops saves
       its resume state there too, and the next run continues that scan rather
-      than starting over. Empty disables it.
+      than starting over. The state holds the command line and every
+      setting, so it is not saved when a tls:// or https:// resolver URL has a
+      user name, a query or a path other than /dns-query, which can hold a
+      credential: such a run starts over next time. Empty disables it.
     required: false
     default: ""
   sarif:
@@ -290,7 +293,11 @@ runs:
         # (and output directory) are the same; subenum itself refuses a
         # changed wordlist or other input file, and then a new scan starts.
         base="$RUNNER_TEMP/subenum-baseline"
-        key=$(printf '%s\n' "$DOMAIN" "$DOMAINS_FILE" "$WORDLIST" "$ARGS" "$SARIF" "$out" "$prev")
+        # The artifact keeps a SHA-256 of the inputs, not their text: args can
+        # name a resolver URL with a credential in it. An artifact saved
+        # before the key was hashed holds the text, which still matches.
+        keytext=$(printf '%s\n' "$DOMAIN" "$DOMAINS_FILE" "$WORDLIST" "$ARGS" "$SARIF" "$out" "$prev")
+        key=$(printf '%s\n' "$keytext" | { if command -v sha256sum > /dev/null; then sha256sum; else shasum -a 256; fi; } | cut -d' ' -f1)
         resumed=false
         # The state's command line is replayed as it is, so it must be the one
         # this run would run anyway: a state that names other flags or paths
@@ -307,7 +314,8 @@ runs:
             "$base/state.json" > /dev/null 2>&1
         }
         if [ -z "$PREVIOUS" ] && [ -n "$BASELINE" ] && [ -s "$base/state.json" ]; then
-          if [ "$(cat "$base/state.key" 2> /dev/null)" = "$key" ] && same_args; then
+          saved_key=$(cat "$base/state.key" 2> /dev/null || true)
+          if { [ "$saved_key" = "$key" ] || [ "$saved_key" = "$keytext" ]; } && same_args; then
             echo "Resuming the scan an earlier run's time budget stopped."
             subenum -resume "$base/state.json" -max-duration "${MAX_DURATION:-0}" > "$out/changes.jsonl" || code=$?
             if [ -s "$out/run.json" ]; then
@@ -393,9 +401,30 @@ runs:
         carry="$RUNNER_TEMP/subenum-carry"
         rm -rf "$carry"
         mkdir -p "$carry"
+        # The state holds the command line and every setting's value, so a
+        # tls:// or https:// resolver (-dns-server, -r, SUBENUM_DNS_SERVER or
+        # the config file) with a user name, a query or a path other than
+        # /dns-query, any of which can be a credential, keeps it out of the
+        # artifact: the next run starts a new scan instead.
+        private_resolver=false
+        if [ -s "$out/state.json" ] && jq -e '[(.args // [])[], ((.settings // {})[])]
+            | map(strings | scan("(?i)(?:tls|https)://[^,\\s]*"))
+            | any(sub("(?i)^(?:tls|https)://"; "") | capture("^(?<auth>[^/?#]*)(?<rest>.*)$")
+              | (.auth | contains("@")) or ((.rest == "" or .rest == "/" or .rest == "/dns-query") | not))' \
+            "$out/state.json" > /dev/null 2>&1; then
+          private_resolver=true
+        fi
         if [ -n "$BASELINE" ] && [ "$verdict" = complete ]; then
           cp "$out/results.jsonl" "$carry/"
           echo "upload=true" >> "$GITHUB_OUTPUT"
+        elif [ -n "$BASELINE" ] && [ -z "$PREVIOUS" ] && [ -s "$out/state.json" ] && [ "$private_resolver" = true ]; then
+          echo "::notice::The scan stopped before it finished. Its resume state is not saved in baseline-artifact $BASELINE because a resolver URL in it has a user name, path or query, which can hold a credential; the next run starts a new scan."
+          if [ "$resumed" = true ]; then
+            # The state this run resumed is spent all the same (#396).
+            if [ -s "$base/results.jsonl" ]; then cp "$base/results.jsonl" "$carry/"; fi
+            printf 'The resumed scan stopped again; the next run starts a new scan.\n' > "$carry/state-spent.txt"
+            echo "carry-state=true" >> "$GITHUB_OUTPUT"
+          fi
         elif [ -n "$BASELINE" ] && [ -z "$PREVIOUS" ] && [ -s "$out/state.json" ]; then
           if [ -s "$base/results.jsonl" ]; then cp "$base/results.jsonl" "$carry/"; fi
           cp "$out/state.json" "$carry/"

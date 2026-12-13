@@ -35,7 +35,7 @@ subenum has no telemetry, no update check and no account. Everything it sends is
 | File | When | Holds |
 | :--- | :--- | :--- |
 | `-o`, `-stats`, `-sarif`, `-inconclusive` files | When you name them | Results and the run-quality report |
-| `subenum-resume.json` (or `-state`) | When a run is interrupted, runs out of `-max-duration` or is aborted | The full command line, input checksums, positions and the results so far. A credential in a `-dns-server` URL is in it; reports, results and logs show such a server only as its scheme and host. A new file gets the umask's mode, as the `-o` files do, so a umask of `077` keeps it private. Deleted when the resumed run finishes |
+| `subenum-resume.json` (or `-state`) | When a run is interrupted, runs out of `-max-duration` or is aborted | The full command line, input checksums, positions and the results so far. A credential in a `-dns-server` URL is in it; reports, results and logs show such a server only as its scheme and host. A new file is written readable by you only (`0600`), as `last.json` is; an existing one keeps its mode. Deleted when the resumed run finishes |
 | `config.json` in your user config directory | When you create it | Your defaults |
 | `last.json` in the same directory | After a TUI session | The form's last values, the DNS Server field as typed (a credential in its URL included). Written readable by you only (`0600`) |
 
@@ -46,7 +46,7 @@ The `CERTSPOTTER_API_KEY` and `OTX_API_KEY` values are never printed or saved.
 The [Action](monitoring.html) sends what the scan it runs sends. What it publishes stays with the repository:
 
 - The job summary lists the verdict, the targets, the problems, the takeover candidates and the names added, removed and changed. Anyone who can read the repository's Actions runs can read it, which on a public repository is anyone.
-- With `baseline-artifact`, it uploads an artifact kept for 90 days: `results.jsonl`, the results of the last complete run, and after a run that `max-duration` stopped, `state.json`, the resume state, which holds the full command line (a credential in a `-dns-server` URL in `args` included), and `state.key`, the inputs the state belongs to (`domain`, `domains-file`, `wordlist`, `args`, `sarif`, `previous` and the output directory) in plain text. The artifact can be downloaded by the same readers as the runs.
+- With `baseline-artifact`, it uploads an artifact kept for 90 days: `results.jsonl`, the results of the last complete run, and after a run that `max-duration` stopped, `state.json`, the resume state, which holds the full command line and every setting's value, and `state.key`, a SHA-256 of the inputs the state belongs to (`domain`, `domains-file`, `wordlist`, `args`, `sarif`, `previous` and the output directory). The state is not saved when a `tls://` or `https://` resolver in it (from `args`, `SUBENUM_DNS_SERVER` or a config file) has a user name, a query or a path other than `/dns-query`, which can hold a credential; the next run then starts a new scan. The artifact can be downloaded by the same readers as the runs.
 
 ## The other side of the query
 

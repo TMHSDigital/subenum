@@ -33,13 +33,14 @@ type File struct {
 // symlink is followed: the file it points at is replaced, or created when
 // it does not exist yet, and the link kept.
 func CreateFile(path string) (*File, error) {
-	return createFile(path, true)
+	return createFile(path, true, 0o666)
 }
 
 // createFile is CreateFile; without follow, a symlink or other non-regular
 // file at path is not opened but replaced by the new file, and what a link
-// pointed at is left alone.
-func createFile(path string, follow bool) (*File, error) {
+// pointed at is left alone. newPerm is the mode a new file is created with,
+// less the umask; an existing file keeps its own.
+func createFile(path string, follow bool, newPerm os.FileMode) (*File, error) {
 	stat := os.Lstat
 	if follow {
 		if resolved, err := filepath.EvalSymlinks(path); err == nil {
@@ -76,7 +77,7 @@ func createFile(path string, follow bool) (*File, error) {
 	// The temporary file is created with the target's mode, never wider:
 	// a private target stays private while it is written. Chmod then
 	// widens it back to that mode if the umask took more away.
-	perm := os.FileMode(0o666)
+	perm := newPerm
 	if keep != 0 {
 		perm = keep
 	}
@@ -115,17 +116,25 @@ func linkTarget(path string) string {
 // WriteFile writes data to path the way CreateFile does: atomically, so a
 // failed write leaves an existing file unchanged (#331).
 func WriteFile(path string, data []byte) error {
-	return writeFile(path, data, true)
+	return writeFile(path, data, true, 0o666)
 }
 
 // WriteFileNoFollow is WriteFile for a file the user did not name: a symlink
 // or other non-regular file at path is replaced, never written through.
 func WriteFileNoFollow(path string, data []byte) error {
-	return writeFile(path, data, false)
+	return writeFile(path, data, false, 0o666)
 }
 
-func writeFile(path string, data []byte, follow bool) error {
-	f, err := createFile(path, follow)
+// WriteFilePrivate is WriteFile for a file that can hold credentials, such
+// as a resume state: a new file is created 0600, readable by its owner only,
+// while an existing one keeps its mode. follow is as for WriteFile (true) or
+// WriteFileNoFollow (false).
+func WriteFilePrivate(path string, data []byte, follow bool) error {
+	return writeFile(path, data, follow, 0o600)
+}
+
+func writeFile(path string, data []byte, follow bool, newPerm os.FileMode) error {
+	f, err := createFile(path, follow, newPerm)
 	if err != nil {
 		return err
 	}

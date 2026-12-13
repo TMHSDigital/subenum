@@ -378,11 +378,17 @@ func (d *defaultsLoader) printConfig(w io.Writer, fset *flag.FlagSet, notes map[
 		}
 		if rv, ok := fl.Value.(repeatValue); ok {
 			// A JSON array, so ["a,b"] (one file) and ["a","b"] differ (#353).
-			list, _ := json.Marshal(append([]string{}, rv.list()...))
+			shown := append([]string{}, rv.list()...)
+			for i, v := range shown {
+				shown[i] = displaySetting(fl.Name, v)
+			}
+			list, _ := json.Marshal(shown)
 			_, _ = fmt.Fprintf(w, "%-14s = %-24s (%s)\n", fl.Name, list, source)
 			return
 		}
-		value := fl.Value.String()
+		// A resolver shows as its scheme and host, as everywhere else: a
+		// DoH path or query, or userinfo, can hold a credential.
+		value := displaySetting(fl.Name, fl.Value.String())
 		if fl.Name == "attempts" {
 			value, source = d.effectiveAttempts(fset, value, source)
 		}
